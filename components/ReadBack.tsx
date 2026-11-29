@@ -5,6 +5,7 @@ import { copy } from "../data/copy";
 import { useRefreshProjects, useTRPC, type PlanItem, type Project, type ReadBack } from "../trpc";
 import { classifyError } from "../utils/apiError";
 import { ErrorNote } from "./ErrorNote";
+import { Working } from "./Working";
 
 import stepStyles from "./Step.module.css";
 import styles from "./ReadBack.module.css";
@@ -15,37 +16,67 @@ type Target =
 const sameTarget = (a: Target | null, b: Target): boolean =>
   a !== null && JSON.stringify(a) === JSON.stringify(b);
 
+// The longest plan item the server keeps (ITEM_MAX in server/src/db/schema.ts).
+export const ITEM_MAX = 300;
+
 type AnswerProps = {
   readonly label: string;
   readonly initial?: string;
   readonly submit: string;
   readonly busy: boolean;
+  readonly maxLength?: number;
+  // A plan item is one line, so Enter saves it instead of starting a new one.
+  readonly line?: boolean;
   readonly onSend: (text: string) => void;
   readonly onCancel: () => void;
 };
 
-// One short answer: a correction, an open point, or a new wording for something Schmeide chose.
-function AnswerForm({ label, initial = "", submit, busy, onSend, onCancel }: AnswerProps) {
+// One short answer: a correction, an open point, or a new wording for a plan item. Escape cancels.
+// While it is sent the words stay focused and read-only, so a failure keeps them in place.
+export function AnswerForm({
+  label,
+  initial = "",
+  submit,
+  busy,
+  maxLength = 2000,
+  line = false,
+  onSend,
+  onCancel,
+}: AnswerProps) {
   const fieldId = useId();
   const errorId = useId();
   const [words, setWords] = useState(initial);
   const [missing, setMissing] = useState(false);
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (busy) return;
     const text = words.trim();
     setMissing(!text);
     if (text) onSend(text);
   };
   return (
-    <form onSubmit={onSubmit} className={stepStyles.form} noValidate>
+    <form
+      onSubmit={onSubmit}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !busy) onCancel();
+      }}
+      className={stepStyles.form}
+      noValidate
+    >
       <label htmlFor={fieldId}>{label}</label>
       <textarea
         id={fieldId}
         rows={2}
-        maxLength={2000}
+        maxLength={maxLength}
         value={words}
         autoFocus
-        disabled={busy}
+        readOnly={busy}
+        onKeyDown={(event) => {
+          if (line && event.key === "Enter" && !event.shiftKey) {
+            event.preventDefault();
+            event.currentTarget.form?.requestSubmit();
+          }
+        }}
         aria-invalid={missing}
         aria-describedby={missing ? errorId : undefined}
         onChange={(event) => {
@@ -182,7 +213,9 @@ export function ReadBackStep({ project, writing, onWriteSpec, onBack }: Props) {
     <section aria-labelledby="readback" className={stepStyles.step}>
       <h2 id="readback">{copy.readBack.title}</h2>
       {(readBack.isPending || (write.isPending && !account)) && (
-        <p role="status">{copy.readBack.writing}</p>
+        <p role="status">
+          <Working>{copy.readBack.writing}</Working>
+        </p>
       )}
       {failed && (
         <div role="alert">
@@ -209,7 +242,9 @@ export function ReadBackStep({ project, writing, onWriteSpec, onBack }: Props) {
             <ol aria-labelledby="readback-steps">{sentences("steps")}</ol>
           </section>
           {(correct.isPending || (write.isPending && update.isSuccess)) && (
-            <p role="status">{copy.readBack.rewriting}</p>
+            <p role="status">
+              <Working>{copy.readBack.rewriting}</Working>
+            </p>
           )}
           {listSection(
             "chosen",
@@ -223,6 +258,8 @@ export function ReadBackStep({ project, writing, onWriteSpec, onBack }: Props) {
                   initial={item.text}
                   submit={copy.readBack.save}
                   busy={busy}
+                  maxLength={ITEM_MAX}
+                  line
                   onSend={(text) => update.mutate({ id, itemId: item.id, text })}
                   onCancel={() => setChanging(null)}
                 />
@@ -283,7 +320,7 @@ export function ReadBackStep({ project, writing, onWriteSpec, onBack }: Props) {
           {data.open.length > 0 && <p>{copy.readBack.openLeft(data.open.length)}</p>}
           <div className={`${stepStyles.actions} ${styles.actions}`}>
             <button type="button" data-variant="primary" onClick={onWriteSpec} disabled={busy}>
-              {writing ? copy.project.startingSpec : copy.readBack.confirm}
+              {writing ? <Working>{copy.project.startingSpec}</Working> : copy.readBack.confirm}
             </button>
             <button type="button" onClick={() => window.print()}>
               {copy.readBack.print}

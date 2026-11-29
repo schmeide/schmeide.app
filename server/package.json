@@ -27,12 +27,12 @@
     "fastify": "^5.12.8",
     "pg": "^8.23.1",
     "playwright": "^1.65.1",
-    "superjson": "^2.2.6",
+    "superjson": "^2.2.7",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@temporalio/testing": "^1.26.0",
-    "@trpc/client": "^11.29.7",
+    "@trpc/client": "^11.29.11",
     "@types/pg": "^8.23.1",
     "drizzle-kit": "^0.31.11"
   }

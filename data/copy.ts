@@ -47,6 +47,10 @@ export const copy = {
   entry: {
     // Read after the logo, so the logo link says where it goes.
     logoHint: ", back to schmeide.com",
+    // What Schmeide does, on the invite-only pages, for someone who arrives from a forwarded link.
+    // The same sentence as the description in index.html (utils/__tests__/indexHtml.test.ts).
+    about:
+      "Schmeide builds software for small businesses. We ask questions, show you designs, build only what you approve, and keep it running.",
   },
   // The name of each route in utils/routes.ts: its navigation label and its tab title.
   routes: {
@@ -55,6 +59,7 @@ export const copy = {
     startExisting: "What you have today",
     project: "App",
     projectChanges: "Changes",
+    projectVersions: "Versions",
     projectSettings: "Settings",
     usage: "Usage",
     billing: "Billing",
@@ -221,6 +226,11 @@ export const copy = {
     ports: (live: number, staging: number) => `${live} live, ${staging} being worked on`,
     neverBuilt: "Never built",
     empty: "No app matches.",
+    // The design skills each last build ran (#341), and the ones that changed screens without any.
+    skills: (names: readonly string[]) => `Skills: ${names.join(", ")}`,
+    noDesignSkills: "Changed the screens without a design skill",
+    withoutDesignSkills: (count: number, of: number) =>
+      `${count} of the ${of} last builds shown changed the screens without a design skill.`,
   },
   // What hosted apps take up, on the hosted apps page and a business's page.
   resources: {
@@ -676,6 +686,7 @@ export const copy = {
       designer: "Designer",
       overview: "App",
       changes: "Changes",
+      versions: "Versions",
       settings: "Settings",
     },
     viewTitle: (view: string, name: string) => `${view} · ${name}`,
@@ -699,13 +710,19 @@ export const copy = {
       buildingNoApp:
         "Your app is being built. It appears here when the build finishes; this page updates by itself.",
       failed:
-        "The last change did not finish, so this is the version being worked on from before it. See what went wrong under “Latest change”.",
+        "The last change did not finish, so this is the version being worked on from before it. To see what went wrong, press “Show what happened to the change”.",
       canceled: "You canceled this build, so this is the version being worked on from before it.",
       offline:
         "Your app is offline, so there is nothing to show here. To bring it back, put a version live: this one, when it is offered below, or a change you request.",
       buildsToStaging:
         "Your change is built into the version being worked on, for you to look at first. Your customers see it once you put it live.",
       noChanges: "No changes yet. The first change you request shows here while it is built.",
+      // While a change builds, and when it did not finish, its progress takes the frame's place.
+      showApp: "Show the app as it is now",
+      showBuild: "Show the build's progress",
+      showResult: "Show what happened to the change",
+      built: "Your change is built.",
+      dismiss: "Dismiss",
     },
     appBuildingHint:
       "A change is being built. Your live app stays as it is; this page updates by itself.",
@@ -739,6 +756,59 @@ export const copy = {
       promoteRequest: "Put the version being worked on live.",
       discardRequest: "Throw away the changes your customers did not see yet.",
       askedBy: (name: string) => `Asked for by ${name}.`,
+    },
+    // Every version of the app, and putting an earlier one live (#230).
+    versions: {
+      title: "Versions",
+      intro: "Every version of your app, newest first, with what happened between them.",
+      only: "This is the only version so far, so there is nothing to go back to. Each change you ask for becomes a new version here.",
+      building:
+        "A build is running. You can put a version live once it has finished; this page updates by itself.",
+      noLiveVersion:
+        "Your live app went live before Schmeide kept track of versions, so there is no recorded version to go back from. Put the version being worked on live once, and from then on you can go back.",
+      version: (version: number) => `Version ${version}`,
+      unnumbered: "From before versions were kept",
+      unnumberedWhy:
+        "Your app was built before Schmeide numbered its versions, so this one cannot be put live again.",
+      live: "Live",
+      working: "Being worked on",
+      pictureAlt: (version: number) => `The home page of version ${version}`,
+      putLive: "Put this version live",
+      more: "Show older versions",
+      // What happened between the versions, newest first.
+      putLiveEvent: (version: number) => `Put version ${version} live`,
+      putLiveUnnumbered: "Put a version from before versions were kept live",
+      discardEvent: "Threw away the changes your customers did not see yet",
+      event: (what: string, by: string | null, date: string) =>
+        by ? `${what}, by ${by}, ${date}` : `${what}, ${date}`,
+      rollBackTitle: "Putting a version live",
+      // A shortcut on the overview to the version live before the current one.
+      goBack: (version: number) => `Go back to version ${version}`,
+      // The confirmation, in two parts.
+      confirmTitle: (version: number) => `Put version ${version} live?`,
+      customersTitle: "What your customers will see",
+      goesBack: (version: number) =>
+        `Your live app goes back to version ${version}. These changes will no longer be live:`,
+      goesForward: (version: number) =>
+        `Your live app moves on to version ${version}. These changes will be live:`,
+      informationTitle: "What happens to your information",
+      keeps: (since: number) =>
+        `Everything your app has stored stays as it is, including what was added since version ${since}.`,
+      copiesLegend: "The information to go back with",
+      withCopy: (version: number, when: string) =>
+        `Go back to version ${version} with the information from ${when}`,
+      when: (at: Date) =>
+        new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeStyle: "short" }).format(at),
+      loses: "Anything entered after that time, such as new orders or sign-ups, will be gone.",
+      noCopies: (version: number) =>
+        `No copy of your app's information from then was kept, so version ${version} cannot be put live.`,
+      typeName: (name: string) => `Type “${name}” to confirm`,
+      nameMismatch: (name: string) => `Type “${name}” exactly as it is written, to confirm.`,
+      undo: (live: number) => `You can undo this: put version ${live} live again from this page.`,
+      confirm: (version: number) => `Put version ${version} live`,
+      confirmWithCopy: (version: number) => `Put version ${version} live with that information`,
+      cancel: (live: number) => `Keep version ${live} live`,
+      starting: "Starting…",
     },
     appFailedHint:
       "The last change did not finish. See what went wrong under “Latest change”, then request a change to try again.",
@@ -900,6 +970,8 @@ export const copy = {
       check: "Checking",
       deploy: "Publishing",
       error: "Problem",
+      skill: "Skill",
+      warning: "Warning",
     },
     phase: {
       step: "Getting your project ready.",
@@ -908,6 +980,8 @@ export const copy = {
       deploy: "Putting your app online.",
       error:
         "The builder hit a problem and is working past it. Watch the steps below; if the build stops, it says what went wrong and how to try again.",
+      skill: "The builder is writing your app.",
+      warning: "Checking that everything works.",
     },
     openStaging: "Open the version being worked on",
     openLive: "Open your live app",
@@ -1029,6 +1103,30 @@ export const copy = {
     tagSchmeide: "Schmeide chose this",
     tagLater: "Later",
     added: (items: readonly string[]) => `Added to your plan: ${items.join("; ")}`,
+    // Editing the plan by hand. Each visible label is the start of its accessible name.
+    reword: "Reword",
+    rewordName: (item: string) => `Reword “${item}”`,
+    remove: "Remove",
+    removeName: (item: string) => `Remove “${item}”`,
+    moveLater: "Move to later",
+    moveLaterName: (item: string) => `Move to later: “${item}”`,
+    moveDayOne: "Back to day one",
+    moveDayOneName: (item: string) => `Back to day one: “${item}”`,
+    addSomething: "Add something",
+    addName: (section: string) => `Add something to “${section}”`,
+    add: "Add",
+    adding: "Adding…",
+    save: "Save",
+    saving: "Saving…",
+    undo: "Undo",
+    undoName: (item: string) => `Undo removing “${item}”`,
+    // Said in the live region, and shown where a removed item was.
+    reworded: (item: string) => `Reworded: ${item}`,
+    removed: (item: string) => `Removed: ${item}`,
+    putBack: (item: string) => `Put back: ${item}`,
+    movedLater: (item: string) => `Moved to later: ${item}`,
+    movedDayOne: (item: string) => `Back to day one: ${item}`,
+    addedByYou: (item: string) => `Added: ${item}`,
     answersTitle: (count: number) => `Your answers (${count})`,
     answerYouDecide: "Left to Schmeide",
     needPlan:
@@ -1047,7 +1145,7 @@ export const copy = {
     restart: "Start the questions over",
     keepQuestions: "Keep these questions",
     discardWarning:
-      "Answering more questions can change your plan. If it does, the spec below is thrown away and written again from the new plan.",
+      "Answering more questions or editing your plan can change it. If it changes, the spec below is thrown away and written again from the new plan.",
   },
   // Said back to the owner after the questions and before the spec, so mistakes are caught here.
   readBack: {
