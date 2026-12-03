@@ -25,8 +25,8 @@
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.2",
-    "@trpc/client": "^11.32.2",
-    "@trpc/tanstack-react-query": "^11.32.2",
+    "@trpc/client": "^11.35.1",
+    "@trpc/tanstack-react-query": "^11.35.1",
     "loading-dev": "^0.3.8",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
