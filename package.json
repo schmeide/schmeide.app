@@ -24,7 +24,7 @@
     "fix": "concurrently -m1 npm:fix:*"
   },
   "dependencies": {
-    "@tanstack/react-query": "^5.108.2",
+    "@tanstack/react-query": "^5.108.4",
     "@trpc/client": "^11.35.1",
     "@trpc/tanstack-react-query": "^11.35.1",
     "loading-dev": "^0.3.8",
