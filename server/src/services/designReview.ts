@@ -3,8 +3,14 @@
 // reviewer (temporal/activities.ts).
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { piecesGuide, screensGuide, stylesheetTokens, type DesignBrief } from "./designBrief.ts";
-import { STYLES, styleById, type Theme } from "./designStyles.ts";
+import {
+  briefIdentity,
+  piecesGuide,
+  screensGuide,
+  stylesheetTokens,
+  type DesignBrief,
+} from "./designBrief.ts";
+import type { Theme } from "./designStyles.ts";
 
 // Widths a screen is looked at: the phone the mobile-first skill designs for, and a computer.
 export const REVIEW_WIDTHS = [360, 1280] as const;
@@ -75,10 +81,10 @@ export const reviewPrompt = (
   }: { readonly brief: DesignBrief; readonly spec: string; readonly pictures: readonly Picture[] },
   marker: string = randomUUID()
 ): string => {
-  const style = styleById(brief.style) ?? STYLES[0];
+  const look = briefIdentity(brief);
   return `You are the design reviewer for a web app Schmeide just built in this directory for a business owner who does not write software. Compare every screen the spec lists with the design brief below and report what is wrong, most serious first. You can read files; you cannot change anything.
 
-The design brief: the ${style.name} look. ${style.summary} Why: ${brief.reason}
+The design brief: the ${look.name} look. ${look.summary} Why: ${brief.reason}
 
 Its tokens:
 
@@ -88,7 +94,7 @@ ${stylesheetTokens(brief.tokens)}
 
 How the shared pieces look:
 
-${piecesGuide(style)}${screensGuide(brief)}
+${piecesGuide(look.pieces)}${screensGuide(brief)}
 
 What to look at: ${whatToLookAt(pictures)}
 

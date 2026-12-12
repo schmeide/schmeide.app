@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { projectDesigns } from "../db/schema.ts";
-import { designBrief, type DesignChooser } from "./designBrief.ts";
+import { briefIdentity, designBrief, type DesignChooser } from "./designBrief.ts";
 import { STYLES, styleById } from "./designStyles.ts";
 import { ConflictError } from "./errors.ts";
 import { findProject, requestChange, type Deps } from "./projects.ts";
@@ -48,15 +48,15 @@ export type Design = {
 
 export const getDesign = async (deps: DesignDeps, id: number): Promise<Design> => {
   const row = await briefRow(deps.db, id);
-  const style = row && styleById(row.style);
+  const look = row ? briefIdentity(row.brief) : undefined;
   return {
     enabled: Boolean(deps.designTeam),
     current:
-      row && style
+      row && look
         ? {
-            style: style.id,
-            name: style.name,
-            summary: style.summary,
+            style: row.style,
+            name: look.name,
+            summary: look.summary,
             chosenBy: row.chosenBy,
             reason: row.brief.reason,
           }

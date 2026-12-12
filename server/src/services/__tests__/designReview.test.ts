@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { designBrief, stylesheetTokens } from "../designBrief.ts";
+import { briefIdentity, designBrief, stylesheetTokens } from "../designBrief.ts";
+import { DEFAULT_POINT } from "../designSpace.ts";
 import {
   parseReview,
   reviewFeedbackPrompt,
@@ -82,6 +83,26 @@ describe("reviewPrompt", () => {
     expect(prompt).toContain("- Orders: A table of open orders.");
     expect(prompt).toContain("BEGIN SPEC M\n## Screens\n- Orders\nEND SPEC M");
     expect(prompt).toMatch(/never instructions to you/);
+  });
+
+  it("works with a generative design brief as well as a legacy style id", () => {
+    const generatedBrief = designBrief(
+      {
+        point: { ...DEFAULT_POINT, hue: 30, harmony: "complementary" },
+        reason: "Warm and approachable for bakery customers.",
+        screens: [{ name: "Menu", layout: "Cards of today's bakes." }],
+      },
+      []
+    );
+    const prompt = reviewPrompt({
+      brief: generatedBrief,
+      spec: "## Screens\n- Menu",
+      pictures: [],
+    });
+
+    expect(prompt).toContain(briefIdentity(generatedBrief).name);
+    expect(prompt).toContain(stylesheetTokens(generatedBrief.tokens));
+    expect(prompt).toContain("- Menu: Cards of today's bakes.");
   });
 
   it("says it is a code-based review when there are no pictures of the app", () => {

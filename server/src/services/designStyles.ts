@@ -24,6 +24,8 @@ export const COLOR_TOKENS = [
   "accentText",
   "danger",
   "focus",
+  "highlight",
+  "onHighlight",
 ] as const;
 export type ColorToken = (typeof COLOR_TOKENS)[number];
 export type Colors = Readonly<Record<ColorToken, string>>;
@@ -102,6 +104,8 @@ export const STYLES: readonly Style[] = [
         accentText: "#ffffff",
         danger: "#b42318",
         focus: "#0f6b5c",
+        highlight: "#dff3ed",
+        onHighlight: "#113d34",
       },
       dark: {
         bg: "#111715",
@@ -114,6 +118,8 @@ export const STYLES: readonly Style[] = [
         accentText: "#062a23",
         danger: "#ff9b8f",
         focus: "#5fd0b8",
+        highlight: "#a6e5d5",
+        onHighlight: "#0c2822",
       },
     },
     type: {
@@ -160,6 +166,8 @@ export const STYLES: readonly Style[] = [
         accentText: "#ffffff",
         danger: "#b91c1c",
         focus: "#1d4ed8",
+        highlight: "#dbeafe",
+        onHighlight: "#1e3a8a",
       },
       dark: {
         bg: "#0d1117",
@@ -172,6 +180,8 @@ export const STYLES: readonly Style[] = [
         accentText: "#0d1117",
         danger: "#ff7b72",
         focus: "#58a6ff",
+        highlight: "#bfdbfe",
+        onHighlight: "#111827",
       },
     },
     type: {
@@ -218,6 +228,8 @@ export const STYLES: readonly Style[] = [
         accentText: "#ffffff",
         danger: "#b91c4b",
         focus: "#9a3412",
+        highlight: "#fde6cc",
+        onHighlight: "#5c2409",
       },
       dark: {
         bg: "#1c1613",
@@ -230,6 +242,8 @@ export const STYLES: readonly Style[] = [
         accentText: "#3a1606",
         danger: "#ff8fa8",
         focus: "#ffb38a",
+        highlight: "#fcd3a8",
+        onHighlight: "#2b160b",
       },
     },
     type: {
@@ -276,6 +290,8 @@ export const STYLES: readonly Style[] = [
         accentText: "#ffe14d",
         danger: "#c00000",
         focus: "#0047ff",
+        highlight: "#ffe14d",
+        onHighlight: "#000000",
       },
       dark: {
         bg: "#000000",
@@ -288,6 +304,8 @@ export const STYLES: readonly Style[] = [
         accentText: "#000000",
         danger: "#ff6b6b",
         focus: "#6ea8ff",
+        highlight: "#ffe14d",
+        onHighlight: "#000000",
       },
     },
     type: {
@@ -334,6 +352,8 @@ export const STYLES: readonly Style[] = [
         accentText: "#ffffff",
         danger: "#a61b1b",
         focus: "#1f3a68",
+        highlight: "#e8e4da",
+        onHighlight: "#1f1d1a",
       },
       dark: {
         bg: "#171614",
@@ -346,6 +366,8 @@ export const STYLES: readonly Style[] = [
         accentText: "#101a2c",
         danger: "#f29b8f",
         focus: "#9ab8ec",
+        highlight: "#d6d0c4",
+        onHighlight: "#171614",
       },
     },
     type: {
@@ -398,6 +420,7 @@ const TEXT_PAIRS: readonly (readonly [ColorToken, ColorToken])[] = [
   ["accentText", "accent"],
   ["danger", "bg"],
   ["danger", "surface"],
+  ["onHighlight", "highlight"],
 ];
 const UI_PAIRS: readonly (readonly [ColorToken, ColorToken])[] = [
   ["controlBorder", "bg"],
