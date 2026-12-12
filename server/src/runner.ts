@@ -79,6 +79,7 @@ export const runnerFromEnv = (env: Env): KubeRunner => {
     image: value("SCHMEIDE_BUILD_IMAGE"),
     postgresImage: env.SCHMEIDE_BUILD_POSTGRES_IMAGE ?? POSTGRES_IMAGE,
     knownHosts: env.SCHMEIDE_FORGEJO_KNOWN_HOSTS,
+    untrustedRuntimeClass: env.SCHMEIDE_UNTRUSTED_RUNTIME_CLASS?.trim() || undefined,
     hosting: {
       cluster: createCluster(cluster),
       acr: createAcr({

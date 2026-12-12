@@ -123,6 +123,30 @@ describe("an app", () => {
     });
   });
 
+  it("runs on the tainted untrusted pool under Kata VM isolation when configured", () => {
+    const plain = objects.find(({ kind }) => kind === "Deployment");
+    expect(plain?.spec?.template).not.toMatchObject({
+      spec: { runtimeClassName: expect.any(String) },
+    });
+    const isolated = (
+      appObjects({ ...appA, untrustedRuntimeClass: "kata-mshv-vm-isolation" }) as readonly Kinded[]
+    ).find(({ kind }) => kind === "Deployment");
+    expect(isolated?.spec?.template).toMatchObject({
+      spec: {
+        runtimeClassName: "kata-mshv-vm-isolation",
+        nodeSelector: { "schmeide.app/untrusted": "true" },
+        tolerations: [
+          {
+            key: "schmeide.app/untrusted",
+            operator: "Equal",
+            value: "true",
+            effect: "NoSchedule",
+          },
+        ],
+      },
+    });
+  });
+
   it("serves only its own pods, at an address no other app shares", () => {
     const service = objects.find(({ kind }) => kind === "Service");
     expect(service?.spec?.selector).toMatchObject({ "schmeide.app/tenant": String(A) });

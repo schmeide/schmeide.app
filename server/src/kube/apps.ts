@@ -5,7 +5,7 @@
 import { randomInt } from "node:crypto";
 import type { Copy } from "../services/resources.ts";
 import type { DeploymentStatus } from "./client.ts";
-import { LABELS, restricted } from "./jobs.ts";
+import { LABELS, restricted, untrustedPod } from "./jobs.ts";
 
 export const COPY_LABEL = "schmeide.app/copy";
 // The worker's service account (schmeide/iac gitops/schmeide/apps/schmeide-worker.yaml), which
@@ -50,6 +50,9 @@ export type AppCopy = {
   // The registry's login server, such as schmeide.azurecr.io.
   readonly registry: string;
   readonly commit: string;
+  // When set (SCHMEIDE_UNTRUSTED_RUNTIME_CLASS, such as kata-mshv-vm-isolation), schedules the pod
+  // on the tainted untrusted pool under this RuntimeClass.
+  readonly untrustedRuntimeClass?: string;
 };
 
 export const copyUrl = (app: Pick<AppCopy, "host" | "domain" | "copy">): string =>
@@ -208,6 +211,7 @@ export const appObjects = (app: AppCopy, replicas = 1): readonly object[] => {
         template: {
           metadata: { labels },
           spec: {
+            ...untrustedPod(app.untrustedRuntimeClass),
             automountServiceAccountToken: false,
             enableServiceLinks: false,
             securityContext: { runAsNonRoot: true, seccompProfile: { type: "RuntimeDefault" } },

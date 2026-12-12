@@ -44,6 +44,9 @@ type DeploymentShape = Obj & {
     template: {
       metadata: { labels: Record<string, string> };
       spec: {
+        runtimeClassName?: string;
+        nodeSelector?: Record<string, string>;
+        tolerations?: { key: string; operator: string; value: string; effect: string }[];
         automountServiceAccountToken: boolean;
         securityContext: Record<string, unknown>;
         initContainers: Container[];
@@ -221,6 +224,37 @@ describe("appObjects", () => {
       expect(container.volumeMounts?.map((mount) => mount.mountPath)).toEqual(
         container.name === "web" ? ["/tmp", "/etc/nginx/conf.d"] : ["/tmp"]
       );
+    }
+  });
+
+  it("omits untrusted pool scheduling by default so clusters without the Kata pool keep working", () => {
+    for (const copy of ["production", "staging"] as const) {
+      const { spec } = byKind(appObjects({ ...app, copy })).Deployment as DeploymentShape;
+      const pod = spec.template.spec;
+
+      expect(pod.runtimeClassName).toBeUndefined();
+      expect(pod.nodeSelector).toBeUndefined();
+      expect(pod.tolerations).toBeUndefined();
+    }
+  });
+
+  it("schedules both production and staging copies on the tainted untrusted pool when a Kata runtime class is configured", () => {
+    for (const copy of ["production", "staging"] as const) {
+      const { spec } = byKind(
+        appObjects({ ...app, copy, untrustedRuntimeClass: "kata-mshv-vm-isolation" })
+      ).Deployment as DeploymentShape;
+      const pod = spec.template.spec;
+
+      expect(pod.runtimeClassName).toBe("kata-mshv-vm-isolation");
+      expect(pod.nodeSelector).toEqual({ "schmeide.app/untrusted": "true" });
+      expect(pod.tolerations).toEqual([
+        {
+          key: "schmeide.app/untrusted",
+          operator: "Equal",
+          value: "true",
+          effect: "NoSchedule",
+        },
+      ]);
     }
   });
 

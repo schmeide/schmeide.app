@@ -35,6 +35,9 @@ type Container = {
   restartPolicy?: string;
 };
 type PodSpec = {
+  runtimeClassName?: string;
+  nodeSelector?: Record<string, string>;
+  tolerations?: { key: string; operator: string; value: string; effect: string }[];
   automountServiceAccountToken: boolean;
   enableServiceLinks: boolean;
   restartPolicy: string;
@@ -208,6 +211,35 @@ describe("runJob", () => {
       // Playwright writes a lock and links where its browsers are: a folder in the pod's home.
       expect(script).toContain("export PLAYWRIGHT_BROWSERS_PATH=/home/build/browsers");
       expect(script).toContain("exec node /app/server/src/sandbox/runJourneys.ts");
+    }
+  });
+
+  it("omits untrusted pool scheduling by default so clusters without the Kata pool keep working", () => {
+    for (const kind of ["agent", "checks", "journeys", "new-journeys"] as const) {
+      const pod = (runJob({ ...agent, kind }) as JobShape).spec.template.spec;
+
+      expect(pod.runtimeClassName).toBeUndefined();
+      expect(pod.nodeSelector).toBeUndefined();
+      expect(pod.tolerations).toBeUndefined();
+    }
+  });
+
+  it("schedules every run kind on the tainted untrusted pool when a Kata runtime class is configured", () => {
+    for (const kind of ["agent", "checks", "journeys", "new-journeys"] as const) {
+      const pod = (
+        runJob({ ...agent, kind, untrustedRuntimeClass: "kata-mshv-vm-isolation" }) as JobShape
+      ).spec.template.spec;
+
+      expect(pod.runtimeClassName).toBe("kata-mshv-vm-isolation");
+      expect(pod.nodeSelector).toEqual({ "schmeide.app/untrusted": "true" });
+      expect(pod.tolerations).toEqual([
+        {
+          key: "schmeide.app/untrusted",
+          operator: "Equal",
+          value: "true",
+          effect: "NoSchedule",
+        },
+      ]);
     }
   });
 
