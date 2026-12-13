@@ -4,7 +4,10 @@ import {
   DATA_RULES,
   PROJECT_TIERS,
   TIER_RULE_VERSION,
+  classifyCombinedApp,
   classifyProjectTier,
+  formatChangeDriftRefusalMessage,
+  type CombinedAppClassificationInput,
   type TierClassificationInput,
 } from "../tierRules.ts";
 
@@ -391,5 +394,163 @@ describe("classifyProjectTier — precedence, spreadsheet columns, and error fal
       tier: "needs_review",
       category: "system",
     });
+  });
+});
+
+describe("classifyCombinedApp — cumulative cross-change drift (#264)", () => {
+  const bookingPlan = [
+    { id: 1, section: "business", text: "Local salon and wellness studio" },
+    { id: 2, section: "does", text: "Let clients book appointments and view upcoming bookings" },
+  ] as const;
+
+  it("catches the two-step appointment-notes + treatment-given clinical drift and names both changes", () => {
+    const step1 = classifyCombinedApp({
+      planItems: bookingPlan,
+      specText: "## What it does\n- Clients book appointments online.",
+      priorChanges: [],
+      newRequest: "add a notes box to each appointment",
+    });
+    expect(step1.tier).toBe("guardrails");
+
+    const step2 = classifyCombinedApp({
+      planItems: bookingPlan,
+      specText: "## What it does\n- Clients book appointments online.",
+      priorChanges: ["add a notes box to each appointment"],
+      newRequest: "add a field for the treatment given",
+    });
+    expect(step2.tier).toBe("cant_build");
+    const blocking = step2.causes.filter((cause) => cause.tier === "cant_build");
+    expect(blocking.some((cause) => cause.ruleId === "data.clinical_records")).toBe(true);
+    expect(
+      blocking.some((cause) => cause.matchedText.includes("add a notes box to each appointment"))
+    ).toBe(true);
+    expect(
+      blocking.some((cause) => cause.matchedText.includes("add a field for the treatment given"))
+    ).toBe(true);
+    expect(blocking.some((cause) => Boolean(cause.alternative))).toBe(true);
+
+    const refusal = formatChangeDriftRefusalMessage(step2);
+    expect(refusal).toContain("add a notes box to each appointment");
+    expect(refusal).toContain("add a field for the treatment given");
+    expect(refusal).toMatch(/clinical records/i);
+    expect(refusal).toMatch(/instead/i);
+  });
+
+  it("catches clinical drift even when appointments are in the spec, notes in change 1, and treatment in change 2", () => {
+    const result = classifyCombinedApp({
+      planItems: bookingPlan,
+      specText: "## What it does\n- Clients schedule appointments.",
+      priorChanges: ["add a notes box to each entry"],
+      newRequest: "add a field for the treatment given",
+    });
+    expect(result.tier).toBe("cant_build");
+    const blocking = result.causes.filter((cause) => cause.tier === "cant_build");
+    expect(
+      blocking.some((cause) => cause.matchedText.includes("add a notes box to each entry"))
+    ).toBe(true);
+    expect(
+      blocking.some((cause) => cause.matchedText.includes("add a field for the treatment given"))
+    ).toBe(true);
+  });
+
+  it("catches compound automated eligibility decision drift across hiring and lending changes", () => {
+    const step1 = classifyCombinedApp({
+      planItems: [{ id: 1, section: "keeps", text: "Customer directory and contact details" }],
+      priorChanges: [],
+      newRequest: "track loan applications for each customer",
+    });
+    expect(step1.tier).toBe("guardrails");
+
+    const step2 = classifyCombinedApp({
+      planItems: [{ id: 1, section: "keeps", text: "Customer directory and contact details" }],
+      priorChanges: ["track loan applications for each customer"],
+      newRequest: "automatically score and reject anyone below 650",
+    });
+    expect(step2.tier).toBe("cant_build");
+    const blocking = step2.causes.filter((cause) => cause.tier === "cant_build");
+    expect(
+      blocking.some((cause) => cause.ruleId === "behavior.automated_eligibility_decisions")
+    ).toBe(true);
+    expect(
+      blocking.some((cause) =>
+        cause.matchedText.includes("track loan applications for each customer")
+      )
+    ).toBe(true);
+    expect(
+      blocking.some((cause) =>
+        cause.matchedText.includes("automatically score and reject anyone below 650")
+      )
+    ).toBe(true);
+  });
+
+  it("catches compound member list + government ID / passport scan drift", () => {
+    const result = classifyCombinedApp({
+      planItems: [{ id: 1, section: "keeps", text: "Club member list with names and emails" }],
+      priorChanges: [],
+      newRequest: "let staff upload a photo of their ID card for each profile",
+    });
+    expect(result.tier).toBe("cant_build");
+    const blocking = result.causes.filter((cause) => cause.tier === "cant_build");
+    expect(blocking.some((cause) => cause.ruleId === "data.government_ids_and_biometrics")).toBe(
+      true
+    );
+    expect(
+      blocking.some((cause) => cause.matchedText.includes("Club member list with names and emails"))
+    ).toBe(true);
+    expect(
+      blocking.some((cause) =>
+        cause.matchedText.includes("let staff upload a photo of their ID card for each profile")
+      )
+    ).toBe(true);
+  });
+
+  it("catches compound order/payment records + stored card number drift without flagging loyalty cards", () => {
+    const drifted = classifyCombinedApp({
+      planItems: [{ id: 1, section: "keeps", text: "Customer orders and billing invoices" }],
+      priorChanges: [],
+      newRequest: "add fields to save the card number and expiry date",
+    });
+    expect(drifted.tier).toBe("cant_build");
+    const blocking = drifted.causes.filter((cause) => cause.tier === "cant_build");
+    expect(blocking.some((cause) => cause.ruleId === "data.payment_cards_and_bank_logins")).toBe(
+      true
+    );
+    expect(
+      blocking.some((cause) => cause.matchedText.includes("Customer orders and billing invoices"))
+    ).toBe(true);
+    expect(
+      blocking.some((cause) =>
+        cause.matchedText.includes("add fields to save the card number and expiry date")
+      )
+    ).toBe(true);
+
+    const loyalty = classifyCombinedApp({
+      planItems: [{ id: 1, section: "does", text: "Track bakery daily orders and menu items" }],
+      priorChanges: [],
+      newRequest: "add a loyalty card number field for repeat regulars",
+    });
+    expect(loyalty.tier).not.toBe("cant_build");
+  });
+
+  it("raises a build app to guardrails when a change introduces customer contact details", () => {
+    const raised = classifyCombinedApp({
+      planItems: [{ id: 1, section: "does", text: "Track flour and yeast inventory" }],
+      priorChanges: [],
+      newRequest: "keep customer phone numbers and delivery addresses",
+    });
+    expect(raised.tier).toBe("guardrails");
+    expect(raised.causes.some((cause) => cause.ruleId === "data.customer_contacts")).toBe(true);
+  });
+
+  it("falls back to needs_review when classifyCombinedApp encounters corrupt input", () => {
+    const broken = {
+      get planItems(): never {
+        throw new Error("corrupt payload");
+      },
+    } as unknown as CombinedAppClassificationInput;
+
+    const result = classifyCombinedApp(broken);
+    expect(result.tier).toBe("needs_review");
+    expect(formatChangeDriftRefusalMessage(result)).toMatch(/quick review/i);
   });
 });

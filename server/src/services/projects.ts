@@ -93,6 +93,7 @@ import {
 } from "./metering.ts";
 import { listMovingOverSummaries, type MovingOverSummary } from "./movingOver.ts";
 import { copyOf } from "./resources.ts";
+import { recordFlaggedRequest } from "./review.ts";
 import {
   LOGO_FILE_PREFIX,
   LOGO_MIME,
@@ -105,9 +106,12 @@ import {
 import { parseSpecSections, type SpecSections } from "./spec.ts";
 import { isTemplateBehind, isValidSha } from "./templateUpdate.ts";
 import {
+  evaluateChangeDrift,
   formatTierRefusalMessage,
   getProjectTier,
   recomputeProjectTier,
+  recomputeProjectTierWithBuilds,
+  type ChangeDriftEvaluation,
   type ProjectTierInfo,
 } from "./tiers.ts";
 import {
@@ -893,6 +897,36 @@ const startOrQueue = async (
   });
 };
 
+const assertChangeDriftAllowed = async (
+  tx: Db,
+  project: Pick<Project, "id" | "tenantId">,
+  request: string,
+  options?: { readonly excludeBuildId?: number; readonly dataDir?: string }
+): Promise<ChangeDriftEvaluation> => {
+  const drift = await evaluateChangeDrift(tx, project.id, request, {
+    excludeBuildId: options?.excludeBuildId,
+    dataDir: options?.dataDir,
+    tenantId: project.tenantId,
+  });
+  if (drift.projectedTier === "cant_build" || drift.projectedTier === "needs_review") {
+    if (options?.dataDir) {
+      const topCause = drift.causes.find((cause) => cause.tier === drift.projectedTier);
+      await recordFlaggedRequest(options.dataDir, {
+        tenantId: project.tenantId,
+        projectId: project.id,
+        requestText: request.slice(0, 4000),
+        rule: topCause?.ruleId ?? null,
+        outcome: drift.projectedTier === "cant_build" ? "refused" : "unclassified",
+      });
+    }
+    throw new ForbiddenError(
+      drift.refusalMessage ??
+        formatTierRefusalMessage({ tier: drift.projectedTier, causes: drift.causes })
+    );
+  }
+  return drift;
+};
+
 // On a failed or offline project a change starts now even with changes queued: it is the retry,
 // and the queue follows it.
 export const requestChange = (
@@ -904,7 +938,7 @@ export const requestChange = (
     // Who asked, for the versions list (#230).
     readonly byUserId?: string;
   }
-): Promise<{ project: Project; build: Build }> =>
+): Promise<{ project: Project; build: Build; guardrailsNotice?: string }> =>
   deps.db.transaction(async (raw) => {
     const tx = raw as unknown as Db;
     const project = await lockProject(tx, input.id);
@@ -924,6 +958,22 @@ export const requestChange = (
       : [];
     const unknown = fileIds.find((fileId) => !attached.some(({ id }) => id === fileId));
     if (unknown !== undefined) throw new NotFoundError(`File ${unknown} not found`);
+    // Check the whole app with this change before touching the queue or starting a build (#264).
+    // Do not mutate project_tiers here: stored tier updates only when the change is built.
+    const drift = await assertChangeDriftAllowed(tx, project, input.request, {
+      dataDir: deps.dataDir,
+    });
+    let guardrailsNotice: string | undefined;
+    if (drift.currentTier === "build" && drift.projectedTier === "guardrails") {
+      const [access] = await tx
+        .select({ mode: projectAccess.mode })
+        .from(projectAccess)
+        .where(eq(projectAccess.projectId, project.id));
+      guardrailsNotice =
+        access?.mode === "anyone"
+          ? "This change will raise the app to Guardrails when built: a privacy notice will be added, and this app is currently open to anyone so switch access to require sign-in before putting it live."
+          : "This change will raise the app to Guardrails when built: a privacy notice will be added and sign-in protection will apply.";
+    }
     const estimate = await estimateChangeRequest(tx, input.request);
     const started = await startOrQueue(
       deps,
@@ -940,7 +990,7 @@ export const requestChange = (
         .insert(buildFiles)
         .values(attached.map(({ id }) => ({ buildId: started.build.id, fileId: id })));
     }
-    return started;
+    return guardrailsNotice ? { ...started, guardrailsNotice } : started;
   });
 
 export const SITE_REQUEST = "Apply the page title and icon";
@@ -1231,7 +1281,8 @@ const startRelease = (
   deps: Deps,
   input: { readonly id: number; readonly byUserId: string },
   kind: "promote" | "discard",
-  commitOf: (project: Project, unreleased: number) => string
+  commitOf: (project: Project, unreleased: number) => string,
+  afterStart?: (tx: Db, project: Project) => Promise<void>
 ): Promise<{ project: Project; build: Build }> =>
   deps.db.transaction(async (raw) => {
     assertBuildsOn(deps);
@@ -1244,7 +1295,7 @@ const startRelease = (
         "A change is being built. Try again once it has finished; this page updates by itself."
       );
     const commit = commitOf(project, await unreleasedCount(tx, project.id));
-    return startBuild(
+    const started = await startBuild(
       deps,
       tx,
       project.id,
@@ -1253,6 +1304,8 @@ const startRelease = (
       () => (kind === "promote" ? PROMOTE_REQUEST : DISCARD_REQUEST),
       { commit, byUserId: input.byUserId }
     );
+    if (afterStart) await afterStart(tx, started.project);
+    return started;
   });
 
 // Makes production run what staging runs, without the builder. Also brings an offline app back.
@@ -1270,21 +1323,34 @@ export const promoteStaging = (
   });
 
 // Returns staging to what production runs, with an empty database of its own.
+// A discarded staging change takes its tier with it: recompute project_tiers from production only (#264).
 export const discardStaging = (
   deps: Deps,
   input: { readonly id: number; readonly byUserId: string }
 ) =>
-  startRelease(deps, input, "discard", (project, unreleased) => {
-    if (unreleased === 0)
-      throw new ConflictError(
-        "Nothing to throw away: the version being worked on is what your customers see."
-      );
-    if (!project.productionCommit)
-      throw new ConflictError(
-        "Your app went live before Schmeide recorded versions, so there is no recorded version to go back to. Put the version being worked on live once, and from then on its changes can be thrown away."
-      );
-    return project.productionCommit;
-  });
+  startRelease(
+    deps,
+    input,
+    "discard",
+    (project, unreleased) => {
+      if (unreleased === 0)
+        throw new ConflictError(
+          "Nothing to throw away: the version being worked on is what your customers see."
+        );
+      if (!project.productionCommit)
+        throw new ConflictError(
+          "Your app went live before Schmeide recorded versions, so there is no recorded version to go back to. Put the version being worked on live once, and from then on its changes can be thrown away."
+        );
+      return project.productionCommit;
+    },
+    async (tx, project) => {
+      await recomputeProjectTierWithBuilds(tx, project.id, {
+        dataDir: deps.dataDir,
+        tenantId: project.tenantId,
+        scope: "production",
+      });
+    }
+  );
 
 // A copy of the live app's information a roll back may go back with (#227).
 export type CopyOffer = Pick<DatabaseCopy, "id" | "version" | "takenAt">;
@@ -1494,6 +1560,7 @@ export const bringBackVersion = (
       version: input.version,
       stagingCommit: project.stagingCommit,
     });
+    await assertChangeDriftAllowed(tx, project, request, { dataDir: deps.dataDir });
     return startOrQueue(deps, tx, project, "change", request, input.byUserId, input.version);
   });
 
@@ -1595,17 +1662,41 @@ const changeQueued = async (
 
 export const editQueuedChange = (
   db: Db,
-  input: { readonly buildId: number; readonly request: string }
+  input: { readonly buildId: number; readonly request: string },
+  options?: { readonly dataDir?: string; readonly tenantId?: number }
 ): Promise<Build> =>
-  changeQueued(db, input.buildId, (tx) =>
-    tx
+  changeQueued(db, input.buildId, async (tx) => {
+    const [existing] = await tx
+      .select({
+        id: builds.id,
+        projectId: builds.projectId,
+        status: builds.status,
+        kind: builds.kind,
+      })
+      .from(builds)
+      .where(eq(builds.id, input.buildId));
+    if (!existing || existing.status !== "queued" || existing.kind !== "change") {
+      return [];
+    }
+    const [project] = await tx
+      .select({ id: projects.id, tenantId: projects.tenantId })
+      .from(projects)
+      .where(eq(projects.id, existing.projectId));
+    if (project) {
+      const tenantId = options?.tenantId ?? project.tenantId;
+      await assertChangeDriftAllowed(tx, { id: project.id, tenantId }, input.request, {
+        excludeBuildId: existing.id,
+        dataDir: options?.dataDir,
+      });
+    }
+    return tx
       .update(builds)
       .set({ request: input.request })
       .where(
         and(eq(builds.id, input.buildId), eq(builds.status, "queued"), eq(builds.kind, "change"))
       )
-      .returning()
-  );
+      .returning();
+  });
 
 export const removeQueuedChange = (db: Db, buildId: number): Promise<Build> =>
   changeQueued(db, buildId, (tx) =>

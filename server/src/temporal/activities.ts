@@ -195,7 +195,13 @@ import {
 import { COPIES, copyOf, webPortOf, type Copy } from "../services/resources.ts";
 import { broughtBackNote, readGitDiff } from "../services/versionBranch.ts";
 import { writePrivacy } from "../services/privacyNotice.ts";
-import { getProjectTier, recomputeProjectTier } from "../services/tiers.ts";
+import {
+  evaluateChangeDrift,
+  getProjectTier,
+  higherTier,
+  recomputeProjectTier,
+  recomputeProjectTierWithBuilds,
+} from "../services/tiers.ts";
 import { UNTRUSTED_MATERIAL_RULES, fenceUntrustedMaterial } from "../services/promptFencing.ts";
 import { sniffType } from "../services/fileTypes.ts";
 import {
@@ -1722,6 +1728,18 @@ export const createActivities = (
       .from(tenants)
       .where(eq(tenants.id, project.tenantId));
     const tierInfo = await getProjectTier(db, project.id);
+    const [runningBuild] = await db
+      .select({ kind: builds.kind, request: builds.request })
+      .from(builds)
+      .where(eq(builds.id, buildId));
+    let effectiveTier = tierInfo.tier;
+    if (runningBuild?.kind === "change") {
+      const drift = await evaluateChangeDrift(db, project.id, runningBuild.request, {
+        excludeBuildId: buildId,
+        tenantId: project.tenantId,
+      });
+      effectiveTier = higherTier(effectiveTier, drift.projectedTier);
+    }
     // Contact, retention (#56) and region (#260) are not recorded yet; the page says so.
     await writePrivacy(workspace, {
       business: tenant?.name ?? "",
@@ -1729,7 +1747,7 @@ export const createActivities = (
       contact: null,
       retention: null,
       region: null,
-      forceNotice: tierInfo.tier === "guardrails",
+      forceNotice: effectiveTier === "guardrails",
     });
     await mustRun(
       project,
@@ -4026,6 +4044,10 @@ export const createActivities = (
         // commit on record as staging's, for a promote to put live.
         await db.update(projects).set({ stagingCommit: commit }).where(eq(projects.id, project.id));
         if (build.kind === "discard") await markReleased(db, project.id, "discarded");
+        await recomputeProjectTierWithBuilds(db, project.id, {
+          dataDir: config.dataDir,
+          tenantId: project.tenantId,
+        });
         await dropStagingData(project, buildId);
         const url = await up(project, "staging", buildId, commit);
         await db.update(projects).set({ stagingUrl: url }).where(eq(projects.id, project.id));
@@ -4094,6 +4116,11 @@ export const createActivities = (
         await event(buildId, "error", error);
         await db.update(projects).set({ status: "failed" }).where(eq(projects.id, build.projectId));
       } else {
+        // Update stored tier once the build has passed so staging changes and discards stay in sync (#264).
+        await recomputeProjectTierWithBuilds(db, build.projectId, {
+          dataDir: config.dataDir,
+          tenantId: project.tenantId,
+        });
         await event(buildId, "step", "Build passed");
         // Here, not in the workflow, so a retry of this activity cannot start a second change.
         const next = await startNextChange(deps, build.projectId);
