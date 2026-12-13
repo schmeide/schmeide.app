@@ -61,6 +61,7 @@ export const copy = {
     project: "App",
     projectChanges: "Changes",
     projectVersions: "Versions",
+    projectUsers: "Your users",
     projectSettings: "Settings",
     usage: "Usage",
     billing: "Billing",
@@ -929,9 +930,151 @@ export const copy = {
       overview: "App",
       changes: "Changes",
       versions: "Versions",
+      users: "Your users",
       settings: "Settings",
     },
     viewTitle: (view: string, name: string) => `${view} · ${name}`,
+    // "Your users" view (#351): plain-language summary of who uses the app, who comes back, and
+    // what they do.
+    users: {
+      title: "Your users",
+      periodLabel: "Time period",
+      periods: {
+        7: "Last 7 days",
+        30: "Last 30 days",
+        90: "Last 90 days",
+      },
+      periodShort: (days: number) => `Last ${days} days`,
+      comparedWith: (days: number) => `Compared with the ${days} days before`,
+      refresh: "Refresh now",
+      refreshing: "Refreshing…",
+      refreshLimit: "You can refresh once an hour.",
+      lastUpdated: (when: string) => `Last updated ${when}.`,
+      notUpdatedYet: "Not updated yet.",
+      retry: "Try again",
+      states: {
+        noDataTitle: "No activity recorded yet",
+        noDataBody:
+          "Once people open your app, you will see how many visit, who signs up, who comes back, and what they do here.",
+        visitsOnlyBanner: "This app doesn't have accounts yet, so it can only count visits.",
+        unsupportedTitle: "Not available for this app yet",
+        unsupportedFallback: "Not available for this app yet. It will be after its next change.",
+        unavailableTitle: "Could not load user activity",
+        unavailableFallback: "User activity could not be loaded right now. Try again in a moment.",
+      },
+      headline: {
+        heading: "Summary",
+        noAccountsYet: (app: string) => `No one has signed up for ${app} yet.`,
+        peopleCount: (count: number, app: string) =>
+          count === 1 ? `1 person uses ${app}.` : `${count} people use ${app}.`,
+        signedUpWithDiff: (count: number, days: number, diff: number) =>
+          diff > 0
+            ? `${count} signed up in the last ${days} days, ${diff} more than the ${days} days before.`
+            : diff < 0
+              ? `${count} signed up in the last ${days} days, ${Math.abs(diff)} fewer than the ${days} days before.`
+              : `${count} signed up in the last ${days} days, the same as the ${days} days before.`,
+        signedUpNoPrior: (count: number, days: number) =>
+          `${count} signed up in the last ${days} days.`,
+        visitsWithDiff: (app: string, count: number, days: number, diff: number) => {
+          const visits = count === 1 ? "1 visit" : `${count} visits`;
+          if (diff > 0) {
+            return `${app} had ${visits} in the last ${days} days, ${diff} more than the ${days} days before.`;
+          }
+          if (diff < 0) {
+            return `${app} had ${visits} in the last ${days} days, ${Math.abs(diff)} fewer than the ${days} days before.`;
+          }
+          return `${app} had ${visits} in the last ${days} days, the same as the ${days} days before.`;
+        },
+        visitsNoPrior: (app: string, count: number, days: number) => {
+          const visits = count === 1 ? "1 visit" : `${count} visits`;
+          return `${app} had ${visits} in the last ${days} days.`;
+        },
+        devicesMostPhones: "Most visits come from phones.",
+        devicesMorePhones: "More visits come from phones than computers.",
+        devicesMostComputers: "Most visits come from computers.",
+        devicesMoreComputers: "More visits come from computers than phones.",
+        devicesEven: "Visits are split evenly between phones and computers.",
+      },
+      delta: {
+        more: (amount: number, days: number) => `${amount} more than the ${days} days before`,
+        fewer: (amount: number, days: number) => `${amount} fewer than the ${days} days before`,
+        same: (days: number) => `Same as the ${days} days before`,
+        noPrior: (days: number) => `No earlier ${days}-day period to compare yet`,
+      },
+      people: {
+        title: "People",
+        total: "Total people",
+        totalPeriod: "So far",
+        signedUp: "Signed up",
+        active: "Active",
+        returning: "Came back",
+        returningHint: "Active in this period and signed up before it",
+        chartTitle: (days: number) =>
+          days === 7
+            ? "Sign-ups and active people each day"
+            : "Sign-ups and active people each week",
+        chartCaption: "Sign-ups and active people",
+        tablePeriodColumn: (days: number) => (days === 7 ? "Day" : "Week"),
+        tableColumns: ["Signed up", "Active"],
+        weekOf: (date: string) => `Week of ${date}`,
+        legendSignedUp: "Signed up",
+        legendActive: "Active",
+      },
+      events: {
+        title: "What they do",
+        caption: "Actions people took in your app",
+        columns: ["Action", "Count", "Change"],
+        empty: "No actions recorded in this period yet.",
+      },
+      funnel: {
+        title: "The main path",
+        empty: "No main path recorded in this period yet.",
+        continuedSmall: (continued: number, previous: number, dropped: number) =>
+          dropped === 0
+            ? `All ${previous} continued`
+            : `${continued} of ${previous} continued (${dropped} stopped here)`,
+        continuedPercent: (
+          continued: number,
+          previous: number,
+          percent: number,
+          dropped: number
+        ) =>
+          dropped === 0
+            ? `All ${previous} continued (100%)`
+            : `${continued} of ${previous} continued (${percent}%), ${dropped} stopped here`,
+      },
+      cohorts: {
+        title: "Coming back",
+        caption: "People who came back the week after they joined",
+        columns: ["Week they joined", "Joined", "Came back the week after"],
+        empty: "Not enough weeks recorded yet to see who came back.",
+        sentenceSmall: (joined: number, week: string, returned: number) =>
+          `Of the ${joined} ${joined === 1 ? "person" : "people"} who joined the week of ${week}, ${returned} came back the week after.`,
+        sentencePercent: (joined: number, week: string, returned: number, percent: number) =>
+          `Of the ${joined} people who joined the week of ${week}, ${returned} came back the week after (${percent}%).`,
+      },
+      visits: {
+        title: "Where visits come from and on what",
+        totalLabel: "Visits",
+        devicesTitle: "Phones vs computers",
+        phones: "Phones",
+        computers: "Computers",
+        noDevices: "No device breakdown recorded yet.",
+        chartTitle: (days: number) => `Visits per day (last ${days} days)`,
+        chartCaption: "Visits per day",
+        tableColumns: ["Day", "Visits", "Phones", "Computers"],
+        empty: "No visits recorded in this period yet.",
+      },
+      seePeople: {
+        title: "See the people",
+        note: "Individual people's details stay inside your app and never leave it. Open your app to view or manage the people who use it.",
+        link: "See the people in your app",
+        noLinkNote: "Once your app has a live address, you can open its people page from here.",
+      },
+      shareSmall: (part: number, total: number) => `${part} of ${total}`,
+      sharePercent: (part: number, total: number, percent: number) =>
+        `${percent}% (${part} of ${total})`,
+    },
     // The designer: the app itself in a frame, with the way to change it beside it.
     designer: {
       tabsLabel: "App or changes",

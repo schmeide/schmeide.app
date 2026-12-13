@@ -30,6 +30,7 @@ import type {
   Project,
   ProjectFile,
   ProjectLook,
+  ProjectStatsResult,
   Question,
   ReadBack,
   ServerAttentionItem,
@@ -161,6 +162,7 @@ const defaultSupportHandlers: Handlers = {
       dismissed: Boolean(input.dismissed),
       status: input.dismissed ? "dismissed" : "just_built",
     }),
+  "projects.stats": () => aProjectStats(),
   "files.list": () => [],
   "files.rename": (input) =>
     aFile({
@@ -292,6 +294,14 @@ export const aProjectLook = (overrides: Partial<ProjectLook> = {}): ProjectLook 
   hasLogo: false,
   logoMime: null,
   logoDataUrl: null,
+  ...overrides,
+});
+
+export const aProjectStats = (overrides: Partial<ProjectStatsResult> = {}): ProjectStatsResult => ({
+  status: "no_data",
+  lastRefreshedAt: null,
+  canRefresh: true,
+  days: [],
   ...overrides,
 });
 
@@ -577,6 +587,7 @@ export const projectServer = (state: {
   supportNotice?: SupportNotice;
   ask?: Partial<AskList>;
   movingOver?: MovingOverState;
+  stats?: ProjectStatsResult;
   files?: readonly ProjectFile[];
   look?: ProjectLook;
 }): Handlers => {
@@ -680,6 +691,7 @@ export const projectServer = (state: {
       ...state.ask,
     }),
     "projects.movingOver": () => movingOverState,
+    "projects.stats": () => state.stats ?? aProjectStats(),
     "projects.setMovingOverStep": (input) => {
       const stepId = input.step as MovingOverStepId;
       const nextStatus = input.status as MovingOverStepStatus;

@@ -825,6 +825,7 @@ describe("ProjectPage designer", () => {
     expect(links(views)).toEqual([
       ["Designer", "/projects/7", "true"],
       ["Versions", "/projects/7/versions", null],
+      ["Your users", "/projects/7/users", null],
       ["Settings", "/projects/7/settings", null],
     ]);
     expect(
