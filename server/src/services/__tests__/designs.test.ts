@@ -5,7 +5,7 @@ import { createDb } from "../../db/client.ts";
 import { builds, projectDesigns } from "../../db/schema.ts";
 import { DEMO_TENANT_ID } from "../../__tests__/testAuth.ts";
 import { GENERATED_STYLE, briefIdentity, designBrief } from "../designBrief.ts";
-import { DEFAULT_POINT } from "../designSpace.ts";
+import { DEFAULT_POINT, design, designName, pointForStyle } from "../designSpace.ts";
 import { STYLES } from "../designStyles.ts";
 import { getDesign, pickLook, pickLookSchema, restyleRequest } from "../designs.ts";
 import { createProject, transition, type Deps } from "../projects.ts";
@@ -58,6 +58,7 @@ describe("getDesign", () => {
       enabled: true,
       current: {
         style: "ledger",
+        point: pointForStyle("ledger"),
         name: "Ledger",
         summary: STYLES.find(({ id }) => id === "ledger")?.summary,
         chosenBy: "lead",
@@ -90,6 +91,7 @@ describe("getDesign", () => {
 
     expect(design.current).toEqual({
       style: GENERATED_STYLE,
+      point: brief.point,
       name: identity.name,
       summary: identity.summary,
       chosenBy: "lead",
@@ -187,8 +189,54 @@ describe("pickLook", () => {
     );
   });
 
-  it("takes only a style in the library", () => {
+  it("takes a style in the library or a valid generative design point", () => {
     expect(pickLookSchema.safeParse({ id: 1, style: "calm" }).success).toBe(true);
     expect(pickLookSchema.safeParse({ id: 1, style: "neon" }).success).toBe(false);
+    expect(pickLookSchema.safeParse({ id: 1, point: DEFAULT_POINT }).success).toBe(true);
+    expect(
+      pickLookSchema.safeParse({
+        id: 1,
+        point: { ...DEFAULT_POINT, axes: { ...DEFAULT_POINT.axes, shape: 2 } },
+      }).success
+    ).toBe(false);
+  });
+
+  it("stores a chosen design point during spec_ready without queuing a build", async () => {
+    const { deps, workflows } = setup();
+    const project = await aProject("spec_ready");
+    const point = { ...DEFAULT_POINT, hue: 42, harmony: "complementary" as const };
+
+    await pickLook(deps, { id: project.id, point });
+
+    const [row] = await db
+      .select()
+      .from(projectDesigns)
+      .where(eq(projectDesigns.projectId, project.id));
+    expect(row).toMatchObject({ style: GENERATED_STYLE, chosenBy: "person" });
+    expect(row.brief.point).toEqual(design(point).point);
+    expect(workflows.start).not.toHaveBeenCalled();
+    expect(await buildsOf(project.id)).toEqual([]);
+  });
+
+  it("restyles a live app when given a new design point and skips if unchanged", async () => {
+    const { deps, workflows } = setup();
+    const project = await aProject("live");
+    await withBrief(project.id);
+    const point = { ...DEFAULT_POINT, hue: 15, harmony: "triadic" as const };
+
+    await pickLook(deps, { id: project.id, point });
+
+    const expectedName = designName(design(point));
+    expect(await buildsOf(project.id)).toEqual([
+      expect.objectContaining({
+        kind: "change",
+        request: restyleRequest(expectedName),
+        status: "running",
+      }),
+    ]);
+    expect(workflows.start).toHaveBeenCalledTimes(1);
+
+    await pickLook(deps, { id: project.id, point });
+    expect(workflows.start).toHaveBeenCalledTimes(1);
   });
 });

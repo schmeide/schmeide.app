@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { copy } from "../data/copy";
 import { useRefreshProjects, useTRPC, type Project } from "../trpc";
 import { ErrorNote } from "./ErrorNote";
+import { LookStep } from "./LookStep";
 import { useSession } from "./SessionProvider";
 import { Spec } from "./Spec";
 import { Working } from "./Working";
@@ -47,6 +48,7 @@ export function SpecStep({ project, onChangeFeatures }: Props) {
               <p className={styles.need}>{project.need}</p>
             </details>
           )}
+          <LookStep project={project} mode="setup" />
           {!session.canBuild && <p>{copy.project.buildsOff}</p>}
           <div className={styles.actions}>
             {session.canBuild && (
