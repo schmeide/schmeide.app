@@ -1,0 +1,52 @@
+.wrapper {
+  display: grid;
+  gap: var(--space-s);
+  min-width: 0;
+}
+
+.label {
+  font-weight: 700;
+}
+
+.hint {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-s);
+  align-items: stretch;
+  min-width: 0;
+}
+
+.input {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.status {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+
+.error {
+  margin: 0;
+  padding: 0.75rem var(--space-m);
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+  border-radius: var(--radius-input);
+  font-size: var(--text-small);
+}
+
+.note {
+  margin: 0;
+  padding: 0.75rem var(--space-m);
+  background: var(--color-inset);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-input);
+  font-size: var(--text-small);
+}

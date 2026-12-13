@@ -61,6 +61,10 @@ export type MovingOverState = Outputs["projects"]["movingOver"];
 export type MovingOverStepId = MovingOverState["applicableSteps"][number];
 export type MovingOverStepStatus = MovingOverState["steps"][number]["status"];
 export type MovingOverSummary = NonNullable<ListedProject["movingOver"]>;
+export type PlanSection = PlanItem["section"];
+export type ProjectFile = Outputs["files"]["list"][number];
+export type FileReadResult = Outputs["files"]["read"];
+export type WebsiteReadResult = Outputs["website"]["read"];
 
 // How often a spec in progress, a running build, or its log is checked.
 export const POLL_MS = 2000;

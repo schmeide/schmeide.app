@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { copy } from "../data/copy";
 import { useRefreshProjects, useTRPC, type Project } from "../trpc";
 import { formatEstimate } from "../utils/estimate";
+import { AttachmentInput } from "./AttachmentInput";
 import { ErrorNote } from "./ErrorNote";
 
 import stepStyles from "./Step.module.css";
@@ -28,6 +29,9 @@ export function ChangeForm({ project, request, onRequestChange, note, focusSigna
   const refresh = useRefreshProjects();
   const field = useRef<HTMLTextAreaElement>(null);
   const [missing, setMissing] = useState(false);
+  const [fileIds, setFileIds] = useState<readonly number[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [attachmentKey, setAttachmentKey] = useState(0);
   const trimmed = request.trim();
   const [debouncedRequest, setDebouncedRequest] = useState("");
   useEffect(() => {
@@ -50,7 +54,11 @@ export function ChangeForm({ project, request, onRequestChange, note, focusSigna
   }, [focusSignal]);
   const change = useMutation(
     trpc.projects.requestChange.mutationOptions({
-      onSuccess: () => onRequestChange(""),
+      onSuccess: () => {
+        onRequestChange("");
+        setFileIds([]);
+        setAttachmentKey((value) => value + 1);
+      },
       onSettled: () => refresh(),
     })
   );
@@ -62,7 +70,11 @@ export function ChangeForm({ project, request, onRequestChange, note, focusSigna
       field.current?.focus();
       return;
     }
-    change.mutate({ id: project.id, request });
+    change.mutate({
+      id: project.id,
+      request,
+      ...(fileIds.length > 0 ? { fileIds: [...fileIds] } : {}),
+    });
   };
   const describedBy = [missing ? "change-request-error" : "", note ? "change-note" : ""]
     .filter(Boolean)
@@ -104,8 +116,17 @@ export function ChangeForm({ project, request, onRequestChange, note, focusSigna
           {copy.project.estimate.changeLabel(formatEstimate(estimate.data))}
         </p>
       )}
+      <AttachmentInput
+        key={attachmentKey}
+        projectId={project.id}
+        mode="change"
+        allowWebsite={false}
+        disabled={change.isPending}
+        onAttachedIdsChange={setFileIds}
+        onUploadingChange={setUploading}
+      />
       <div className={stepStyles.actions}>
-        <button type="submit" data-variant="primary" disabled={change.isPending}>
+        <button type="submit" data-variant="primary" disabled={change.isPending || uploading}>
           {change.isPending ? copy.project.requesting : copy.project.requestChange}
         </button>
       </div>

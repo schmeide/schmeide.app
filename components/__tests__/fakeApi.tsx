@@ -28,6 +28,7 @@ import type {
   PlanItem,
   PlannedFeature,
   Project,
+  ProjectFile,
   Question,
   ReadBack,
   SpecSections,
@@ -151,6 +152,25 @@ const defaultSupportHandlers: Handlers = {
       dismissed: Boolean(input.dismissed),
       status: input.dismissed ? "dismissed" : "just_built",
     }),
+  "files.list": () => [],
+  "files.rename": (input) =>
+    aFile({
+      id: Number(input.fileId ?? 1),
+      projectId: Number(input.id ?? 7),
+      displayName: String(input.displayName ?? "picture.png"),
+    }),
+  "files.delete": (input) =>
+    aFile({
+      id: Number(input.fileId ?? 1),
+      projectId: Number(input.id ?? 7),
+    }),
+  "files.read": (input) => ({
+    status: "read" as const,
+    fileId: Number(input.fileId ?? 1),
+    proposals: [],
+    table: null,
+  }),
+  "website.read": () => ({ status: "ask_whose" as const }),
 };
 
 export const defaultEmailPreferences = (
@@ -206,6 +226,21 @@ export const renderWithApi = (
   );
   return calls;
 };
+
+export const aFile = (overrides: Partial<ProjectFile> = {}): ProjectFile => ({
+  id: 101,
+  projectId: 7,
+  uploadedBy: "user-olive",
+  owner: "mine",
+  purpose: "reference",
+  type: "png",
+  size: 1024,
+  originalName: "receipt.png",
+  displayName: "receipt.png",
+  createdAt: at,
+  updatedAt: at,
+  ...overrides,
+});
 
 export const aProject = (overrides: Partial<Project> = {}): Project => ({
   id: 7,
@@ -525,6 +560,7 @@ export const projectServer = (state: {
   supportNotice?: SupportNotice;
   ask?: Partial<AskList>;
   movingOver?: MovingOverState;
+  files?: readonly ProjectFile[];
 }): Handlers => {
   let movingOverState: MovingOverState = state.movingOver ?? aMovingOverState();
   return {
@@ -628,6 +664,33 @@ export const projectServer = (state: {
       });
       return movingOverState;
     },
+    "files.list": () => state.files ?? [],
+    "files.rename": (input) => {
+      const fileId = Number(input.fileId);
+      const existing = (state.files ?? []).find((file) => file.id === fileId);
+      return aFile({
+        ...existing,
+        id: fileId,
+        projectId: state.project.id,
+        displayName: String(input.displayName),
+      });
+    },
+    "files.delete": (input) => {
+      const fileId = Number(input.fileId);
+      const existing = (state.files ?? []).find((file) => file.id === fileId);
+      return aFile({
+        ...existing,
+        id: fileId,
+        projectId: state.project.id,
+      });
+    },
+    "files.read": (input) => ({
+      status: "read" as const,
+      fileId: Number(input.fileId),
+      proposals: [],
+      table: null,
+    }),
+    "website.read": () => ({ status: "ask_whose" as const }),
   };
 };
 

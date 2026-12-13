@@ -4,6 +4,8 @@ import { useId, useRef, useState, type FormEvent } from "react";
 import { copy } from "../data/copy";
 import { useTRPC } from "../trpc";
 import { pathTo } from "../utils/routes";
+import type { PendingStartInputs } from "../utils/uploads";
+import { AttachmentInput } from "./AttachmentInput";
 import { ErrorNote } from "./ErrorNote";
 import { Link } from "./Link";
 import { StartWays } from "./StartWays";
@@ -30,6 +32,7 @@ export function TodayPage() {
   const [keepDecided, setKeepDecided] = useState(false);
   const [fix, setFix] = useState("");
   const [checked, setChecked] = useState(false);
+  const [pending, setPending] = useState<PendingStartInputs>({ files: [], website: "" });
   const list = useQuery(trpc.projects.list.queryOptions());
   const { start, busy, error } = useStartApp();
   const picked = USES.filter((use) => chosen.includes(use));
@@ -47,14 +50,17 @@ export function TodayPage() {
       fixField.current?.focus();
       return;
     }
-    start({
-      name: copy.today.uses[picked[0]].appName,
-      today: {
-        uses: picked.map((use) => copy.today.uses[use].label),
-        ...(keepDecided ? { keepDecided: true } : keep.trim() ? { keep: keep.trim() } : {}),
-        fix: fix.trim(),
+    start(
+      {
+        name: copy.today.uses[picked[0]].appName,
+        today: {
+          uses: picked.map((use) => copy.today.uses[use].label),
+          ...(keepDecided ? { keepDecided: true } : keep.trim() ? { keep: keep.trim() } : {}),
+          fix: fix.trim(),
+        },
       },
-    });
+      pending
+    );
   };
 
   return (
@@ -143,6 +149,8 @@ export function TodayPage() {
             </p>
           )}
         </div>
+
+        <AttachmentInput mode="start" allowWebsite disabled={busy} onPendingChange={setPending} />
 
         <div className={styles.actions}>
           <button type="submit" data-variant="primary" disabled={busy}>

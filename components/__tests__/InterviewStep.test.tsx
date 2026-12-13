@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { copy } from "../../data/copy";
 import type { Interview } from "../../trpc";
+import { clearPendingInputs, setPendingInputs } from "../../utils/uploads";
 import { ProjectPage } from "../ProjectPage";
 import { ITEM_MAX } from "../ReadBack";
 import {
@@ -1198,5 +1199,141 @@ describe("changing an earlier answer", () => {
         input: { id: 7, questionId: Q1.id, answer: { type: "you_decide" } },
       })
     );
+  });
+
+  it("reads pictures and websites asynchronously on any question without blocking answering, and adds ticked items to the plan", async () => {
+    let releaseRead: (value: unknown) => void = () => {};
+    let nextId = 90;
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          file: {
+            id: 401,
+            projectId: 7,
+            uploadedBy: "user-olive",
+            owner: "mine",
+            purpose: "reference",
+            type: "png",
+            size: 128,
+            originalName: "receipt.png",
+            displayName: "receipt.png",
+            createdAt: "2026-12-01T00:00:00.000Z",
+            updatedAt: "2026-12-01T00:00:00.000Z",
+          },
+        }),
+        { status: 201, headers: { "content-type": "application/json" } }
+      )
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const { calls } = setup(anInterview({ current: WHO }), {
+      "files.read": () =>
+        new Promise((resolve) => {
+          releaseRead = resolve;
+        }),
+      "interview.addItem": (input) =>
+        anItem({
+          id: ++nextId,
+          section: input.section as "does" | "keeps",
+          text: String(input.text),
+        }),
+    });
+
+    await screen.findByRole("group", { name: WHO.text });
+    const file = new File([new Uint8Array(64)], "receipt.png", { type: "image/png" });
+    fireEvent.change(screen.getByLabelText(copy.attachments.chooseFiles), {
+      target: { files: [file] },
+    });
+    await userEvent.click(screen.getByRole("button", { name: copy.attachments.whose.mine }));
+
+    // Reading runs asynchronously while the question stays interactive!
+    expect(await screen.findByText(copy.attachments.readingPicture)).toBeVisible();
+    expect(screen.getByRole("radio", { name: "Just me" })).toBeEnabled();
+
+    releaseRead({
+      status: "read",
+      fileId: 401,
+      proposals: [
+        { section: "keeps", text: "Receipt number" },
+        { section: "does", text: "Print a receipt" },
+      ],
+      table: null,
+    });
+
+    const results = await screen.findByRole("region", { name: copy.attachments.results.title });
+    await userEvent.click(
+      within(results).getByRole("button", { name: copy.attachments.results.addToPlan })
+    );
+
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        path: "interview.addItem",
+        input: { id: 7, section: "keeps", text: "Receipt number (from receipt.png)" },
+      })
+    );
+    expect(calls).toContainEqual({
+      path: "interview.addItem",
+      input: { id: 7, section: "does", text: "Print a receipt (from receipt.png)" },
+    });
+    expect(within(plan(2)).getByText("Receipt number (from receipt.png)")).toBeVisible();
+    vi.unstubAllGlobals();
+  });
+
+  it("automatically uploads and reads pictures and website queued from the Start page", async () => {
+    const queuedFile = new File([new Uint8Array(64)], "sketch.png", { type: "image/png" });
+    setPendingInputs(7, {
+      files: [{ file: queuedFile, displayName: "sketch.png", owner: "mine" }],
+      website: "https://mybakery.example",
+    });
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          file: {
+            id: 402,
+            projectId: 7,
+            uploadedBy: "user-olive",
+            owner: "mine",
+            purpose: "reference",
+            type: "png",
+            size: 64,
+            originalName: "sketch.png",
+            displayName: "sketch.png",
+            createdAt: "2026-12-01T00:00:00.000Z",
+            updatedAt: "2026-12-01T00:00:00.000Z",
+          },
+        }),
+        { status: 201, headers: { "content-type": "application/json" } }
+      )
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const { calls } = setup(anInterview({ current: WHO }), {
+      "files.read": () => ({
+        status: "read",
+        fileId: 402,
+        proposals: [{ section: "screens", text: "Daily bake sheet" }],
+        table: null,
+      }),
+      "website.read": () => ({
+        status: "read",
+        address: "https://mybakery.example",
+        ownedBy: "domain",
+        proposals: {
+          whose: "mine",
+          businessName: "My Bakery",
+          logoUrl: null,
+          colors: [],
+          offers: [],
+          features: [{ section: "does", text: "Take bread pre-orders" }],
+        },
+      }),
+    });
+
+    expect(await screen.findByRole("checkbox", { name: "Daily bake sheet" })).toBeChecked();
+    expect(await screen.findByRole("checkbox", { name: "Business name: My Bakery" })).toBeChecked();
+    expect(calls).toContainEqual({
+      path: "website.read",
+      input: { id: 7, address: "https://mybakery.example" },
+    });
+    clearPendingInputs(7);
+    vi.unstubAllGlobals();
   });
 });

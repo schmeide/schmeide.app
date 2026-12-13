@@ -13,6 +13,13 @@ import {
   type Question,
 } from "../trpc";
 import { classifyError } from "../utils/apiError";
+import {
+  clearPendingInputs,
+  formatPlanItemWithSource,
+  peekPendingInputs,
+  type SelectableProposal,
+} from "../utils/uploads";
+import { AttachmentInput } from "./AttachmentInput";
 import { ErrorNote } from "./ErrorNote";
 import { NoteForm } from "./NoteForm";
 import { AnswerForm, ITEM_MAX, ReadBackStep } from "./ReadBack";
@@ -993,8 +1000,13 @@ export function InterviewStep({
   const restart = useMutation(trpc.interview.restart.mutationOptions({ onSuccess: store }));
   const setDepth = useMutation(trpc.interview.setDepth.mutationOptions({ onSuccess: store }));
   const note = useMutation(trpc.interview.addNote.mutationOptions());
+  const addFromAttachment = useMutation(trpc.interview.addItem.mutationOptions());
   const previewChange = useMutation(trpc.interview.previewChange.mutationOptions());
   const applyChange = useMutation(trpc.interview.applyChange.mutationOptions());
+  const [initialPending] = useState(() => peekPendingInputs(project.id));
+  useEffect(() => {
+    clearPendingInputs(project.id);
+  }, [project.id]);
   const [editState, setEditState] = useState<AnswerEditState>({ status: "reading" });
   const [focusAnswerId, setFocusAnswerId] = useState<number | null>(null);
   const [depth, setChosenDepth] = useState<Depth>(interview.depth);
@@ -1010,6 +1022,25 @@ export function InterviewStep({
   const onPlanChange = (message: string, addedId?: number) => {
     setSaid(message);
     if (addedId !== undefined) setKnown((was) => was && new Set([...was, addedId]));
+  };
+  const onAddProposals = async (proposals: readonly SelectableProposal[]) => {
+    const created: PlanItem[] = [];
+    for (const proposal of proposals) {
+      const item = await addFromAttachment.mutateAsync({
+        id: project.id,
+        section: proposal.section,
+        text: formatPlanItemWithSource(proposal.text, proposal.sourceLabel),
+      });
+      created.push(item);
+    }
+    if (created.length > 0) {
+      queryClient.setQueryData(
+        trpc.interview.get.queryKey({ id: project.id }),
+        (old) => old && { ...old, items: [...old.items, ...created] }
+      );
+      setSaid(copy.interview.added(created.map((item) => item.text)));
+      void refresh();
+    }
   };
 
   const reviewing = project.status === "spec_ready";
@@ -1253,6 +1284,14 @@ export function InterviewStep({
                 onSend={onNote}
               />
             )}
+            <AttachmentInput
+              projectId={project.id}
+              mode="interview"
+              allowWebsite
+              initialPendingFiles={initialPending?.files}
+              initialPendingWebsite={initialPending?.website}
+              onAddToPlan={onAddProposals}
+            />
           </div>
         )}
         <Plan

@@ -1,0 +1,77 @@
+.prompt {
+  display: grid;
+  gap: var(--space-s);
+  padding: var(--space-m);
+  background: var(--color-inset);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-input);
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 700;
+}
+
+.subtitle {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+
+.inApp {
+  display: grid;
+  gap: var(--space-xs);
+  padding: var(--space-s);
+  background: var(--color-surface);
+  border-radius: var(--radius-input);
+}
+
+.checkboxLabel {
+  display: flex;
+  gap: var(--space-s);
+  align-items: center;
+  min-height: var(--hit-target);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.checkboxLabel input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  min-height: 0;
+  padding: 0;
+  accent-color: var(--color-accent);
+}
+
+.choices {
+  display: grid;
+  gap: var(--space-s);
+}
+
+.choice {
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.choice button {
+  justify-self: start;
+  max-width: 100%;
+  text-align: left;
+}
+
+.hint {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-s);
+}
