@@ -3,17 +3,21 @@ import {
   appHost,
   appName,
   appObjects,
+  appPodSelector,
   copyHost,
   databaseName,
   databaseSecret,
+  formatRolloutFailure,
   imageRepos,
+  inspectRolloutFailure,
   objectPath,
+  podProblem,
   rolloutProblem,
   tenantNamespace,
   tenantObjects,
   type AppCopy,
 } from "../apps.ts";
-import type { JobCondition } from "../client.ts";
+import { KubeError, type Cluster, type JobCondition, type Pod } from "../client.ts";
 
 const app: AppCopy = {
   tenantId: 3,
@@ -355,5 +359,465 @@ describe("rolloutProblem", () => {
       )
     ).toBeUndefined();
     expect(rolloutProblem(undefined)).toBeUndefined();
+  });
+});
+
+describe("appPodSelector", () => {
+  it("selects pods for a single tenant, project, and copy", () => {
+    expect(appPodSelector(3, 7, "production")).toBe(
+      "schmeide.app/tenant=3,schmeide.app/project=7,schmeide.app/copy=production"
+    );
+    expect(appPodSelector(3, 7, "staging")).toBe(
+      "schmeide.app/tenant=3,schmeide.app/project=7,schmeide.app/copy=staging"
+    );
+  });
+});
+
+describe("podProblem", () => {
+  it("picks a failing migrate initContainer over healthy pods and PodInitializing containers", () => {
+    const pods: readonly Pod[] = [
+      {
+        metadata: { name: "app-7-old", creationTimestamp: "2026-12-01T00:00:00Z" },
+        status: {
+          phase: "Running",
+          initContainerStatuses: [
+            {
+              name: "migrate",
+              ready: true,
+              state: { terminated: { exitCode: 0, reason: "Completed" } },
+            },
+          ],
+          containerStatuses: [
+            { name: "web", ready: true, state: { running: {} } },
+            { name: "api", ready: true, state: { running: {} } },
+          ],
+        },
+      },
+      {
+        metadata: { name: "app-7-new", creationTimestamp: "2026-12-01T00:05:00Z" },
+        status: {
+          phase: "Pending",
+          initContainerStatuses: [
+            {
+              name: "migrate",
+              ready: false,
+              restartCount: 3,
+              state: {
+                waiting: {
+                  reason: "CrashLoopBackOff",
+                  message: "back-off 10s restarting failed container=migrate",
+                },
+              },
+              lastState: { terminated: { exitCode: 1, reason: "Error" } },
+            },
+          ],
+          containerStatuses: [
+            { name: "web", ready: false, state: { waiting: { reason: "PodInitializing" } } },
+            { name: "api", ready: false, state: { waiting: { reason: "PodInitializing" } } },
+          ],
+        },
+      },
+    ];
+
+    expect(podProblem(pods)).toEqual({
+      pod: "app-7-new",
+      container: "migrate",
+      init: true,
+      reason: "CrashLoopBackOff",
+      message: "back-off 10s restarting failed container=migrate",
+      exitCode: 1,
+      lastReason: "Error",
+      previousLog: true,
+    });
+  });
+
+  it("extracts ImagePullBackOff, OOMKilled, and CreateContainerConfigError", () => {
+    expect(
+      podProblem([
+        {
+          metadata: { name: "app-7-pull" },
+          status: {
+            containerStatuses: [
+              {
+                name: "web",
+                state: {
+                  waiting: {
+                    reason: "ImagePullBackOff",
+                    message: 'Back-off pulling image "registry.example/apps/t3/notes/web:abc"',
+                  },
+                },
+              },
+            ],
+          },
+        },
+      ])
+    ).toMatchObject({
+      pod: "app-7-pull",
+      container: "web",
+      init: false,
+      reason: "ImagePullBackOff",
+      previousLog: false,
+    });
+
+    expect(
+      podProblem([
+        {
+          metadata: { name: "app-7-oom" },
+          status: {
+            containerStatuses: [
+              {
+                name: "api",
+                state: { terminated: { exitCode: 137, reason: "OOMKilled" } },
+              },
+            ],
+          },
+        },
+      ])
+    ).toMatchObject({
+      pod: "app-7-oom",
+      container: "api",
+      init: false,
+      reason: "OOMKilled",
+      exitCode: 137,
+      previousLog: false,
+    });
+
+    expect(
+      podProblem([
+        {
+          metadata: { name: "app-7-cfg" },
+          status: {
+            containerStatuses: [
+              {
+                name: "api",
+                state: {
+                  waiting: {
+                    reason: "CreateContainerConfigError",
+                    message: 'secret "app-7" not found',
+                  },
+                },
+              },
+            ],
+          },
+        },
+      ])
+    ).toMatchObject({
+      pod: "app-7-cfg",
+      container: "api",
+      reason: "CreateContainerConfigError",
+      message: 'secret "app-7" not found',
+    });
+  });
+
+  it("returns undefined when every pod container is healthy", () => {
+    expect(
+      podProblem([
+        {
+          metadata: { name: "app-7-ok" },
+          status: {
+            phase: "Running",
+            initContainerStatuses: [
+              { name: "migrate", state: { terminated: { exitCode: 0, reason: "Completed" } } },
+            ],
+            containerStatuses: [
+              { name: "web", ready: true, state: { running: {} } },
+              { name: "api", ready: true, state: { running: {} } },
+            ],
+          },
+        },
+      ])
+    ).toBeUndefined();
+  });
+});
+
+describe("inspectRolloutFailure and formatRolloutFailure", () => {
+  const clusterWith = (
+    overrides: Partial<Pick<Cluster, "listPods" | "podLog">>
+  ): Pick<Cluster, "listPods" | "podLog"> => ({
+    listPods: async () => [],
+    podLog: async () => "",
+    ...overrides,
+  });
+
+  it("reads the migrate initContainer log tail on CrashLoopBackOff and formats plain-language vs admin diagnostics", async () => {
+    const logCalls: { namespace: string; pod: string; container: string; previous?: boolean }[] =
+      [];
+    const cluster = clusterWith({
+      listPods: async () => [
+        {
+          metadata: { name: "app-7-abc" },
+          status: {
+            initContainerStatuses: [
+              {
+                name: "migrate",
+                state: { waiting: { reason: "CrashLoopBackOff", message: "back-off 10s" } },
+                lastState: { terminated: { exitCode: 1, reason: "Error" } },
+              },
+            ],
+          },
+        },
+      ],
+      podLog: async (namespace, pod, container, options) => {
+        logCalls.push({ namespace, pod, container, previous: options?.previous });
+        return 'Running migrations...\nError: relation "notes" already exists\n';
+      },
+    });
+
+    const diagnostics = await inspectRolloutFailure(
+      cluster,
+      { ...app, copy: "production" },
+      undefined
+    );
+    const report = formatRolloutFailure(diagnostics, {
+      name: "app-7",
+      namespace: "tenant-3",
+      restored: true,
+    });
+
+    expect(logCalls).toEqual([
+      { namespace: "tenant-3", pod: "app-7-abc", container: "migrate", previous: true },
+    ]);
+    expect(report.customer).toBe(
+      "Your app could not start because its database update failed. Your live app was left on its previous version."
+    );
+    expect(report.customer).not.toMatch(/tenant-3|CrashLoopBackOff|see its pods|app-7/);
+    expect(report.admin).toContain("app-7");
+    expect(report.admin).toContain("tenant-3");
+    expect(report.admin).toContain("migrate");
+    expect(report.admin).toContain("CrashLoopBackOff");
+    expect(report.admin).toContain('Error: relation "notes" already exists');
+  });
+
+  it("formats ImagePullBackOff without trying to fetch logs", async () => {
+    let logCalled = false;
+    const cluster = clusterWith({
+      listPods: async () => [
+        {
+          metadata: { name: "app-7-staging-xyz" },
+          status: {
+            containerStatuses: [
+              {
+                name: "web",
+                state: { waiting: { reason: "ImagePullBackOff", message: "manifest unknown" } },
+              },
+            ],
+          },
+        },
+      ],
+      podLog: async () => {
+        logCalled = true;
+        return "";
+      },
+    });
+
+    const diagnostics = await inspectRolloutFailure(cluster, app, undefined);
+    const report = formatRolloutFailure(diagnostics, {
+      name: "app-7-staging",
+      namespace: "tenant-3",
+    });
+
+    expect(logCalled).toBe(false);
+    expect(report.customer).toContain("container image could not be loaded");
+    expect(report.customer).not.toMatch(/tenant-3|ImagePullBackOff|see its pods/);
+    expect(report.admin).toContain("ImagePullBackOff");
+    expect(report.admin).toContain("web");
+    expect(report.admin).toContain("manifest unknown");
+  });
+
+  it("degrades gracefully when listing pods returns 403 Forbidden", async () => {
+    const cluster = clusterWith({
+      listPods: async () => {
+        throw new KubeError(403, "Forbidden");
+      },
+    });
+
+    const diagnostics = await inspectRolloutFailure(cluster, app, {
+      metadata: { name: "app-7-staging" },
+      status: {
+        conditions: [
+          {
+            type: "ReplicaFailure",
+            status: "True",
+            reason: "FailedCreate",
+            message: "exceeded quota: tenant",
+          },
+        ],
+      },
+    });
+    const report = formatRolloutFailure(diagnostics, {
+      name: "app-7-staging",
+      namespace: "tenant-3",
+    });
+
+    expect(diagnostics.podAccessDenied).toBe(true);
+    expect(report.customer).toBe(
+      "Your app could not start because your account reached its hosting limit."
+    );
+    expect(report.customer).not.toMatch(/tenant-3|see its pods|403/);
+    expect(report.admin).toContain("exceeded quota: tenant");
+    expect(report.admin).toContain("403");
+  });
+
+  it("degrades gracefully when reading pod logs returns 403 Forbidden", async () => {
+    const cluster = clusterWith({
+      listPods: async () => [
+        {
+          metadata: { name: "app-7-abc" },
+          status: {
+            initContainerStatuses: [
+              {
+                name: "migrate",
+                state: { waiting: { reason: "CrashLoopBackOff" } },
+              },
+            ],
+          },
+        },
+      ],
+      podLog: async () => {
+        throw new KubeError(403, "Forbidden");
+      },
+    });
+
+    const diagnostics = await inspectRolloutFailure(cluster, app, undefined);
+    const report = formatRolloutFailure(diagnostics, {
+      name: "app-7-staging",
+      namespace: "tenant-3",
+    });
+
+    expect(diagnostics.podAccessDenied).toBe(false);
+    expect(diagnostics.logAccessDenied).toBe(true);
+    expect(report.customer).toBe("Your app could not start because its database update failed.");
+    expect(report.admin).toContain("CrashLoopBackOff");
+    expect(report.admin).toContain("403");
+  });
+
+  it("never leaks raw kubernetes internals when neither pods nor conditions explain the timeout", async () => {
+    const cluster = clusterWith({
+      listPods: async () => {
+        throw new KubeError(403, "Forbidden");
+      },
+    });
+
+    const diagnostics = await inspectRolloutFailure(cluster, app, undefined);
+    const report = formatRolloutFailure(diagnostics, {
+      name: "app-7-staging",
+      namespace: "tenant-3",
+    });
+
+    expect(report.customer).toBe("Your app did not start in time.");
+    expect(report.customer).not.toMatch(/tenant-3|see its pods|app-7-staging/);
+    expect(report.admin).toContain("app-7-staging");
+    expect(report.admin).toContain("tenant-3");
+    expect(report.admin).toContain("403");
+  });
+
+  it("falls back to current container logs when previous logs are unavailable and caps long tails", async () => {
+    const previousFlags: (boolean | undefined)[] = [];
+    const manyLines = Array.from({ length: 60 }, (_, index) => `log-line-${index + 1}`).join("\n");
+    const cluster = clusterWith({
+      listPods: async () => [
+        {
+          metadata: { name: "app-7-abc" },
+          status: {
+            initContainerStatuses: [
+              {
+                name: "migrate",
+                state: { waiting: { reason: "CrashLoopBackOff" } },
+              },
+            ],
+          },
+        },
+      ],
+      podLog: async (_ns, _pod, _container, options) => {
+        previousFlags.push(options?.previous);
+        if (options?.previous) throw new KubeError(400, "previous terminated container not found");
+        return manyLines;
+      },
+    });
+
+    const diagnostics = await inspectRolloutFailure(cluster, app, undefined);
+
+    expect(previousFlags).toEqual([true, false]);
+    expect(diagnostics.logTail).toContain("log-line-60");
+    expect(diagnostics.logTail).not.toContain("log-line-1\n");
+    expect(diagnostics.logTail?.split("\n")).toHaveLength(40);
+  });
+
+  it("formats OOMKilled, CreateContainerConfigError, and NotReady in plain language", () => {
+    const oomMigrate = formatRolloutFailure(
+      {
+        podProblem: {
+          pod: "app-7-a",
+          container: "migrate",
+          init: true,
+          reason: "OOMKilled",
+          exitCode: 137,
+          previousLog: false,
+        },
+        podAccessDenied: false,
+        logAccessDenied: false,
+      },
+      { name: "app-7", namespace: "tenant-3" }
+    );
+    expect(oomMigrate.customer).toBe(
+      "Your app could not start because its database update ran out of memory."
+    );
+    expect(oomMigrate.admin).toContain("OOMKilled (exit 137)");
+
+    const oomApi = formatRolloutFailure(
+      {
+        podProblem: {
+          pod: "app-7-b",
+          container: "api",
+          init: false,
+          reason: "CrashLoopBackOff",
+          lastReason: "OOMKilled",
+          exitCode: 137,
+          previousLog: true,
+        },
+        podAccessDenied: false,
+        logAccessDenied: false,
+      },
+      { name: "app-7", namespace: "tenant-3" }
+    );
+    expect(oomApi.customer).toBe("Your app could not start because it ran out of memory.");
+    expect(oomApi.admin).toContain("CrashLoopBackOff (OOMKilled, exit 137)");
+
+    const configError = formatRolloutFailure(
+      {
+        podProblem: {
+          pod: "app-7-c",
+          container: "api",
+          init: false,
+          reason: "CreateContainerConfigError",
+          message: 'secret "app-7" not found',
+          previousLog: false,
+        },
+        podAccessDenied: false,
+        logAccessDenied: false,
+      },
+      { name: "app-7", namespace: "tenant-3" }
+    );
+    expect(configError.customer).toBe(
+      "Your app could not start because its startup configuration could not be loaded."
+    );
+    expect(configError.admin).toContain("CreateContainerConfigError");
+
+    const notReady = formatRolloutFailure(
+      {
+        podProblem: {
+          pod: "app-7-d",
+          container: "api",
+          init: false,
+          reason: "NotReady",
+          previousLog: false,
+        },
+        podAccessDenied: false,
+        logAccessDenied: false,
+      },
+      { name: "app-7", namespace: "tenant-3" }
+    );
+    expect(notReady.customer).toBe("Your app started, but it did not become ready in time.");
+    expect(notReady.admin).toContain("NotReady");
   });
 });

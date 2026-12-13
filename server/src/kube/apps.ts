@@ -4,7 +4,13 @@
 // to apply, never how.
 import { randomInt } from "node:crypto";
 import type { Copy } from "../services/resources.ts";
-import type { DeploymentStatus } from "./client.ts";
+import {
+  KubeError,
+  type Cluster,
+  type ContainerStatus,
+  type DeploymentStatus,
+  type Pod,
+} from "./client.ts";
 import { DEFAULT_FRAME_ANCESTORS } from "./headers.ts";
 import { LABELS, restricted, untrustedPod } from "./jobs.ts";
 
@@ -356,3 +362,270 @@ export const rolloutProblem = (deployment: DeploymentStatus | undefined): string
     )
     .map(({ message, reason }) => message ?? reason)
     .join("; ") || undefined;
+
+export const MIGRATE_CONTAINER = "migrate";
+export const FAILURE_LOG_LINES = 40;
+export const FAILURE_LOG_BYTES = 8 * 1024;
+const MAX_LOG_CHARS = 1500;
+
+export const appPodSelector = (tenantId: number, projectId: number, copy: Copy): string =>
+  `${LABELS.tenant}=${tenantId},${LABELS.project}=${projectId},${COPY_LABEL}=${copy}`;
+
+export type PodProblem = {
+  readonly pod: string;
+  readonly container: string;
+  readonly init: boolean;
+  readonly reason: string;
+  readonly message?: string;
+  readonly exitCode?: number;
+  readonly lastReason?: string;
+  readonly previousLog: boolean;
+};
+
+const NO_LOG_REASONS: ReadonlySet<string> = new Set([
+  "ImagePullBackOff",
+  "ErrImagePull",
+  "InvalidImageName",
+  "CreateContainerConfigError",
+  "CreateContainerError",
+  "ContainerCreating",
+]);
+
+const IMAGE_PULL_REASONS: ReadonlySet<string> = new Set([
+  "ImagePullBackOff",
+  "ErrImagePull",
+  "InvalidImageName",
+]);
+
+const CONFIG_REASONS: ReadonlySet<string> = new Set([
+  "CreateContainerConfigError",
+  "CreateContainerError",
+]);
+
+const inspectContainer = (
+  pod: string,
+  status: ContainerStatus,
+  init: boolean
+): { readonly priority: 1 | 2; readonly problem: PodProblem } | undefined => {
+  const waiting = status.state?.waiting;
+  if (waiting?.reason && waiting.reason !== "PodInitializing") {
+    const isCrashLoop = waiting.reason === "CrashLoopBackOff";
+    const lastTerminated = isCrashLoop ? status.lastState?.terminated : undefined;
+    const problem: PodProblem = {
+      pod,
+      container: status.name,
+      init,
+      reason: waiting.reason,
+      ...(waiting.message ? { message: waiting.message } : {}),
+      ...(lastTerminated ? { exitCode: lastTerminated.exitCode } : {}),
+      ...(lastTerminated?.reason ? { lastReason: lastTerminated.reason } : {}),
+      previousLog: isCrashLoop,
+    };
+    return { priority: waiting.reason === "ContainerCreating" ? 2 : 1, problem };
+  }
+  const terminated = status.state?.terminated;
+  if (terminated && terminated.exitCode !== 0) {
+    return {
+      priority: 1,
+      problem: {
+        pod,
+        container: status.name,
+        init,
+        reason: terminated.reason ?? `ExitCode${terminated.exitCode}`,
+        ...(terminated.message ? { message: terminated.message } : {}),
+        exitCode: terminated.exitCode,
+        previousLog: false,
+      },
+    };
+  }
+  if (status.state?.running && status.ready === false) {
+    return {
+      priority: 2,
+      problem: {
+        pod,
+        container: status.name,
+        init,
+        reason: "NotReady",
+        previousLog: false,
+      },
+    };
+  }
+  return undefined;
+};
+
+// Finds the most actionable failing container across an app copy's pods: newest pods first,
+// initContainers (such as `migrate`) before app containers, definitive failures before stuck states.
+export const podProblem = (pods: readonly Pod[]): PodProblem | undefined => {
+  const ordered = [...pods].sort((left, right) =>
+    (right.metadata.creationTimestamp ?? "").localeCompare(left.metadata.creationTimestamp ?? "")
+  );
+  let fallback: PodProblem | undefined;
+  for (const pod of ordered) {
+    const groups: readonly (readonly [readonly ContainerStatus[], boolean])[] = [
+      [pod.status?.initContainerStatuses ?? [], true],
+      [pod.status?.containerStatuses ?? [], false],
+    ];
+    for (const [statuses, init] of groups) {
+      for (const status of statuses) {
+        const found = inspectContainer(pod.metadata.name, status, init);
+        if (!found) continue;
+        if (found.priority === 1) return found.problem;
+        fallback ??= found.problem;
+      }
+    }
+  }
+  return fallback;
+};
+
+const trimLogTail = (log: string): string | undefined => {
+  const trimmed = log.trim();
+  if (!trimmed) return undefined;
+  const tail = trimmed.split(/\r?\n/).slice(-FAILURE_LOG_LINES).join("\n");
+  return tail.length <= MAX_LOG_CHARS ? tail : `...${tail.slice(-(MAX_LOG_CHARS - 3))}`;
+};
+
+export type RolloutDiagnostics = {
+  readonly deploymentProblem?: string;
+  readonly podProblem?: PodProblem;
+  readonly logTail?: string;
+  readonly logContainer?: string;
+  readonly podAccessDenied: boolean;
+  readonly logAccessDenied: boolean;
+};
+
+// Reads pod status and the failing container's log tail for a copy that failed to roll out.
+// Degrades gracefully on 403 Forbidden (before RBAC grants pods/pods.log) or transient errors so
+// rollout failure reporting is never masked.
+export const inspectRolloutFailure = async (
+  cluster: Pick<Cluster, "listPods" | "podLog">,
+  app: Pick<AppCopy, "tenantId" | "projectId" | "copy">,
+  deployment: DeploymentStatus | undefined,
+  options: { readonly signal?: AbortSignal } = {}
+): Promise<RolloutDiagnostics> => {
+  const deploymentProblem = rolloutProblem(deployment);
+  const namespace = tenantNamespace(app.tenantId);
+  const selector = appPodSelector(app.tenantId, app.projectId, app.copy);
+
+  let pods: readonly Pod[];
+  try {
+    pods = await cluster.listPods(namespace, selector, { signal: options.signal });
+  } catch (error) {
+    return {
+      deploymentProblem,
+      podAccessDenied: error instanceof KubeError && error.status === 403,
+      logAccessDenied: false,
+    };
+  }
+
+  const problem = podProblem(pods);
+  if (!problem || NO_LOG_REASONS.has(problem.reason)) {
+    return {
+      deploymentProblem,
+      podProblem: problem,
+      podAccessDenied: false,
+      logAccessDenied: false,
+    };
+  }
+
+  let logAccessDenied = false;
+  const readLog = async (previous: boolean): Promise<string | undefined> => {
+    try {
+      const text = await cluster.podLog(namespace, problem.pod, problem.container, {
+        tailLines: FAILURE_LOG_LINES,
+        limitBytes: FAILURE_LOG_BYTES,
+        previous,
+        signal: options.signal,
+      });
+      return trimLogTail(text);
+    } catch (error) {
+      if (error instanceof KubeError && error.status === 403) logAccessDenied = true;
+      return undefined;
+    }
+  };
+
+  let logTail = await readLog(problem.previousLog);
+  if (!logTail && problem.previousLog && !logAccessDenied) {
+    logTail = await readLog(false);
+  }
+
+  return {
+    deploymentProblem,
+    podProblem: problem,
+    ...(logTail ? { logTail, logContainer: problem.container } : {}),
+    podAccessDenied: false,
+    logAccessDenied,
+  };
+};
+
+export type RolloutFailureReport = {
+  readonly customer: string;
+  readonly admin: string;
+};
+
+const customerSummary = (diagnostics: RolloutDiagnostics): string => {
+  const problem = diagnostics.podProblem;
+  if (problem) {
+    if (IMAGE_PULL_REASONS.has(problem.reason)) {
+      return "Your app's container image could not be loaded. Try building again, or contact support if this keeps happening.";
+    }
+    if (problem.reason === "OOMKilled" || problem.lastReason === "OOMKilled") {
+      return problem.init || problem.container === MIGRATE_CONTAINER
+        ? "Your app could not start because its database update ran out of memory."
+        : "Your app could not start because it ran out of memory.";
+    }
+    if (CONFIG_REASONS.has(problem.reason)) {
+      return "Your app could not start because its startup configuration could not be loaded.";
+    }
+    if (problem.reason === "NotReady") {
+      return "Your app started, but it did not become ready in time.";
+    }
+    if (problem.init || problem.container === MIGRATE_CONTAINER) {
+      return "Your app could not start because its database update failed.";
+    }
+    if (problem.reason !== "ContainerCreating") {
+      return "Your app crashed while starting.";
+    }
+  }
+  if (diagnostics.deploymentProblem && /exceeded quota/i.test(diagnostics.deploymentProblem)) {
+    return "Your app could not start because your account reached its hosting limit.";
+  }
+  return "Your app did not start in time.";
+};
+
+export const formatRolloutFailure = (
+  diagnostics: RolloutDiagnostics,
+  context: { readonly name: string; readonly namespace: string; readonly restored?: boolean }
+): RolloutFailureReport => {
+  const baseCustomer = customerSummary(diagnostics);
+  const customer = context.restored
+    ? `${baseCustomer} Your live app was left on its previous version.`
+    : baseCustomer;
+
+  const details: string[] = [`Rollout failed for ${context.name} (${context.namespace})`];
+  if (diagnostics.deploymentProblem) {
+    details.push(`deployment: ${diagnostics.deploymentProblem}`);
+  }
+  if (diagnostics.podProblem) {
+    const { pod, container, init, reason, message, exitCode, lastReason } = diagnostics.podProblem;
+    const role = init ? "initContainer" : "container";
+    const suffix = [
+      lastReason && lastReason !== reason ? lastReason : undefined,
+      exitCode !== undefined ? `exit ${exitCode}` : undefined,
+    ]
+      .filter(Boolean)
+      .join(", ");
+    const reasonText = suffix ? `${reason} (${suffix})` : reason;
+    details.push(
+      `${role} ${container} on pod ${pod}: ${reasonText}${message ? `: ${message}` : ""}`
+    );
+  }
+  if (diagnostics.podAccessDenied) details.push("pods: access denied (403)");
+  if (diagnostics.logAccessDenied) details.push("logs: access denied (403)");
+
+  const headline = details.join("; ");
+  const admin = diagnostics.logTail
+    ? `${headline}\n${diagnostics.logContainer ?? MIGRATE_CONTAINER} log:\n${diagnostics.logTail}`
+    : headline;
+
+  return { customer, admin };
+};

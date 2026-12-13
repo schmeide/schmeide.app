@@ -59,17 +59,32 @@ export type Job = {
 export type ContainerState = {
   readonly waiting?: { readonly reason?: string; readonly message?: string };
   readonly running?: object;
-  readonly terminated?: { readonly exitCode: number; readonly reason?: string };
+  readonly terminated?: {
+    readonly exitCode: number;
+    readonly reason?: string;
+    readonly message?: string;
+  };
+};
+export type ContainerStatus = {
+  readonly name: string;
+  readonly ready?: boolean;
+  readonly restartCount?: number;
+  readonly state?: ContainerState;
+  readonly lastState?: ContainerState;
 };
 export type Pod = {
-  readonly metadata: ObjectMeta;
+  readonly metadata: ObjectMeta & { readonly creationTimestamp?: string };
   readonly status?: {
     readonly phase?: string;
-    readonly containerStatuses?: readonly {
-      readonly name: string;
-      readonly state?: ContainerState;
-    }[];
+    readonly initContainerStatuses?: readonly ContainerStatus[];
+    readonly containerStatuses?: readonly ContainerStatus[];
   };
+};
+export type PodLogOptions = {
+  readonly tailLines?: number;
+  readonly limitBytes?: number;
+  readonly previous?: boolean;
+  readonly signal?: AbortSignal;
 };
 export type LogLine = { readonly time: string; readonly text: string };
 
@@ -241,6 +256,39 @@ export const createCluster = (config: Omit<KubeConfig, "namespace">) => {
     },
     remove: async (path: string) => {
       await request("DELETE", path).catch(missing);
+    },
+    listPods: async (
+      namespace: string,
+      labelSelector: string,
+      options: { readonly signal?: AbortSignal } = {}
+    ): Promise<readonly Pod[]> =>
+      (
+        await json<{ items: readonly Pod[] }>(
+          "GET",
+          `/api/v1/namespaces/${encodeURIComponent(namespace)}/pods`,
+          { query: { labelSelector }, signal: options.signal }
+        )
+      ).items,
+    podLog: async (
+      namespace: string,
+      pod: string,
+      container: string,
+      options: PodLogOptions = {}
+    ): Promise<string> => {
+      const response = await request(
+        "GET",
+        `/api/v1/namespaces/${encodeURIComponent(namespace)}/pods/${encodeURIComponent(pod)}/log`,
+        {
+          query: {
+            container,
+            tailLines: options.tailLines !== undefined ? String(options.tailLines) : undefined,
+            limitBytes: options.limitBytes !== undefined ? String(options.limitBytes) : undefined,
+            previous: options.previous ? "true" : undefined,
+          },
+          signal: options.signal,
+        }
+      );
+      return response.text();
     },
   };
 };

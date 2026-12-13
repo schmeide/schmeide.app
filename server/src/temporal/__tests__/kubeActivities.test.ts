@@ -231,6 +231,8 @@ const fakeHosting = (root: string) => {
       removed.push(path);
       objects.delete(path);
     },
+    listPods: async () => [],
+    podLog: async () => "",
   } satisfies Cluster;
   const hosting: Hosting = {
     cluster,
@@ -1083,9 +1085,348 @@ describe("kubernetes mode", () => {
     builderCommit(root, forgejo.bare(`t${project.tenantId}`, project.slug));
 
     await expect(env.run(activities.deploy, build.id)).rejects.toThrow(
-      `app-${project.id}-staging did not roll out within 5 minutes: exceeded quota: tenant`
+      "Your app could not start because your account reached its hosting limit."
     );
     expect(hosting.scaled).toEqual([[staging, 0]]);
+    expect(await messages(build.id)).toContainEqual(
+      expect.stringContaining("exceeded quota: tenant")
+    );
+  });
+
+  it("rolls production back to its previous commit when a promote rollout fails, and surfaces pod diagnostics", async () => {
+    const { config, runner, forgejo, hosting, root } = setup();
+    const { project, build } = await newBuild();
+    const activities = createActivities(deps, config);
+    const env = new MockActivityEnvironment();
+    await env.run(activities.prepareWorkspace, build.id);
+    const repo = forgejo.bare(`t${project.tenantId}`, project.slug);
+    const live = builderCommit(root, repo);
+    await env.run(activities.deploy, build.id);
+    await db.update(builds).set({ release: "promoted" }).where(eq(builds.id, build.id));
+    const broken = builderCommit(root, repo);
+    await env.run(activities.deploy, build.id);
+
+    const [promote] = await db
+      .insert(builds)
+      .values({
+        projectId: project.id,
+        kind: "promote",
+        request: "",
+        status: "running",
+        commit: broken,
+      })
+      .returning();
+
+    const prod = `/apis/apps/v1/namespaces/tenant-${project.tenantId}/deployments/app-${project.id}`;
+    const { cluster } = hosting.hosting;
+    const appliedImages: string[] = [];
+    const failingPromote: KubeRunner = {
+      ...runner,
+      rolloutMs: 10,
+      hosting: {
+        ...hosting.hosting,
+        cluster: {
+          ...cluster,
+          apply: async (path: string, object: object) => {
+            if (path === prod) {
+              const image = (
+                object as { spec: { template: { spec: { containers: { image: string }[] } } } }
+              ).spec.template.spec.containers[0].image;
+              appliedImages.push(image);
+            }
+            return cluster.apply(path, object);
+          },
+          get: async <T>(path: string) => {
+            const current = await cluster.get<Record<string, unknown>>(path);
+            if (path !== prod || !current) return current as T;
+            const image = (
+              current as { spec?: { template?: { spec?: { containers?: { image: string }[] } } } }
+            ).spec?.template?.spec?.containers?.[0]?.image;
+            if (image?.endsWith(`:${broken}`)) {
+              return {
+                metadata: { name: `app-${project.id}`, generation: 2 },
+                spec: { replicas: 1 },
+                status: {
+                  observedGeneration: 2,
+                  replicas: 2,
+                  updatedReplicas: 1,
+                  availableReplicas: 1,
+                },
+              } as T;
+            }
+            return current as T;
+          },
+          listPods: async () => [
+            {
+              metadata: {
+                name: `app-${project.id}-old`,
+                creationTimestamp: "2026-12-01T00:00:00Z",
+              },
+              status: {
+                phase: "Running",
+                initContainerStatuses: [
+                  {
+                    name: "migrate",
+                    ready: true,
+                    state: { terminated: { exitCode: 0, reason: "Completed" } },
+                  },
+                ],
+                containerStatuses: [
+                  { name: "web", ready: true, state: { running: {} } },
+                  { name: "api", ready: true, state: { running: {} } },
+                ],
+              },
+            },
+            {
+              metadata: {
+                name: `app-${project.id}-new`,
+                creationTimestamp: "2026-12-01T00:05:00Z",
+              },
+              status: {
+                phase: "Pending",
+                initContainerStatuses: [
+                  {
+                    name: "migrate",
+                    ready: false,
+                    state: {
+                      waiting: {
+                        reason: "CrashLoopBackOff",
+                        message: "back-off 10s restarting failed container=migrate",
+                      },
+                    },
+                    lastState: { terminated: { exitCode: 1, reason: "Error" } },
+                  },
+                ],
+              },
+            },
+          ],
+          podLog: async () => 'Running migrations...\nError: column "foo" cannot be cast\n',
+        },
+      },
+    };
+    const promoteActivities = createActivities(deps, { ...config, runner: failingPromote });
+
+    const error = await env
+      .run(promoteActivities.release, promote.id)
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toMatch(
+      /Your app could not start because its database update failed\..*Your live app is back on the version it was running\./
+    );
+    expect((error as Error).message).not.toMatch(/see its pods|tenant-|CrashLoopBackOff/);
+
+    // Production Deployment was restored to the previous live commit, never left on `broken`.
+    const finalDeployment = hosting.objects.get(prod) as {
+      spec: { template: { spec: { containers: { image: string }[] } } };
+    };
+    expect(finalDeployment.spec.template.spec.containers[0].image).toBe(
+      `registry.example/apps/t${project.tenantId}/${project.slug}/web:${live}`
+    );
+    expect(appliedImages[0]).toContain(`:${broken}`);
+    expect(appliedImages.at(-1)).toContain(`:${live}`);
+
+    const [row] = await db.select().from(projects).where(eq(projects.id, project.id));
+    expect(row.productionCommit).toBe(live);
+
+    const seen = await messages(promote.id);
+    expect(seen).toContain(`Restoring live app to ${live.slice(0, 12)}`);
+    expect(seen).toContainEqual(
+      expect.stringMatching(/migrate.*CrashLoopBackOff.*column "foo" cannot be cast/s)
+    );
+  });
+
+  it("degrades gracefully when reading pods or pod logs returns 403 Forbidden", async () => {
+    for (const mode of ["pods", "logs"] as const) {
+      const { config, runner, forgejo, hosting, root } = setup();
+      const { project, build } = await newBuild();
+      const staging = `/apis/apps/v1/namespaces/tenant-${project.tenantId}/deployments/app-${project.id}-staging`;
+      const { cluster } = hosting.hosting;
+      const forbidden: KubeRunner = {
+        ...runner,
+        rolloutMs: 10,
+        hosting: {
+          ...hosting.hosting,
+          cluster: {
+            ...cluster,
+            get: async <T>(path: string) =>
+              path === staging
+                ? ({
+                    metadata: { name: `app-${project.id}-staging`, generation: 1 },
+                    spec: { replicas: 1 },
+                    status: { observedGeneration: 1 },
+                  } as T)
+                : cluster.get<T>(path),
+            listPods: async () => {
+              if (mode === "pods") throw new KubeError(403, "Forbidden");
+              return [
+                {
+                  metadata: { name: `app-${project.id}-staging-abc` },
+                  status: {
+                    initContainerStatuses: [
+                      {
+                        name: "migrate",
+                        state: { waiting: { reason: "CrashLoopBackOff" } },
+                      },
+                    ],
+                  },
+                },
+              ];
+            },
+            podLog: async () => {
+              throw new KubeError(403, "Forbidden");
+            },
+          },
+        },
+      };
+      const activities = createActivities(deps, { ...config, runner: forbidden });
+      const env = new MockActivityEnvironment();
+      await env.run(activities.prepareWorkspace, build.id);
+      builderCommit(root, forgejo.bare(`t${project.tenantId}`, project.slug));
+
+      const error = await env.run(activities.deploy, build.id).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).toBe(
+        mode === "pods"
+          ? "Your app did not start in time."
+          : "Your app could not start because its database update failed."
+      );
+      expect((error as Error).message).not.toMatch(/see its pods|tenant-/);
+      expect(hosting.scaled).toEqual([[staging, 0]]);
+      const seen = await messages(build.id);
+      expect(seen).toContainEqual(expect.stringContaining("403"));
+    }
+  });
+
+  it("does not crash trying to roll back when a first-ever production deploy fails", async () => {
+    const { config, runner, forgejo, hosting, root } = setup();
+    const { project, build } = await newBuild();
+    const prod = `/apis/apps/v1/namespaces/tenant-${project.tenantId}/deployments/app-${project.id}`;
+    const { cluster } = hosting.hosting;
+    const stuckProd: KubeRunner = {
+      ...runner,
+      rolloutMs: 10,
+      hosting: {
+        ...hosting.hosting,
+        cluster: {
+          ...cluster,
+          get: async <T>(path: string) =>
+            path === prod
+              ? ({
+                  metadata: { name: `app-${project.id}`, generation: 1 },
+                  spec: { replicas: 1 },
+                  status: { observedGeneration: 1 },
+                } as T)
+              : cluster.get<T>(path),
+          listPods: async () => [
+            {
+              metadata: { name: `app-${project.id}-first` },
+              status: {
+                containerStatuses: [
+                  {
+                    name: "web",
+                    state: {
+                      waiting: {
+                        reason: "ImagePullBackOff",
+                        message: "manifest unknown",
+                      },
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    };
+    const activities = createActivities(deps, { ...config, runner: stuckProd });
+    const env = new MockActivityEnvironment();
+    await env.run(activities.prepareWorkspace, build.id);
+    builderCommit(root, forgejo.bare(`t${project.tenantId}`, project.slug));
+
+    const error = await env.run(activities.deploy, build.id).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain("container image could not be loaded");
+    expect((error as Error).message).not.toMatch(/see its pods|tenant-|ImagePullBackOff/);
+
+    const [row] = await db.select().from(projects).where(eq(projects.id, project.id));
+    expect(row.productionCommit).toBeNull();
+    const seen = await messages(build.id);
+    expect(seen.some((message) => message.startsWith("Restoring live app to"))).toBe(false);
+    expect(seen).toContainEqual(expect.stringContaining("ImagePullBackOff"));
+  });
+
+  it("warns when restoring the previous production commit fails after a rollout failure", async () => {
+    const { config, runner, forgejo, hosting, root } = setup();
+    const { project, build } = await newBuild();
+    const activities = createActivities(deps, config);
+    const env = new MockActivityEnvironment();
+    await env.run(activities.prepareWorkspace, build.id);
+    const repo = forgejo.bare(`t${project.tenantId}`, project.slug);
+    const live = builderCommit(root, repo);
+    await env.run(activities.deploy, build.id);
+    await db.update(builds).set({ release: "promoted" }).where(eq(builds.id, build.id));
+    const broken = builderCommit(root, repo);
+    await env.run(activities.deploy, build.id);
+
+    const [promote] = await db
+      .insert(builds)
+      .values({
+        projectId: project.id,
+        kind: "promote",
+        request: "",
+        status: "running",
+        commit: broken,
+      })
+      .returning();
+
+    const prod = `/apis/apps/v1/namespaces/tenant-${project.tenantId}/deployments/app-${project.id}`;
+    const { cluster } = hosting.hosting;
+    let prodApplies = 0;
+    const brokenRestore: KubeRunner = {
+      ...runner,
+      rolloutMs: 10,
+      hosting: {
+        ...hosting.hosting,
+        cluster: {
+          ...cluster,
+          apply: async (path: string, object: object) => {
+            if (path === prod) {
+              prodApplies += 1;
+              if (prodApplies === 2) throw new KubeError(500, "api server unavailable");
+            }
+            return cluster.apply(path, object);
+          },
+          get: async <T>(path: string) => {
+            const current = await cluster.get<Record<string, unknown>>(path);
+            if (path !== prod || !current) return current as T;
+            const image = (
+              current as { spec?: { template?: { spec?: { containers?: { image: string }[] } } } }
+            ).spec?.template?.spec?.containers?.[0]?.image;
+            if (image?.endsWith(`:${broken}`)) {
+              return {
+                metadata: { name: `app-${project.id}`, generation: 2 },
+                spec: { replicas: 1 },
+                status: { observedGeneration: 2, replicas: 2, updatedReplicas: 1 },
+              } as T;
+            }
+            return current as T;
+          },
+        },
+      },
+    };
+    const promoteActivities = createActivities(deps, { ...config, runner: brokenRestore });
+
+    await expect(env.run(promoteActivities.release, promote.id)).rejects.toThrow(
+      /Your app did not start in time/
+    );
+
+    const events = await listEvents(db, promote.id, 0);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        kind: "warning",
+        message: expect.stringContaining(`Could not restore live app to ${live.slice(0, 12)}`),
+      })
+    );
   });
 
   const prepared = async () => {

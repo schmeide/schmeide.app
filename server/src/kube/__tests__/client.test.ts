@@ -168,4 +168,80 @@ describe("createCluster", () => {
     expect(calls[0].url.pathname).toBe("/api/v1/namespaces/tenant-1/secrets");
     expect(calls[0].url.searchParams.get("fieldManager")).toBe("schmeide-worker");
   });
+
+  it("lists pods by label selector in a tenant namespace and surfaces 403 as KubeError", async () => {
+    const calls: { readonly method: string; readonly url: URL }[] = [];
+    const responses = [
+      json({
+        items: [
+          {
+            metadata: { name: "app-7-abc" },
+            status: {
+              initContainerStatuses: [
+                { name: "migrate", state: { waiting: { reason: "CrashLoopBackOff" } } },
+              ],
+            },
+          },
+        ],
+      }),
+      json({ reason: "Forbidden" }, 403),
+    ];
+    const cluster = createCluster({
+      server: "https://10.0.0.1:443",
+      token: async () => "projected-token",
+      fetch: async (input, init = {}) => {
+        calls.push({ method: init.method ?? "GET", url: new URL(String(input)) });
+        return responses.shift() ?? json({}, 500);
+      },
+    });
+
+    const pods = await cluster.listPods(
+      "tenant-3",
+      "schmeide.app/tenant=3,schmeide.app/project=7,schmeide.app/copy=production"
+    );
+
+    expect(pods).toHaveLength(1);
+    expect(pods[0].metadata.name).toBe("app-7-abc");
+    expect(calls[0].method).toBe("GET");
+    expect(calls[0].url.pathname).toBe("/api/v1/namespaces/tenant-3/pods");
+    expect(calls[0].url.searchParams.get("labelSelector")).toBe(
+      "schmeide.app/tenant=3,schmeide.app/project=7,schmeide.app/copy=production"
+    );
+    await expect(cluster.listPods("tenant-3", "app=x")).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("reads a container log tail from a tenant pod with tailLines, limitBytes, and previous", async () => {
+    const calls: { readonly method: string; readonly url: URL }[] = [];
+    const responses = [
+      new Response("line 1\nError: migration failed\n", { status: 200 }),
+      json({ reason: "Forbidden" }, 403),
+    ];
+    const cluster = createCluster({
+      server: "https://10.0.0.1:443",
+      token: async () => "projected-token",
+      fetch: async (input, init = {}) => {
+        calls.push({ method: init.method ?? "GET", url: new URL(String(input)) });
+        return responses.shift() ?? json({}, 500);
+      },
+    });
+
+    const log = await cluster.podLog("tenant-3", "app-7-abc", "migrate", {
+      tailLines: 40,
+      limitBytes: 8192,
+      previous: true,
+    });
+
+    expect(log).toBe("line 1\nError: migration failed\n");
+    expect(calls[0].method).toBe("GET");
+    expect(calls[0].url.pathname).toBe("/api/v1/namespaces/tenant-3/pods/app-7-abc/log");
+    expect(Object.fromEntries(calls[0].url.searchParams)).toEqual({
+      container: "migrate",
+      tailLines: "40",
+      limitBytes: "8192",
+      previous: "true",
+    });
+    await expect(cluster.podLog("tenant-3", "app-7-abc", "migrate")).rejects.toMatchObject({
+      status: 403,
+    });
+  });
 });
