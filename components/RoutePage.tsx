@@ -7,6 +7,7 @@ import { AdminAdminsPage } from "./AdminAdminsPage";
 import { AdminAuditPage } from "./AdminAuditPage";
 import { AdminBusinessPage } from "./AdminBusinessPage";
 import { AdminBusinessesPage } from "./AdminBusinessesPage";
+import { AdminIncidentsPage } from "./AdminIncidentsPage";
 import { AdminOrphansPage } from "./AdminOrphansPage";
 import { AdminPage } from "./AdminPage";
 import { AdminPeoplePage } from "./AdminPeoplePage";
@@ -55,6 +56,7 @@ const pages: Readonly<Record<RouteName, (params: RouteParams) => ReactNode>> = {
   adminAudit: () => <AdminAuditPage />,
   adminReview: () => <AdminReviewPage />,
   adminOrphans: () => <AdminOrphansPage />,
+  adminIncidents: () => <AdminIncidentsPage />,
   help: () => <HelpPage />,
   go: () => null,
   signIn: () => <SignInPage />,

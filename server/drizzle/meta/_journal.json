@@ -372,6 +372,13 @@
       "when": 1797158292203,
       "tag": "0052_app_user_stats",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1797159137707,
+      "tag": "0053_security_incidents",
+      "breakpoints": true
     }
   ]
 }

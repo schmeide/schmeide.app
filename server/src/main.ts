@@ -355,6 +355,8 @@ const startApi = (authConfig: AuthConfig) => {
       notifyHelpMessage: logHelpMessage,
       latestTemplateSha: createTemplateShaResolver(config.template, { cwd: config.dataDir }),
       statsKubernetes: parseRunner(env.SCHMEIDE_RUNNER) === "kubernetes",
+      email: emailService,
+      publicUrl,
     },
     {
       logger: true,

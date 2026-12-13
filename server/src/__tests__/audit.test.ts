@@ -17,6 +17,9 @@ import {
   removeAccess,
 } from "../services/access.ts";
 import { COMMAND_LINE, withAudit } from "../services/audit.ts";
+import { createPlatformEmailService } from "../services/email.ts";
+import { recordSecurityIncident } from "../services/incidents.ts";
+import { createProject } from "../services/projects.ts";
 import { recordFlaggedRequest } from "../services/review.ts";
 import {
   aSignedInAdmin,
@@ -46,6 +49,8 @@ const deps: AppContext = {
   auth: testAuth(db),
   providers: [],
   latestTemplateSha: async () => "a".repeat(40),
+  email: createPlatformEmailService(db, { send: async () => undefined }),
+  publicUrl: "https://schmeide.test",
 };
 const app = buildApp(deps);
 afterAll(() => app.close());
@@ -79,6 +84,27 @@ const walkInputs = async (): Promise<Readonly<Record<string, unknown>>> => {
     rule: "health-records",
     outcome: "refused",
   });
+  const incidentProject = await createProject(db, {
+    name: "Audit walk app",
+    tenantId: owner.tenantId,
+  });
+  const incidentStartedAt = new Date("2026-04-02T10:00:00Z");
+  const incidentDiscoveredAt = new Date("2026-04-03T10:00:00Z");
+  const existingIncident = await recordSecurityIncident(
+    db,
+    () => undefined,
+    {
+      title: "Audit walk notify test",
+      summary: "Synthetic incident for the audit walk.",
+      startedAt: incidentStartedAt,
+      discoveredAt: incidentDiscoveredAt,
+      dataAffected: "None",
+      actionsTaken: "Recorded during test.",
+      ownerGuidance: "No action needed.",
+      selection: { projectIds: [incidentProject.id] },
+    },
+    "audit-walk@example.com"
+  );
   return {
     "admin.impersonation.start": { email: owner.email, reason },
     "admin.access.approve": { email: anEmail(), reason },
@@ -92,6 +118,17 @@ const walkInputs = async (): Promise<Readonly<Record<string, unknown>>> => {
     "admin.admins.revoke": { email: leavingAdmin.email, reason },
     "admin.review.close": { id: review.id, disposition: "no_action", reason },
     "admin.support.setNotice": { message: "Builds are slower than usual right now." },
+    "admin.incidents.record": {
+      title: "Audit walk record test",
+      summary: "Synthetic incident recorded in audit walk.",
+      startedAt: incidentStartedAt,
+      discoveredAt: incidentDiscoveredAt,
+      dataAffected: "Test records",
+      actionsTaken: "Applied fix",
+      ownerGuidance: "Review records",
+      selection: { projectIds: [incidentProject.id] },
+    },
+    "admin.incidents.notify": { id: existingIncident.id },
     "admin.orphans.setDeleteEnabled": { kind: "kube_app", enabled: true },
     "admin.orphans.scan": undefined,
     "admin.templates.upgradeAll": undefined,

@@ -79,6 +79,7 @@ describe("AdminPage", () => {
       [copy.routes.adminAudit, "/admin/audit"],
       [copy.routes.adminReview, "/admin/review"],
       [copy.routes.adminOrphans, "/admin/orphans"],
+      [copy.routes.adminIncidents, "/admin/incidents"],
     ]);
     expect(
       screen.getAllByRole("link").filter((link) => link.getAttribute("href") === "/admin/view-as")

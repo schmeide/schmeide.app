@@ -27,6 +27,12 @@ about it.
 Do not open a public issue or a pull request that demonstrates the problem
 before we have had a chance to respond.
 
+## Incident Response
+
+When a security issue affects hosted apps or customer data, we follow our
+[Security Incident Response Procedure](docs/incident-response.md), which covers incident triage,
+scoping affected apps, our 48-hour owner notification target, audit retention, and practice drills.
+
 ## Out of scope
 
 - Missing security headers that GitHub Pages does not let us set

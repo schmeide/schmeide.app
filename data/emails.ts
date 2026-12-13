@@ -747,6 +747,58 @@ export const emailTemplates = {
       helpUrl: "https://schmeide.app/help",
     },
   }),
+
+  securityIncident: defineEmail({
+    group: "account",
+    name: "Security notice",
+    delivery: { kind: "always", reason: "security" },
+    content: ({
+      businessName,
+      incidentTitle,
+      summary,
+      affectedApps,
+      dataAffected,
+      actionsTaken,
+      ownerGuidance,
+      appsUrl,
+    }: {
+      readonly businessName: string;
+      readonly incidentTitle: string;
+      readonly summary: string;
+      readonly affectedApps: string;
+      readonly dataAffected: string;
+      readonly actionsTaken: string;
+      readonly ownerGuidance: string;
+      readonly appsUrl: string;
+    }) => ({
+      subject: `Security notice for ${businessName}: ${incidentTitle}`,
+      body: [
+        `We are writing about a security incident that touched one or more apps for ${businessName}.`,
+        `What happened: ${summary}`,
+        `What Schmeide did: ${actionsTaken}`,
+        `What you may need to do: ${ownerGuidance}`,
+      ],
+      details: [
+        { label: "Affected apps", value: affectedApps },
+        { label: "Information involved", value: dataAffected },
+      ],
+      action: { label: "Open your apps", url: appsUrl },
+      note: "If you have questions or need help deciding whether to inform your own customers, reach out to us on the Help page.",
+    }),
+    sample: {
+      businessName: "Ada's bakery",
+      incidentTitle: "Unintended file download window",
+      summary:
+        "A software library used by your app allowed certain uploaded receipts to be fetched without signing in between April 2 and April 3.",
+      affectedApps: "Order book (keeps: customer names, delivery addresses, order history)",
+      dataAffected: "Uploaded receipt files and order details kept by the affected apps.",
+      actionsTaken:
+        "We updated the affected library across all running apps and closed the download path.",
+      ownerGuidance:
+        "Review the records kept in your affected apps and decide whether you need to tell your own customers or your local privacy authority.",
+      appsUrl: "https://schmeide.app/",
+    },
+  }),
 } as const;
 
 export type EmailId = keyof typeof emailTemplates;

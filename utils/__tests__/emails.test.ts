@@ -65,7 +65,12 @@ describe("email templates", () => {
       "domainConfirmOwnership",
       "domainRenewalComing",
     ]);
-    expect(byGroup.get("account")).toEqual(["emailChanged", "termsUpdated", "accountDeleted"]);
+    expect(byGroup.get("account")).toEqual([
+      "emailChanged",
+      "termsUpdated",
+      "accountDeleted",
+      "securityIncident",
+    ]);
   });
 
   it("marks changeFinished as optional and off by default, and billing/security emails as always sent", () => {
@@ -83,6 +88,10 @@ describe("email templates", () => {
     expect(emailTemplates.emailChanged.delivery.kind).toBe("always");
     expect(emailTemplates.accountDeleted.delivery.kind).toBe("always");
     expect(emailTemplates.termsUpdated.delivery.kind).toBe("always");
+    expect(emailTemplates.securityIncident.delivery).toEqual({
+      kind: "always",
+      reason: "security",
+    });
   });
 
   it.each(emailIds)(
