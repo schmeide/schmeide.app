@@ -1494,6 +1494,10 @@ export const copy = {
       laterTitle: "Not in this build (for later)",
       laterIntro:
         "These are saved in your plan for a later change and will not be built in this first version.",
+      visibility: {
+        own: "their own",
+        everyone: "everyone's",
+      },
     },
     specFixItem: "Fix this",
     specFixItemName: (line: string) => `Fix this: “${line}”`,

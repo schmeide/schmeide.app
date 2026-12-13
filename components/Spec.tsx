@@ -72,16 +72,27 @@ function UnmatchedChecks({ checks }: { readonly checks: readonly PlannedFeature[
 
 type LineRowProps = {
   readonly line: SpecLine;
+  readonly showVisibility?: boolean;
   readonly onFixItem?: (planItemId: number) => void;
   readonly fixDisabled?: boolean;
 };
 
-function SpecLineRow({ line, onFixItem, fixDisabled }: LineRowProps) {
+function SpecLineRow({ line, showVisibility = false, onFixItem, fixDisabled }: LineRowProps) {
   const planItemId = line.planItemId;
-  if (!onFixItem || planItemId === null) return <>{inline(line.text)}</>;
+  const visibilityLabel =
+    showVisibility && line.visibility !== undefined
+      ? copy.project.specSections.visibility[line.visibility]
+      : null;
+  const content = (
+    <span className={specStyles.lineText}>
+      <span>{inline(line.text)}</span>
+      {visibilityLabel && <span className={specStyles.visibility}>{visibilityLabel}</span>}
+    </span>
+  );
+  if (!onFixItem || planItemId === null) return content;
   return (
     <div className={specStyles.row}>
-      <span>{inline(line.text)}</span>
+      {content}
       <button
         type="button"
         className={specStyles.fix}
@@ -124,7 +135,12 @@ export function Spec({ source, sections, checks = [], onFixItem, fixDisabled = f
                 <ul className={specStyles.list}>
                   {lines.map((line, itemIndex) => (
                     <li key={`${key}-${line.planItemId ?? itemIndex}-${itemIndex}`}>
-                      <SpecLineRow line={line} onFixItem={onFixItem} fixDisabled={fixDisabled} />
+                      <SpecLineRow
+                        line={line}
+                        showVisibility={key === "whatItKeeps"}
+                        onFixItem={onFixItem}
+                        fixDisabled={fixDisabled}
+                      />
                       {matched && key === "whatItDoes" && (
                         <HowWeWillKnow feature={checks[itemIndex]} />
                       )}
