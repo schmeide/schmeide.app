@@ -365,6 +365,13 @@
       "when": 1797157205026,
       "tag": "0051_interface_run_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1797158292203,
+      "tag": "0052_app_user_stats",
+      "breakpoints": true
     }
   ]
 }

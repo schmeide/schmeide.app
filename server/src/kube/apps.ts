@@ -27,12 +27,19 @@ export const DEPLOYER_ROLE = "schmeide-tenant-deployer";
 // startup, and node on 3000 as uid 1000 with /healthz. A template that moves them moves these.
 export const WEB_PORT = 8080;
 export const API_PORT = 3000;
+export const STATS_SECRET_ENV = "SCHMEIDE_STATS_SECRET";
 const WEB_UID = 101;
 const API_UID = 1000;
 
 export const tenantNamespace = (tenantId: number): string => `tenant-${tenantId}`;
 export const appName = (projectId: number, copy: Copy): string =>
   copy === "production" ? `app-${projectId}` : `app-${projectId}-staging`;
+export const copyServiceUrl = (
+  tenantId: number,
+  projectId: number,
+  copy: Copy = "production"
+): string =>
+  `http://${appName(projectId, copy)}.${tenantNamespace(tenantId)}.svc.cluster.local:${WEB_PORT}`;
 export const databaseName = (projectId: number, copy: Copy): string =>
   copy === "production" ? `app_${projectId}` : `app_${projectId}_staging`;
 export const imageRepos = (tenantId: number, slug: string) =>
@@ -65,6 +72,9 @@ export type AppCopy = {
   // Origin(s) allowed to frame the deployed app (Content-Security-Policy frame-ancestors).
   // Defaults to https://schmeide.app.
   readonly frameAncestors?: string;
+  // Per-project secret for authenticating GET /api/_schmeide/stats on the api container (#350).
+  // Provisioned beside DATABASE_URL when set; never exposed to the web container.
+  readonly statsSecret?: string;
 };
 
 export const copyUrl = (app: Pick<AppCopy, "host" | "domain" | "copy">): string =>
@@ -185,7 +195,11 @@ export const tenantObjects = (tenantId: number): readonly object[] => {
   ];
 };
 
-export const databaseSecret = (app: AppCopy, databaseUrl: string): object => ({
+export const databaseSecret = (
+  app: AppCopy,
+  databaseUrl: string,
+  statsSecret: string | undefined = app.statsSecret
+): object => ({
   apiVersion: "v1",
   kind: "Secret",
   type: "Opaque",
@@ -194,7 +208,10 @@ export const databaseSecret = (app: AppCopy, databaseUrl: string): object => ({
     namespace: tenantNamespace(app.tenantId),
     labels: appLabels(app),
   },
-  stringData: { DATABASE_URL: databaseUrl },
+  stringData: {
+    DATABASE_URL: databaseUrl,
+    ...(statsSecret ? { [STATS_SECRET_ENV]: statsSecret } : {}),
+  },
 });
 
 const tmp = [{ name: "tmp", mountPath: "/tmp" }];
@@ -211,6 +228,14 @@ export const appObjects = (app: AppCopy, replicas = 1): readonly object[] => {
     name: "DATABASE_URL",
     valueFrom: { secretKeyRef: { name, key: "DATABASE_URL" } },
   };
+  const statsSecretEnv = app.statsSecret
+    ? [
+        {
+          name: STATS_SECRET_ENV,
+          valueFrom: { secretKeyRef: { name, key: STATS_SECRET_ENV } },
+        },
+      ]
+    : [];
   const user = (uid: number) => ({ ...restricted, runAsUser: uid, runAsGroup: uid });
   return [
     {
@@ -264,7 +289,7 @@ export const appObjects = (app: AppCopy, replicas = 1): readonly object[] => {
               {
                 name: "api",
                 image: api,
-                env: [{ name: "PORT", value: String(API_PORT) }, databaseUrl],
+                env: [{ name: "PORT", value: String(API_PORT) }, databaseUrl, ...statsSecretEnv],
                 readinessProbe: {
                   httpGet: { path: "/healthz", port: API_PORT },
                   periodSeconds: 5,

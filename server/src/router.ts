@@ -80,6 +80,7 @@ import {
   setEmailPreferencesSchema,
 } from "./services/email.ts";
 import { askProjectQuestion, listProjectQuestions, type Asker } from "./services/ask.ts";
+import { getProjectStats, statsQuerySchema } from "./services/appStats.ts";
 import { getNeedsAttention } from "./services/attention.ts";
 import { auditFilters, listAdminActions, withAudit, type Actor } from "./services/audit.ts";
 import {
@@ -260,6 +261,9 @@ export type AppContext = Deps &
     // Resolves the current HEAD commit of schmeide/template (#213). Absent in tests that do not
     // test template updates, so they never touch git or the network.
     readonly latestTemplateSha?: () => Promise<string | null>;
+    // Fetcher and hosting mode for on-demand app stats refresh (#350).
+    readonly statsFetch?: typeof fetch;
+    readonly statsKubernetes?: boolean;
   };
 
 // Whether this caller may build: never with builds off, and with builds for admins only, only a
@@ -920,6 +924,13 @@ export const appRouter = t.router({
     ),
     setMovingOverDismissed: onProject(setMovingOverDismissedSchema).mutation(({ ctx, input }) =>
       setMovingOverDismissed(ctx.db, input)
+    ),
+    // Daily aggregate user stats collected from the live app (#350).
+    stats: onProject(statsQuerySchema).query(({ ctx, input }) =>
+      getProjectStats(ctx.db, input.id, input, {
+        fetchFn: ctx.statsFetch,
+        kubernetes: ctx.statsKubernetes,
+      })
     ),
     delete: onProject(projectIdSchema).mutation(({ ctx, input }) => deleteProject(ctx, input.id)),
   }),

@@ -118,6 +118,7 @@ const everyCall = (id: number, buildId: number): Readonly<Record<string, unknown
   "projects.movingOver": { id },
   "projects.setMovingOverStep": { id, step: "try_app", status: "done" },
   "projects.setMovingOverDismissed": { id, dismissed: true },
+  "projects.stats": { id },
   "projects.delete": { id },
   "interview.get": { id },
   "interview.start": { id },

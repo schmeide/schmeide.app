@@ -1,6 +1,8 @@
 // How long each kind of record is kept (#275), and the sweep that deletes what is past it. The
 // periods are a starting point until a lawyer has read them; docs/mvp.md lists them for people.
-// A deleted project's records go with it at once (removeProjectFiles, deleteProjectRows).
+// A deleted project's records go with it at once (removeProjectFiles, deleteProjectRows), including
+// its daily app user stats (`app_stats`) and stats state (`project_stats_state`), which are kept as
+// long as the project exists (#350).
 import { readdir, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { lt } from "drizzle-orm";
