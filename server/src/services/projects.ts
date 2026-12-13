@@ -67,6 +67,7 @@ import { estimateChangeRequest, estimateInitialBuild, type BuildEstimate } from 
 import { checkSpendingLimitForBuild, customerPriceFor, runningBuildCost } from "./metering.ts";
 import { copyOf } from "./resources.ts";
 import { parseSpecSections, type SpecSections } from "./spec.ts";
+import { isTemplateBehind, isValidSha } from "./templateUpdate.ts";
 import {
   changesOnBranch,
   commitLineOf,
@@ -285,7 +286,7 @@ const onStagingOnly = (projectId: number) =>
     eq(builds.projectId, projectId),
     eq(builds.status, "passed"),
     isNull(builds.release),
-    inArray(builds.kind, ["initial", "change", "site"])
+    inArray(builds.kind, ["initial", "change", "site", "template"])
   );
 
 export const markReleased = async (
@@ -364,7 +365,7 @@ export const builtChanges = async (
     .where(
       and(
         eq(builds.projectId, projectId),
-        inArray(builds.kind, ["initial", "change", "site"]),
+        inArray(builds.kind, ["initial", "change", "site", "template"]),
         eq(builds.status, "passed"),
         beforeBuildId === undefined ? undefined : lt(builds.id, beforeBuildId)
       )
@@ -394,7 +395,11 @@ export const versionOfCommit = async (
 
 export const getProject = async (
   db: Db,
-  id: number
+  id: number,
+  options?: {
+    readonly latestTemplateSha?: string | null;
+    readonly canUpdateTemplate?: boolean;
+  }
 ): Promise<{
   project: Project;
   latestBuild: Build | null;
@@ -423,6 +428,9 @@ export const getProject = async (
   specError: Project["specError"];
   // Cost and time estimate for the next initial build while the spec is ready to review (#81).
   estimate: BuildEstimate | null;
+  // Latest known schmeide/template commit SHA, and whether an update is offered to this caller (#213).
+  latestTemplateSha: string | null;
+  templateUpdateAvailable: boolean;
 }> => {
   const project = await findProject(db, id);
   const [latestBuild] = await db
@@ -498,6 +506,18 @@ export const getProject = async (
         ? latestBuild.chargedUsd
         : customerPriceFor(await runningBuildCost(db, latestBuild.id), latestBuild.status)
             .chargedUsd;
+  const latestTemplateSha = isValidSha(options?.latestTemplateSha)
+    ? options.latestTemplateSha
+    : null;
+  const hasApp =
+    Boolean(passed) ||
+    project.status === "live" ||
+    project.status === "stopped" ||
+    project.status === "failed";
+  const templateUpdateAvailable =
+    (options?.canUpdateTemplate ?? true) &&
+    hasApp &&
+    isTemplateBehind(project.templateSha, latestTemplateSha);
   return {
     project,
     latestBuild: latestBuild ?? null,
@@ -516,6 +536,8 @@ export const getProject = async (
     specSections,
     specError: project.specError,
     estimate,
+    latestTemplateSha,
+    templateUpdateAvailable,
   };
 };
 
@@ -629,7 +651,7 @@ const startBuild = async (
   request: (project: Project) => string,
   values: Pick<
     typeof builds.$inferInsert,
-    "commit" | "byUserId" | "fromCopyId" | "fromVersion" | "estimate"
+    "commit" | "byUserId" | "fromCopyId" | "fromVersion" | "templateSha" | "estimate"
   > = {}
 ): Promise<{ project: Project; build: Build }> => {
   // ponytail: builds of different projects run side by side on one worker; a task queue per tenant in production
@@ -678,11 +700,12 @@ const startOrQueue = async (
   request: string,
   byUserId: string | null = null,
   fromVersion: number | null = null,
-  estimate: BuildEstimate | null = null
+  estimate: BuildEstimate | null = null,
+  templateSha: string | null = null
 ): Promise<{ project: Project; build: Build }> => {
   assertBuildsOn(deps);
   const limitCheck =
-    kind === "change"
+    kind === "change" || kind === "template"
       ? await checkSpendingLimitForBuild(tx, project.tenantId, {
           estimateHighUsd: estimate?.costHighUsd,
           checkEstimate: true,
@@ -703,6 +726,7 @@ const startOrQueue = async (
         limitReason: limitCheck.limitReason,
         byUserId,
         fromVersion,
+        templateSha,
         estimate,
       })
       .returning();
@@ -711,6 +735,7 @@ const startOrQueue = async (
   return startBuild(deps, tx, project.id, ["live", "failed", "stopped"], kind, () => request, {
     byUserId,
     fromVersion,
+    templateSha,
     estimate,
   });
 };
@@ -759,6 +784,62 @@ export const requestChange = (
   });
 
 export const SITE_REQUEST = "Apply the page title and icon";
+export const TEMPLATE_UPDATE_REQUEST = "Update to the latest app template";
+
+// Queues or starts a `template` build to update one app to the latest schmeide/template commit (#213).
+// `projects.templateSha` moves only when the build passes (services/builds.ts).
+export const updateProjectTemplate = (
+  deps: Deps,
+  input: {
+    readonly id: number;
+    readonly byUserId?: string;
+    readonly latestTemplateSha: string | null;
+  }
+): Promise<{ project: Project; build: Build }> =>
+  deps.db.transaction(async (raw) => {
+    assertBuildsOn(deps);
+    const tx = raw as unknown as Db;
+    const project = await lockProject(tx, input.id);
+    await assertActive(tx, project.tenantId);
+    const latestSha = input.latestTemplateSha;
+    if (!isValidSha(latestSha)) {
+      throw new ConflictError(
+        "The latest project template could not be checked right now. Try again shortly."
+      );
+    }
+    if (!isTemplateBehind(project.templateSha, latestSha)) {
+      throw new ConflictError("This app is already on the latest template.");
+    }
+    const [existing] = await tx
+      .select({ id: builds.id, status: builds.status })
+      .from(builds)
+      .where(
+        and(
+          eq(builds.projectId, project.id),
+          eq(builds.kind, "template"),
+          inArray(builds.status, ["queued", "running"])
+        )
+      )
+      .limit(1);
+    if (existing) {
+      throw new ConflictError(
+        existing.status === "running"
+          ? "A template update is already running for this app."
+          : "A template update is already queued for this app."
+      );
+    }
+    return startOrQueue(
+      deps,
+      tx,
+      project,
+      "template",
+      TEMPLATE_UPDATE_REQUEST,
+      input.byUserId ?? null,
+      null,
+      null,
+      latestSha
+    );
+  });
 
 // Stores the page title and icon (null removes it, undefined keeps it). A live or building app gets
 // them through a `site` build, which redeploys without the agent; otherwise they are only stored,
@@ -1082,7 +1163,7 @@ const startOldestQueued = async (
     .orderBy(asc(builds.id))
     .limit(1);
   if (!next) return undefined;
-  if (next.kind === "change" || next.kind === "initial") {
+  if (next.kind === "change" || next.kind === "initial" || next.kind === "template") {
     const limit = await checkSpendingLimitForBuild(tx, project.tenantId, {
       estimateHighUsd: next.estimate?.costHighUsd,
       checkEstimate: true,

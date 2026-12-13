@@ -96,6 +96,7 @@ export function ProjectPage({ id, view = "overview" }: Props) {
     specSections,
     specError,
     estimate,
+    templateUpdateAvailable,
   } = query.data;
   const buildCostUsd = typeof latestBuildCostUsd === "number" ? latestBuildCostUsd : null;
   const onStop = () => setStoppingAt(project.updatedAt.getTime());
@@ -143,6 +144,7 @@ export function ProjectPage({ id, view = "overview" }: Props) {
           liveVersion={liveVersion}
           workingVersion={workingVersion}
           leftOut={leftOut}
+          templateUpdateAvailable={templateUpdateAvailable}
           request={request}
           onRequestChange={setRequest}
           onStop={onStop}

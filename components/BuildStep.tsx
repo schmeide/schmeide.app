@@ -84,6 +84,7 @@ export function useBuildSummaries(build: Build): readonly BuildSummary[] {
 // What a build was asked for, in words: the person's own for a change, ours for the rest.
 const REQUESTS: Readonly<Partial<Record<Build["kind"], string>>> = {
   site: copy.project.siteChangeRequest,
+  template: copy.project.templateUpdate.request,
   promote: copy.project.release.promoteRequest,
   discard: copy.project.release.discardRequest,
   branch: copy.project.release.branchRequest,

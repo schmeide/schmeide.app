@@ -527,7 +527,7 @@ export const createBuildEmailNotifier = (
 
   return async ({ build, project, outcome, error }) => {
     if (outcome === "canceled") return;
-    if (build.kind !== "initial" && build.kind !== "change") return;
+    if (build.kind !== "initial" && build.kind !== "change" && build.kind !== "template") return;
 
     const recipients = await resolveBuildRecipients(deps.store, {
       byUserId: build.byUserId,

@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { copy } from "../data/copy";
 import { useRefreshProjects, useTRPC, type LeftOutVersion, type Project } from "../trpc";
+import { requestText } from "./BuildStep";
 import { ErrorNote } from "./ErrorNote";
 import { Working } from "./Working";
 
@@ -54,10 +55,7 @@ export function Release({
   const canDiscard = idle && unreleased > 0 && project.productionCommit !== null;
   const needsPromoteConfirm = notWorking.length > 0 || leftOut.length > 0;
   const leftOutItems = leftOut.map((item) =>
-    copy.project.release.leftOutItem(
-      item.version,
-      item.kind === "site" ? copy.project.siteChangeRequest : item.request
-    )
+    copy.project.release.leftOutItem(item.version, requestText(item))
   );
   const workingOnEarlier =
     unreleased === 0 &&

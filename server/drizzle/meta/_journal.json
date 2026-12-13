@@ -337,6 +337,13 @@
       "when": 1797151495815,
       "tag": "0047_cost_metering_and_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797153350360,
+      "tag": "0048_template_updates",
+      "breakpoints": true
     }
   ]
 }

@@ -10,6 +10,7 @@ import { LookStep } from "./LookStep";
 import { NameStep } from "./NameStep";
 import { OfflineStep } from "./OfflineStep";
 import { SiteStep } from "./SiteStep";
+import { TemplateUpdateStep } from "./TemplateUpdateStep";
 import { Versions } from "./Versions";
 
 import stepStyles from "./Step.module.css";
@@ -33,6 +34,7 @@ type Props = {
   readonly liveVersion: number | null;
   readonly workingVersion: number | null;
   readonly leftOut: readonly LeftOutVersion[];
+  readonly templateUpdateAvailable?: boolean;
   readonly request: string;
   readonly onRequestChange: (request: string) => void;
   readonly onStop: () => void;
@@ -55,6 +57,7 @@ export function ProjectWorkspace({
   liveVersion,
   workingVersion,
   leftOut,
+  templateUpdateAvailable = false,
   request,
   onRequestChange,
   onStop,
@@ -109,6 +112,7 @@ export function ProjectWorkspace({
           liveVersion={liveVersion}
           workingVersion={workingVersion}
           leftOut={leftOut}
+          templateUpdateAvailable={templateUpdateAvailable}
           latestKey={latestKey}
           request={request}
           onRequestChange={onRequestChange}
@@ -136,6 +140,12 @@ export function ProjectWorkspace({
           <LookStep project={project} mode="live" />
           <AddressStep project={project} />
           <CopiesStep project={project} />
+          <TemplateUpdateStep
+            project={project}
+            available={templateUpdateAvailable}
+            latestBuild={latestBuild}
+            queued={queued}
+          />
           <OfflineStep project={project} onStop={onStop} />
           <section aria-labelledby="delete" className={stepStyles.step}>
             <h2 id="delete">{copy.project.deleteTitle}</h2>

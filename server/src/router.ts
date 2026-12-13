@@ -198,6 +198,7 @@ import {
   setSite,
   startProject,
   stopProject,
+  updateProjectTemplate,
   versionTargetSchema,
   workFromVersion,
   type Deps,
@@ -238,6 +239,9 @@ export type AppContext = Deps &
     readonly designTeam?: boolean;
     // Outbound support inbox notifier for help messages (#90, ready for #88).
     readonly notifyHelpMessage?: HelpMessageNotifier;
+    // Resolves the current HEAD commit of schmeide/template (#213). Absent in tests that do not
+    // test template updates, so they never touch git or the network.
+    readonly latestTemplateSha?: () => Promise<string | null>;
   };
 
 // Whether this caller may build: never with builds off, and with builds for admins only, only a
@@ -429,6 +433,13 @@ export const adminMutation = (action: string) =>
       return result;
     })
   );
+
+const canUpdateTemplate = async (
+  ctx: Pick<AppContext, "db"> & { readonly tenantId: number; readonly person: Person }
+): Promise<boolean> =>
+  ctx.person.admin ||
+  Boolean(ctx.person.impersonatedBy) ||
+  (await roleIn(ctx.db, ctx.tenantId, ctx.person.id)) === "owner";
 
 const ownerOnly = signedIn.use(async ({ ctx, next }) => {
   if ((await roleIn(ctx.db, ctx.tenantId, ctx.person.id)) !== "owner")
@@ -744,7 +755,16 @@ export const appRouter = t.router({
   }),
   projects: t.router({
     list: signedIn.query(({ ctx }) => listProjects(ctx.db, ctx.tenantId)),
-    get: onProject(projectIdSchema).query(({ ctx, input }) => getProject(ctx.db, input.id)),
+    get: onProject(projectIdSchema).query(async ({ ctx, input }) => {
+      const [latestTemplateSha, allowed] = await Promise.all([
+        ctx.latestTemplateSha ? ctx.latestTemplateSha().catch(() => null) : Promise.resolve(null),
+        canUpdateTemplate(ctx),
+      ]);
+      return getProject(ctx.db, input.id, {
+        latestTemplateSha,
+        canUpdateTemplate: allowed,
+      });
+    }),
     create: signedIn
       .input(newProjectSchema)
       .mutation(({ ctx, input }) => createProject(ctx.db, { ...input, tenantId: ctx.tenantId })),
@@ -793,6 +813,25 @@ export const appRouter = t.router({
     bringBack: building(versionTargetSchema).mutation(({ ctx, input }) =>
       bringBackVersion(ctx, { ...input, byUserId: ctx.person.id })
     ),
+    // Updates an app to the latest schmeide/template commit (#213), for owners and admins.
+    updateTemplate: building(projectIdSchema).mutation(async ({ ctx, input }) => {
+      if (!(await canUpdateTemplate(ctx))) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message:
+            "Only an owner of this business or a Schmeide admin can update the app template.",
+        });
+      }
+      if (ctx.buildsOff) throw new ConflictError(BUILDS_OFF);
+      const latestTemplateSha = ctx.latestTemplateSha
+        ? await ctx.latestTemplateSha().catch(() => null)
+        : null;
+      return updateProjectTemplate(ctx, {
+        id: input.id,
+        byUserId: ctx.person.id,
+        latestTemplateSha,
+      });
+    }),
     // After a failed or canceled build; CONFLICT while one runs.
     buildWaiting: building(projectIdSchema).mutation(({ ctx, input }) =>
       buildWaitingChanges(ctx, input.id)

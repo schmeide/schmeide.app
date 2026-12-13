@@ -193,6 +193,7 @@ export const aProject = (overrides: Partial<Project> = {}): Project => ({
   stagingUrl: null,
   stagingCommit: null,
   host: null,
+  templateSha: null,
   pageTitle: null,
   brandColors: [],
   shapes: [],
@@ -224,6 +225,7 @@ export const aBuild = (overrides: Partial<Build> = {}): Build => ({
   additive: null,
   fromCopyId: null,
   fromVersion: null,
+  templateSha: null,
   estimate: null,
   charged: null,
   chargedUsd: null,
@@ -396,6 +398,8 @@ export const projectServer = (state: {
   results?: Readonly<Record<number, readonly VersionFeature[]>>;
   specSections?: SpecSections | null;
   estimate?: BuildEstimate | null;
+  latestTemplateSha?: string | null;
+  templateUpdateAvailable?: boolean;
   supportNotice?: SupportNotice;
   ask?: Partial<AskList>;
 }): Handlers => ({
@@ -425,6 +429,19 @@ export const projectServer = (state: {
     specSections: state.specSections ?? state.project.specSections ?? null,
     specError: state.project.specError,
     estimate: state.estimate ?? null,
+    latestTemplateSha: state.latestTemplateSha ?? null,
+    templateUpdateAvailable: state.templateUpdateAvailable ?? false,
+  }),
+  "projects.updateTemplate": () => ({
+    project: state.project,
+    build: aBuild({
+      id: 99,
+      projectId: state.project.id,
+      kind: "template",
+      request: "Update to the latest app template",
+      status: "running",
+      templateSha: state.latestTemplateSha ?? null,
+    }),
   }),
   "projects.estimateChange": () =>
     state.estimate ?? {

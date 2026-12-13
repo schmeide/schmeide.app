@@ -17,6 +17,7 @@ import { QueuedChanges } from "./QueuedChanges";
 import { Release } from "./Release";
 import { Spec } from "./Spec";
 import { StopButton } from "./StopButton";
+import { TemplateUpdateStep } from "./TemplateUpdateStep";
 import { UsageSummary } from "./UsageSummary";
 import { useStagingFeatures, VersionFeatures } from "./VersionFeatures";
 import { Working } from "./Working";
@@ -45,6 +46,7 @@ type Props = {
   readonly liveVersion: number | null;
   readonly workingVersion: number | null;
   readonly leftOut: readonly LeftOutVersion[];
+  readonly templateUpdateAvailable?: boolean;
   // Changes when the latest build does; it restarts the shortcut back to an earlier version.
   readonly latestKey: string | null;
   readonly request: string;
@@ -65,7 +67,7 @@ const frameNote = (project: Project, build: Build | null): string | null =>
 // (put live, throw away) run no builder and stay in the side column.
 const inPlaceOfFrame = (project: Project, build: Build | null): Build | null =>
   build &&
-  (build.kind === "change" || build.kind === "initial") &&
+  (build.kind === "change" || build.kind === "initial" || build.kind === "template") &&
   ((project.status === "building" && build.status === "running") || project.status === "failed")
     ? build
     : null;
@@ -99,6 +101,7 @@ export function Designer({
   liveVersion,
   workingVersion,
   leftOut,
+  templateUpdateAvailable = false,
   latestKey,
   request,
   onRequestChange,
@@ -151,7 +154,7 @@ export function Designer({
           {(progress ?? built) && (
             <div className={styles.switch}>
               {built && <Built build={built} onDismiss={() => setWatched(null)} />}
-              {progress && progress.status !== "running" && (
+              {progress && progress.status !== "running" && progress.kind !== "template" && (
                 <button type="button" onClick={() => askForFix(requestText(progress))}>
                   {copy.project.retryTitle}
                 </button>
@@ -320,6 +323,12 @@ export function Designer({
           </section>
         )}
         <LookStep project={project} />
+        <TemplateUpdateStep
+          project={project}
+          available={templateUpdateAvailable}
+          latestBuild={latestBuild}
+          queued={queued}
+        />
         <UsageSummary
           usage={usage}
           time={time}
