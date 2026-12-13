@@ -474,14 +474,22 @@ export const anAppInvite = (overrides: Partial<AppInvite> = {}): AppInvite => ({
   ...overrides,
 });
 
-export const aProjectAccess = (overrides: Partial<ProjectAccess> = {}): ProjectAccess => ({
-  mode: "invited",
-  modeChangedBy: null,
-  modeChangedAt: null,
-  userKinds: [],
-  invites: [],
-  ...overrides,
-});
+export const aProjectAccess = (overrides: Partial<ProjectAccess> = {}): ProjectAccess => {
+  const mode = overrides.mode ?? "invited";
+  const requiresSignIn = overrides.requiresSignIn ?? false;
+  const openNeedsLockOnPromote =
+    overrides.openNeedsLockOnPromote ?? (requiresSignIn && mode === "anyone");
+  return {
+    mode,
+    modeChangedBy: null,
+    modeChangedAt: null,
+    userKinds: [],
+    invites: [],
+    requiresSignIn,
+    openNeedsLockOnPromote,
+    ...overrides,
+  };
+};
 
 export const anAppColumn = (
   overrides: Partial<AppTableDescription["columns"][number]> = {}
@@ -1031,11 +1039,13 @@ export const projectServer = (state: {
       return moderationState;
     },
     "projects.setAccessMode": (input) => {
+      const nextMode = input.mode as AppAccessMode;
       accessState = {
         ...accessState,
-        mode: input.mode as AppAccessMode,
+        mode: nextMode,
         modeChangedBy: "user-olive",
         modeChangedAt: at,
+        openNeedsLockOnPromote: accessState.requiresSignIn && nextMode === "anyone",
       };
       return accessState;
     },

@@ -1343,6 +1343,8 @@ export const copy = {
       promote: "Put this version live",
       promoteHint:
         "Your live app then runs this version. The information your customers entered is kept, and updated to fit the new version.",
+      openLockOnPromote:
+        "Putting this version live will switch this app to “Only people I invite” to protect stored personal details. Public forms marked in the spec can still take information in.",
       // Before putting a version live that has a feature not working yet (#357).
       notWorking: (names: readonly string[]) =>
         `${andList(names.map((name) => `“${name}”`))} ${names.length === 1 ? "does" : "do"} not work yet in this version. Your customers would see ${names.length === 1 ? "it as it is" : "them as they are"}. Put this version live anyway?`,
@@ -2025,6 +2027,16 @@ export const copy = {
         "Anyone who has your app’s address will be able to open it and see its pages without an invitation. Parts of your app marked public in the spec stay open either way.",
       confirmAnyoneYes: "Yes, let anyone with the link use it",
       confirmAnyoneCancel: "Cancel",
+      guardrailsTitle: "This app stays behind sign-in",
+      guardrailsNote:
+        "This app keeps personal information, so only people you invite can open its stored records. Public forms marked in the spec, such as a customer booking form, can still take information in without exposing stored records.",
+      openNeedsLockTitle: "This app will switch to sign-in when you put it live",
+      openNeedsLockNote:
+        "This app keeps personal information, so putting the next version live will switch it to “Only people I invite” to protect stored personal details. You can switch it now above, or invite the people who need access below.",
+      homeOpenLockTitle: "Sign-in will turn on when you put this app live",
+      homeOpenLockBody:
+        "This app keeps personal information and is currently open to anyone with the link. Putting the next version live will switch it to “Only people I invite” to protect stored personal details.",
+      homeOpenLockLink: "Review who can use this app",
       savingMode: "Saving…",
       modeSavedInvited: "Updated: only people you invite can use this app.",
       modeSavedAnyone: "Updated: anyone with the link can use this app.",

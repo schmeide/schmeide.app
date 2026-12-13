@@ -19,14 +19,19 @@ import {
   type ProjectAccessRow,
 } from "../db/schema.ts";
 import type { PlatformEmailService } from "./email.ts";
-import { BadInputError, NotFoundError } from "./errors.ts";
+import { BadInputError, ForbiddenError, NotFoundError } from "./errors.ts";
 import type { SpecSections } from "./spec.ts";
+import { getProjectTier, type ProjectTier } from "./tiers.ts";
 
 export { APP_ACCESS_MODES, type AppAccessMode };
 
 export const DEFAULT_APP_INVITE_KIND = "member";
 export const APP_INVITE_KIND_MAX = 80;
 export const DUPLICATE_APP_INVITE_MESSAGE = "That person has already been invited to this app.";
+export const GUARDRAILS_SIGN_IN_REQUIRED_MESSAGE =
+  "This app keeps personal information, so it must stay behind sign-in. Public forms marked in the spec—such as a booking form customers fill in—can still take information in without opening stored records.";
+
+export const tierRequiresSignIn = (tier: ProjectTier): boolean => tier !== "build";
 
 export const setAccessModeSchema = z.object({
   id: z.number().int().positive(),
@@ -60,6 +65,8 @@ export type ProjectAccessInfo = {
   readonly modeChangedAt: Date | null;
   readonly userKinds: readonly string[];
   readonly invites: readonly AppInviteEntry[];
+  readonly requiresSignIn: boolean;
+  readonly openNeedsLockOnPromote: boolean;
 };
 
 export type AppAccessEmailDeps = {
@@ -331,6 +338,87 @@ export const privateRouteCheck = async (
   return { ok: failures.length === 0, checked: routes.length, failures };
 };
 
+export type GuardrailsRouteMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+export type GuardrailsRouteSpec = {
+  readonly path: string;
+  readonly method?: GuardrailsRouteMethod;
+  readonly public?: boolean;
+  readonly readsPersonalData?: boolean;
+};
+
+// Post-build check for apps in the `guardrails` tier (#266):
+// - Every non-public route and every route that reads personal data (even if marked public) must
+//   refuse signed-out requests with 401 or 403.
+// - A public POST-only route that only takes information in (readsPersonalData !== true) passes.
+// - A public route that exposes stored personal details (or mutates/deletes existing records) fails
+//   loudly naming the route.
+export const guardrailsRouteCheck = async (
+  baseUrl: string,
+  routes: readonly GuardrailsRouteSpec[],
+  fetchFn: typeof fetch = fetch
+): Promise<PrivateRouteCheckResult> => {
+  if (routes.length === 0) return { ok: true, checked: 0, failures: [] };
+
+  const normalizedBase = `${baseUrl.replace(/\/+$/, "")}/`;
+  const failures: PrivateRouteCheckFailure[] = [];
+
+  for (const route of routes) {
+    const path = route.path;
+    const method: GuardrailsRouteMethod = route.method ?? "GET";
+    const isPublic = route.public === true;
+    const readsPersonalData = route.readsPersonalData === true;
+
+    let targetUrl: string;
+    try {
+      targetUrl = new URL(path, normalizedBase).toString();
+    } catch (error) {
+      failures.push({
+        path,
+        method,
+        status: null,
+        reason: `Route ${method} ${path} has an invalid URL: ${error instanceof Error ? error.message : String(error)}`,
+      });
+      continue;
+    }
+
+    // Public routes that only take information in via POST (or non-personal public GET) stay open.
+    if (isPublic && !readsPersonalData && (method === "POST" || method === "GET")) {
+      continue;
+    }
+
+    let response: Response;
+    try {
+      response = await fetchFn(targetUrl, {
+        method,
+        redirect: "manual",
+        headers: { Accept: "application/json" },
+      });
+    } catch (error) {
+      failures.push({
+        path,
+        method,
+        status: null,
+        reason: `Route ${method} ${path} could not be checked: ${error instanceof Error ? error.message : String(error)}`,
+      });
+      continue;
+    }
+
+    if (response.status === 401 || response.status === 403) continue;
+
+    const reason = isPublic
+      ? readsPersonalData
+        ? `Public route ${method} ${path} answered HTTP ${response.status} without sign-in: public routes may only take information in and must never expose stored personal details`
+        : `Public route ${method} ${path} answered HTTP ${response.status} without sign-in: public routes may only take information in via POST and must never expose or change stored personal details`
+      : response.status >= 200 && response.status < 300
+        ? `Private route ${method} ${path} answered HTTP ${response.status} without sign-in`
+        : `Private route ${method} ${path} answered HTTP ${response.status} instead of 401 or 403`;
+    failures.push({ path, method, status: response.status, reason });
+  }
+
+  return { ok: failures.length === 0, checked: routes.length, failures };
+};
+
 const findProjectForAccess = async (
   db: Db,
   projectId: number
@@ -392,7 +480,7 @@ export const ensureProjectAccess = async (db: Db, projectId: number): Promise<Pr
 
 export const getProjectAccess = async (db: Db, projectId: number): Promise<ProjectAccessInfo> => {
   const project = await findProjectForAccess(db, projectId);
-  const [accessRows, items, inviteRows] = await Promise.all([
+  const [accessRows, items, inviteRows, tierInfo] = await Promise.all([
     db
       .select({
         mode: projectAccess.mode,
@@ -419,6 +507,7 @@ export const getProjectAccess = async (db: Db, projectId: number): Promise<Proje
       .from(appInvites)
       .where(eq(appInvites.projectId, projectId))
       .orderBy(asc(appInvites.invitedAt), asc(appInvites.id)),
+    getProjectTier(db, projectId),
   ]);
 
   const access = accessRows[0];
@@ -426,13 +515,17 @@ export const getProjectAccess = async (db: Db, projectId: number): Promise<Proje
     ...(project.specSections?.whatItKeeps.map((line) => line.text) ?? []),
     ...items.filter((item) => item.section === "keeps").map((item) => item.text),
   ];
+  const mode = access?.mode ?? defaultAccessMode(keptItems);
+  const requiresSignIn = tierRequiresSignIn(tierInfo.tier);
 
   return {
-    mode: access?.mode ?? defaultAccessMode(keptItems),
+    mode,
     modeChangedBy: access?.modeChangedBy ?? null,
     modeChangedAt: access?.modeChangedAt ?? null,
     userKinds: extractUserKinds(project.specSections, items),
     invites: inviteRows,
+    requiresSignIn,
+    openNeedsLockOnPromote: requiresSignIn && mode === "anyone",
   };
 };
 
@@ -443,6 +536,12 @@ export const setProjectAccessMode = async (
   userId: string
 ): Promise<ProjectAccessInfo> => {
   await findProjectForAccess(db, projectId);
+  if (mode === "anyone") {
+    const tierInfo = await getProjectTier(db, projectId);
+    if (tierRequiresSignIn(tierInfo.tier)) {
+      throw new ForbiddenError(GUARDRAILS_SIGN_IN_REQUIRED_MESSAGE);
+    }
+  }
   const now = new Date();
   await db
     .insert(projectAccess)

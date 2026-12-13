@@ -63,6 +63,7 @@ import type {
   stopWorkflow,
 } from "../temporal/workflows.ts";
 import { getProjectTrafficSummary } from "./activity.ts";
+import { getProjectAccess, setProjectAccessMode } from "./appAccess.ts";
 import {
   appendEvent,
   builderRun,
@@ -1277,13 +1278,16 @@ export const DISCARD_REQUEST = "Throw away the changes your customers do not see
 
 // The checks a promote and a discard share, under the project's lock: never with builds off (each
 // runs make up or docker), never while a build runs, and never for a suspended business.
-const startRelease = (
+const startRelease = <Extra extends Readonly<Record<string, unknown>> = Record<never, never>>(
   deps: Deps,
   input: { readonly id: number; readonly byUserId: string },
   kind: "promote" | "discard",
   commitOf: (project: Project, unreleased: number) => string,
-  afterStart?: (tx: Db, project: Project) => Promise<void>
-): Promise<{ project: Project; build: Build }> =>
+  hooks?: {
+    readonly beforeStart?: (tx: Db, project: Project) => Promise<Extra>;
+    readonly afterStart?: (tx: Db, project: Project) => Promise<void>;
+  }
+): Promise<{ project: Project; build: Build } & Extra> =>
   deps.db.transaction(async (raw) => {
     assertBuildsOn(deps);
     const tx = raw as unknown as Db;
@@ -1295,6 +1299,7 @@ const startRelease = (
         "A change is being built. Try again once it has finished; this page updates by itself."
       );
     const commit = commitOf(project, await unreleasedCount(tx, project.id));
+    const extra = hooks?.beforeStart ? await hooks.beforeStart(tx, project) : ({} as Extra);
     const started = await startBuild(
       deps,
       tx,
@@ -1304,23 +1309,38 @@ const startRelease = (
       () => (kind === "promote" ? PROMOTE_REQUEST : DISCARD_REQUEST),
       { commit, byUserId: input.byUserId }
     );
-    if (afterStart) await afterStart(tx, started.project);
-    return started;
+    if (hooks?.afterStart) await hooks.afterStart(tx, started.project);
+    return { ...started, ...extra };
   });
 
 // Makes production run what staging runs, without the builder. Also brings an offline app back.
+// If an open app now holds personal information (`guardrails`), switches it back to `"invited"`
+// before putting it live (#266).
 export const promoteStaging = (
   deps: Deps,
   input: { readonly id: number; readonly byUserId: string }
 ) =>
-  startRelease(deps, input, "promote", (project, unreleased) => {
-    const offline = project.previewUrl === null;
-    if (!project.stagingCommit || (unreleased === 0 && !offline))
-      throw new ConflictError(
-        "Nothing to put live: your customers already see the version being worked on."
-      );
-    return project.stagingCommit;
-  });
+  startRelease(
+    deps,
+    input,
+    "promote",
+    (project, unreleased) => {
+      const offline = project.previewUrl === null;
+      if (!project.stagingCommit || (unreleased === 0 && !offline))
+        throw new ConflictError(
+          "Nothing to put live: your customers already see the version being worked on."
+        );
+      return project.stagingCommit;
+    },
+    {
+      beforeStart: async (tx, project): Promise<{ readonly lockedToInvited?: boolean }> => {
+        const access = await getProjectAccess(tx, project.id);
+        if (!access.openNeedsLockOnPromote) return {};
+        await setProjectAccessMode(tx, project.id, "invited", input.byUserId);
+        return { lockedToInvited: true };
+      },
+    }
+  );
 
 // Returns staging to what production runs, with an empty database of its own.
 // A discarded staging change takes its tier with it: recompute project_tiers from production only (#264).
@@ -1343,12 +1363,14 @@ export const discardStaging = (
         );
       return project.productionCommit;
     },
-    async (tx, project) => {
-      await recomputeProjectTierWithBuilds(tx, project.id, {
-        dataDir: deps.dataDir,
-        tenantId: project.tenantId,
-        scope: "production",
-      });
+    {
+      afterStart: async (tx, project) => {
+        await recomputeProjectTierWithBuilds(tx, project.id, {
+          dataDir: deps.dataDir,
+          tenantId: project.tenantId,
+          scope: "production",
+        });
+      },
     }
   );
 
