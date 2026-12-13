@@ -744,6 +744,62 @@ describe("ProjectPage setup", () => {
       input: { id: 7, request: "try again" },
     });
   });
+
+  it("shows running cost beside the estimate and email reassurance during the first build", async () => {
+    renderWithApi(
+      <ProjectPage id={7} />,
+      projectServer({
+        project: aProject({ status: "building", spec: SPEC }),
+        latestBuild: aBuild({
+          estimate: {
+            minutesLow: 5,
+            minutesHigh: 10,
+            costLowUsd: 0.5,
+            costHighUsd: 1.5,
+            sampleSize: 5,
+            basis: "history",
+          },
+        }),
+        latestBuildCostUsd: 0.42,
+      })
+    );
+
+    expect(
+      await screen.findByText("Cost so far: $0.42 (estimate: about $0.50 to $1.50)")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("You can close this page. We'll email you when your app is ready.")
+    ).toBeInTheDocument();
+  });
+
+  it("lets a failed first build be retried directly with Try again and shows charge status", async () => {
+    const calls = renderWithApi(<ProjectPage id={7} />, {
+      ...projectServer({
+        project: aProject({ status: "failed", spec: SPEC }),
+        latestBuild: aBuild({
+          kind: "initial",
+          status: "failed",
+          error: "tests failed",
+          charged: false,
+          chargedUsd: 0,
+          finishedAt: new Date(),
+        }),
+        hasBeenLive: false,
+      }),
+      "projects.requestChange": () => ({
+        project: aProject({ status: "building" }),
+        build: aBuild(),
+      }),
+    });
+
+    expect(await screen.findByText("You were not charged for this attempt.")).toBeInTheDocument();
+    expect(primaryButtons()).toHaveLength(1);
+    await userEvent.click(screen.getByRole("button", { name: copy.project.retryTitle }));
+    expect(calls).toContainEqual({
+      path: "projects.requestChange",
+      input: { id: 7, request: "Try again" },
+    });
+  });
 });
 
 describe("ProjectPage designer", () => {

@@ -932,6 +932,8 @@ export const copy = {
       "The last change did not finish. See what went wrong under “Latest change”, then request a change to try again.",
     canceledHint: "You canceled this build. Request a change to build again.",
     retryTitle: "Try again",
+    retrying: "Starting…",
+    retryRequest: "Try again",
     firstBuildTitle: "First build",
     manageBusy: "You can delete the app once the build has finished.",
     // The stepper already numbers this step. A leading "1." reads as the first interview question.
@@ -1158,8 +1160,41 @@ export const copy = {
     // `ago` is Intl's "3 minutes ago"; null under a minute.
     firstBuildTime: (ago: string | null) =>
       `Usually about 10 minutes. Started ${ago ?? "less than a minute ago"}.`,
-    canLeave: "You can close this page. The build carries on, and this page shows how it went.",
+    canLeave: "You can close this page. We'll email you when your app is ready.",
     openApp: "Open your app",
+    nextSteps: {
+      title: "Next steps",
+      items: [
+        {
+          route: "projectSettings",
+          label: "Customize your app's name, look, and address",
+        },
+        {
+          route: "projectVersions",
+          label: "See your app's versions",
+        },
+        {
+          route: "project",
+          label: "Request changes on your app's home",
+        },
+      ],
+    },
+    buildCost: {
+      running: (cost: string) => `Cost so far: ${cost}`,
+      runningWithEstimate: (cost: string, estimate: string) =>
+        `Cost so far: ${cost} (estimate: ${estimate})`,
+      estimateOnly: (estimate: string) => `Estimated cost: ${estimate}`,
+      final: (cost: string) => `Cost: ${cost}`,
+      finalWithEstimate: (cost: string, estimate: string) =>
+        `Cost: ${cost} (estimate: ${estimate})`,
+    },
+    buildCharge: {
+      failedNotCharged: "You were not charged for this attempt.",
+      failedCharged: (cost: string) => `This attempt cost ${cost}.`,
+      canceledCharged: (cost: string) =>
+        `You were charged ${cost} for the work completed before canceling.`,
+      canceledNotCharged: "You were not charged.",
+    },
     history: {
       title: "Past builds",
       intro: "Every build before the latest one, newest first.",

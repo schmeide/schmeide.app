@@ -10,9 +10,11 @@ import {
   type BuildEvent,
   type BuildSummary,
 } from "../trpc";
+import { formatCostRange } from "../utils/estimate";
 import { ageOf } from "../utils/reviewAge";
-import { helpPath } from "../utils/routes";
-import { formatDuration } from "../utils/usage";
+import { helpPath, pathTo } from "../utils/routes";
+import { formatCost, formatDuration } from "../utils/usage";
+import { ErrorNote } from "./ErrorNote";
 import { Link } from "./Link";
 import { useNow } from "./useNow";
 
@@ -106,19 +108,73 @@ const PHASE_OF: Readonly<Record<BuildEvent["kind"], number | null>> = {
 
 const ago = new Intl.RelativeTimeFormat("en", { numeric: "always" });
 
+const buildCostLine = (build: Build, costUsd: number | null): string | null => {
+  const estimateText = build.estimate
+    ? formatCostRange(build.estimate.costLowUsd, build.estimate.costHighUsd)
+    : null;
+  if (build.status === "running") {
+    if (costUsd !== null && estimateText) {
+      return copy.project.buildCost.runningWithEstimate(formatCost(costUsd), estimateText);
+    }
+    if (costUsd !== null) return copy.project.buildCost.running(formatCost(costUsd));
+    if (estimateText) return copy.project.buildCost.estimateOnly(estimateText);
+    return null;
+  }
+  if (build.status === "passed") {
+    const finalCost = build.chargedUsd ?? costUsd;
+    if (finalCost !== null && estimateText) {
+      return copy.project.buildCost.finalWithEstimate(formatCost(finalCost), estimateText);
+    }
+    if (finalCost !== null) return copy.project.buildCost.final(formatCost(finalCost));
+  }
+  return null;
+};
+
+const chargeNoteFor = (build: Build): string | null => {
+  if (build.status === "failed") {
+    if (build.charged === false) return copy.project.buildCharge.failedNotCharged;
+    if (build.charged === true && build.chargedUsd !== null) {
+      return copy.project.buildCharge.failedCharged(formatCost(build.chargedUsd));
+    }
+  }
+  if (build.status === "canceled") {
+    if (build.charged === true && build.chargedUsd !== null) {
+      return copy.project.buildCharge.canceledCharged(formatCost(build.chargedUsd));
+    }
+    if (build.charged === false) return copy.project.buildCharge.canceledNotCharged;
+  }
+  return null;
+};
+
 type Props = {
   readonly build: Build;
   readonly title: string;
   // Who asked for it, for a build a person asked for by name (putting live, throwing away).
   readonly by?: string | null;
+  // Live running dollar cost while building, or final dollar cost once finished (#52, #83).
+  readonly costUsd?: number | null;
   // The live app, offered as the one way on once a first build finished.
   readonly appUrl?: string | null;
   // The app's display name, used to pre-fill the subject when asking for help with a failed build.
   readonly appName?: string;
+  // Direct retry action for a failed build, shown beside "Get help with this build" (#52).
+  readonly onRetry?: () => void;
+  readonly retrying?: boolean;
+  readonly retryError?: { readonly message: string } | null;
 };
 
 // `title` differs by place: a numbered setup step, or the latest change of a running app.
-export function BuildStep({ build, title, by = null, appUrl = null, appName }: Props) {
+export function BuildStep({
+  build,
+  title,
+  by = null,
+  costUsd = null,
+  appUrl = null,
+  appName,
+  onRetry,
+  retrying = false,
+  retryError = null,
+}: Props) {
   const events = useBuildEvents(build);
   const summaries = useBuildSummaries(build);
   const running = build.status === "running";
@@ -126,6 +182,7 @@ export function BuildStep({ build, title, by = null, appUrl = null, appName }: P
   const log = useRef<HTMLDivElement>(null);
   const last = events.at(-1);
   const logId = useId();
+  const nextStepsId = useId();
   // Kept here, so it stays as the person left it while polling re-renders the step.
   const [showLog, setShowLog] = useState(false);
 
@@ -155,6 +212,8 @@ export function BuildStep({ build, title, by = null, appUrl = null, appName }: P
   const first = build.kind === "initial";
   const phase = events.reduce((at, event) => PHASE_OF[event.kind] ?? at, 0);
   const age = ageOf(build.startedAt, new Date(now));
+  const costText = buildCostLine(build, costUsd);
+  const chargeNote = chargeNoteFor(build);
   return (
     <section aria-labelledby="build" className={stepStyles.step}>
       <h2 id="build">{title}</h2>
@@ -178,6 +237,7 @@ export function BuildStep({ build, title, by = null, appUrl = null, appName }: P
               )
             : `${copy.project.elapsed} ${formatDuration(end - build.startedAt.getTime())}`}
         </span>
+        {costText && <span className={stepStyles.muted}>{costText}</span>}
       </p>
 
       {first && running && (
@@ -198,12 +258,26 @@ export function BuildStep({ build, title, by = null, appUrl = null, appName }: P
         </>
       )}
 
-      {first && build.status === "passed" && appUrl && (
-        <p>
-          <a href={appUrl} target="_blank" rel="noreferrer" className={styles.openApp}>
-            {copy.project.openApp} {copy.project.opensInNewTab}
-          </a>
-        </p>
+      {first && build.status === "passed" && (
+        <>
+          {appUrl && (
+            <p>
+              <a href={appUrl} target="_blank" rel="noreferrer" className={styles.openApp}>
+                {copy.project.openApp} {copy.project.opensInNewTab}
+              </a>
+            </p>
+          )}
+          <div className={styles.nextSteps}>
+            <h3 id={nextStepsId}>{copy.project.nextSteps.title}</h3>
+            <ul aria-labelledby={nextStepsId} className={styles.nextStepsList}>
+              {copy.project.nextSteps.items.map((item) => (
+                <li key={item.route}>
+                  <Link to={pathTo(item.route, { id: build.projectId })}>{item.label}</Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </>
       )}
 
       {build.status === "failed" && build.error && (
@@ -213,17 +287,27 @@ export function BuildStep({ build, title, by = null, appUrl = null, appName }: P
         </div>
       )}
 
+      {chargeNote && <p className={styles.chargeNote}>{chargeNote}</p>}
+
       {build.status === "failed" && (
-        <p className={styles.helpAction}>
-          <Link
-            to={helpPath({
-              projectId: build.projectId,
-              subject: copy.help.buildSubject(appName),
-            })}
-          >
-            {copy.project.getHelpWithBuild}
-          </Link>
-        </p>
+        <>
+          <div className={styles.failedActions}>
+            {onRetry && (
+              <button type="button" onClick={onRetry} disabled={retrying}>
+                {retrying ? copy.project.retrying : copy.project.retryTitle}
+              </button>
+            )}
+            <Link
+              to={helpPath({
+                projectId: build.projectId,
+                subject: copy.help.buildSubject(appName),
+              })}
+            >
+              {copy.project.getHelpWithBuild}
+            </Link>
+          </div>
+          <ErrorNote error={retryError} />
+        </>
       )}
 
       <h3 id="build-summary">{copy.project.summaryTitle}</h3>

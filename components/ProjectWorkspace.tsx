@@ -22,6 +22,7 @@ type Props = {
   readonly project: Project;
   readonly latestBuild: Build | null;
   readonly latestBuildBy: string | null;
+  readonly latestBuildCostUsd: number | null;
   readonly queued: readonly Build[];
   readonly unreleased: number;
   readonly changes: readonly BuiltChange[];
@@ -44,6 +45,7 @@ export function ProjectWorkspace({
   project,
   latestBuild,
   latestBuildBy,
+  latestBuildCostUsd,
   queued,
   unreleased,
   changes,
@@ -98,6 +100,7 @@ export function ProjectWorkspace({
           project={project}
           latestBuild={latestBuild}
           latestBuildBy={latestBuildBy}
+          latestBuildCostUsd={latestBuildCostUsd}
           queued={queued}
           unreleased={unreleased}
           changes={changes}

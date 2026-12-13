@@ -139,7 +139,45 @@ describe("BuildStep for a first build", () => {
     renderBuild({ startedAt: new Date(Date.now() - 3 * 60_000 - 5_000) });
 
     expect(screen.getByText(copy.project.firstBuildTime("3 minutes ago"))).toBeInTheDocument();
-    expect(screen.getByText(copy.project.canLeave)).toBeInTheDocument();
+    expect(
+      screen.getByText("You can close this page. We'll email you when your app is ready.")
+    ).toBeInTheDocument();
+  });
+
+  it("shows cost so far beside the estimate in dollars while running", () => {
+    renderWithApi(
+      <BuildStep
+        build={aBuild({
+          estimate: {
+            minutesLow: 4,
+            minutesHigh: 8,
+            costLowUsd: 0.4,
+            costHighUsd: 1.2,
+            sampleSize: 10,
+            basis: "history",
+          },
+        })}
+        costUsd={0.45}
+        title="Build"
+      />,
+      {
+        "builds.events": () => [],
+        "builds.summaries": () => [],
+      }
+    );
+
+    expect(
+      screen.getByText("Cost so far: $0.45 (estimate: about $0.40 to $1.20)")
+    ).toBeInTheDocument();
+  });
+
+  it("shows cost so far without an estimate when no estimate is present", () => {
+    renderWithApi(<BuildStep build={aBuild()} costUsd={0.3} title="Build" />, {
+      "builds.events": () => [],
+      "builds.summaries": () => [],
+    });
+
+    expect(screen.getByText("Cost so far: $0.30")).toBeInTheDocument();
   });
 
   it("says a build that just started started less than a minute ago", () => {
@@ -148,34 +186,66 @@ describe("BuildStep for a first build", () => {
     expect(screen.getByText(copy.project.firstBuildTime(null))).toBeInTheDocument();
   });
 
-  it("offers one way on once it finished: opening the app", () => {
-    renderBuild(
-      { status: "passed", finishedAt: new Date() },
-      [anEvent(1, "deploy", "Published")],
-      "https://app.example"
+  it("offers one way on once it finished: opening the app, followed by next steps and final cost", () => {
+    renderWithApi(
+      <BuildStep
+        build={aBuild({
+          projectId: 7,
+          status: "passed",
+          finishedAt: new Date(),
+          charged: true,
+          chargedUsd: 0.85,
+          estimate: {
+            minutesLow: 4,
+            minutesHigh: 8,
+            costLowUsd: 0.4,
+            costHighUsd: 1.2,
+            sampleSize: 10,
+            basis: "history",
+          },
+        })}
+        title="Build"
+        appUrl="https://app.example"
+      />,
+      {
+        "builds.events": () => [anEvent(1, "deploy", "Published")],
+        "builds.summaries": () => [],
+      }
     );
 
     expect(screen.getByText(copy.project.buildStatus.passed)).toBeInTheDocument();
+    expect(screen.getByText("Cost: $0.85 (estimate: about $0.40 to $1.20)")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: OPEN_APP })).toHaveAttribute(
       "href",
       "https://app.example"
     );
+    const nextSteps = screen.getByRole("list", { name: "Next steps" });
+    const links = within(nextSteps).getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "/projects/7/settings",
+      "/projects/7/versions",
+      "/projects/7",
+    ]);
     expect(screen.queryByRole("list", { name: copy.project.phasesLabel })).toBeNull();
     expect(screen.queryByText(copy.project.canLeave)).toBeNull();
   });
 
-  it("says what went wrong when it failed, offers a help link for this build, and hides phases and open link", () => {
+  it("shows not-charged note, Try again action, and help link on a failed build", async () => {
+    const onRetry = vi.fn();
     renderWithApi(
       <BuildStep
         build={aBuild({
           projectId: 7,
           status: "failed",
           error: "make test failed",
+          charged: false,
+          chargedUsd: 0,
           finishedAt: new Date(),
         })}
         title="Build"
         appUrl="https://app.example"
         appName="Invoices"
+        onRetry={onRetry}
       />,
       {
         "builds.events": () => [],
@@ -185,12 +255,29 @@ describe("BuildStep for a first build", () => {
 
     expect(screen.getByText(copy.project.buildStatus.failed)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: copy.project.failureTitle })).toBeInTheDocument();
+    expect(screen.getByText("You were not charged for this attempt.")).toBeInTheDocument();
+    const retryButton = screen.getByRole("button", { name: copy.project.retryTitle });
+    await userEvent.click(retryButton);
+    expect(onRetry).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("link", { name: copy.project.getHelpWithBuild })).toHaveAttribute(
       "href",
       "/help?project=7&subject=Help+with+Invoices+build"
     );
     expect(screen.queryByRole("list", { name: copy.project.phasesLabel })).toBeNull();
     expect(screen.queryByRole("link", { name: OPEN_APP })).toBeNull();
+  });
+
+  it("shows the charged dollar amount on a failed build when charged is true", () => {
+    renderBuild({
+      projectId: 7,
+      status: "failed",
+      error: "boom",
+      charged: true,
+      chargedUsd: 1.25,
+      finishedAt: new Date(),
+    });
+
+    expect(screen.getByText("This attempt cost $1.25.")).toBeInTheDocument();
   });
 
   it("offers a help link on a failed build even without an error block, and omits it on non-failed builds", () => {
@@ -201,14 +288,33 @@ describe("BuildStep for a first build", () => {
     );
   });
 
-  it("shows a canceled build as canceled, not failed", () => {
-    renderBuild({ status: "canceled", finishedAt: new Date() });
+  it("shows a canceled build as canceled, not failed, with its charge note when charged", () => {
+    renderBuild({
+      status: "canceled",
+      charged: true,
+      chargedUsd: 0.65,
+      finishedAt: new Date(),
+    });
 
     expect(screen.getByText(copy.project.buildStatus.canceled)).toBeInTheDocument();
+    expect(
+      screen.getByText("You were charged $0.65 for the work completed before canceling.")
+    ).toBeInTheDocument();
     expect(screen.queryByText(copy.project.buildStatus.failed)).toBeNull();
     expect(screen.queryByRole("heading", { name: copy.project.failureTitle })).toBeNull();
     expect(screen.queryByRole("link", { name: copy.project.getHelpWithBuild })).toBeNull();
     expect(screen.queryByRole("list", { name: copy.project.phasesLabel })).toBeNull();
+  });
+
+  it("shows a not-charged note on a canceled build when charged is false", () => {
+    renderBuild({
+      status: "canceled",
+      charged: false,
+      chargedUsd: 0,
+      finishedAt: new Date(),
+    });
+
+    expect(screen.getByText("You were not charged.")).toBeInTheDocument();
   });
 
   it("leaves a change build as it was: its time so far, and no phases", () => {

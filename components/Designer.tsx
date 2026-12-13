@@ -36,6 +36,7 @@ type Props = {
   readonly project: Project;
   readonly latestBuild: Build | null;
   readonly latestBuildBy: string | null;
+  readonly latestBuildCostUsd: number | null;
   readonly queued: readonly Build[];
   readonly unreleased: number;
   readonly changes: readonly BuiltChange[];
@@ -89,6 +90,7 @@ export function Designer({
   project,
   latestBuild,
   latestBuildBy,
+  latestBuildCostUsd,
   queued,
   unreleased,
   changes,
@@ -176,6 +178,7 @@ export function Designer({
                   key={progress.id}
                   build={progress}
                   by={latestBuildBy}
+                  costUsd={latestBuildCostUsd}
                   appName={appName(project)}
                   title={copy.project.changeTitle}
                 />
@@ -261,6 +264,7 @@ export function Designer({
               key={latestBuild.id}
               build={latestBuild}
               by={latestBuildBy}
+              costUsd={latestBuildCostUsd}
               appName={appName(project)}
               title={
                 latestBuild.kind === "initial"
