@@ -965,3 +965,127 @@ export const renameAccountSchema = z.object({ name: z.string().trim().min(1).max
 export const signInMethodIdSchema = z.object({ id: z.string().min(1).max(200) });
 // The person types their own email address to confirm deleting the account.
 export const deleteAccountSchema = z.object({ email: emailSchema });
+
+// Support messages, unbuildable requests, public app reports, and the known-problem notice (#90).
+export const HELP_SUBJECT_MAX = 200;
+export const HELP_MESSAGE_MAX = 5000;
+
+export const helpMessages = pgTable(
+  "help_messages",
+  {
+    id: serial("id").primaryKey(),
+    userId: text("user_id").references(() => users.id, { onDelete: "set null" }),
+    email: text("email").notNull(),
+    tenantId: integer("tenant_id").references(() => tenants.id, { onDelete: "set null" }),
+    projectId: integer("project_id").references(() => projects.id, { onDelete: "set null" }),
+    buildId: integer("build_id").references(() => builds.id, { onDelete: "set null" }),
+    buildStatus: buildStatus("build_status"),
+    subject: varchar("subject", { length: HELP_SUBJECT_MAX }).notNull(),
+    message: text("message").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("help_messages_tenant_created_at_idx").on(table.tenantId, table.createdAt)]
+);
+
+export const UNBUILDABLE_DESCRIPTION_MAX = 2000;
+export const UNBUILDABLE_REQUEST_SOURCES = ["start", "heads_up", "other"] as const;
+export const unbuildableRequestSource = pgEnum(
+  "unbuildable_request_source",
+  UNBUILDABLE_REQUEST_SOURCES
+);
+
+export const unbuildableRequests = pgTable(
+  "unbuildable_requests",
+  {
+    id: serial("id").primaryKey(),
+    description: text("description").notNull(),
+    source: unbuildableRequestSource("source").notNull(),
+    tenantId: integer("tenant_id").references(() => tenants.id, { onDelete: "set null" }),
+    userId: text("user_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("unbuildable_requests_source_created_at_idx").on(table.source, table.createdAt)]
+);
+
+export const APP_URL_MAX = 500;
+export const APP_REPORT_DETAILS_MAX = 4000;
+export const APP_REPORT_REASONS = ["copies_my_work", "impersonation", "harmful", "other"] as const;
+export const appReportReason = pgEnum("app_report_reason", APP_REPORT_REASONS);
+
+// Public reports about a hosted app (#68). Deleting a project or business keeps the report.
+export const appReports = pgTable(
+  "app_reports",
+  {
+    id: serial("id").primaryKey(),
+    appUrl: varchar("app_url", { length: APP_URL_MAX }).notNull(),
+    reason: appReportReason("reason").notNull(),
+    details: text("details").notNull(),
+    replyEmail: text("reply_email").notNull(),
+    projectId: integer("project_id").references(() => projects.id, { onDelete: "set null" }),
+    tenantId: integer("tenant_id").references(() => tenants.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("app_reports_project_created_at_idx").on(table.projectId, table.createdAt)]
+);
+
+// Recent public app reports, so a restart does not clear the per-address and per-email limits.
+export const appReportHits = pgTable(
+  "app_report_hits",
+  {
+    id: serial("id").primaryKey(),
+    bucket: text("bucket").notNull(),
+    key: text("key").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull(),
+  },
+  (table) => [index("app_report_hits_bucket_key_at_idx").on(table.bucket, table.key, table.at)]
+);
+
+export const SUPPORT_NOTICE_MAX = 1000;
+
+// At most one active known-problem notice shown at the top of the help page (#67).
+export const supportNotice = pgTable(
+  "support_notice",
+  {
+    id: integer("id").primaryKey().default(1),
+    message: text("message").notNull(),
+    updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [check("support_notice_singleton", sql`${table.id} = 1`)]
+);
+
+export const helpMessageSchema = z.object({
+  subject: z.string().trim().min(1).max(HELP_SUBJECT_MAX),
+  message: z.string().trim().min(1).max(HELP_MESSAGE_MAX),
+  projectId: projectId.optional(),
+});
+
+export const unbuildableRequestSchema = z.object({
+  description: z.string().trim().min(1).max(UNBUILDABLE_DESCRIPTION_MAX),
+  source: z.enum(UNBUILDABLE_REQUEST_SOURCES).default("start"),
+});
+
+export const appReportSchema = z.object({
+  appUrl: z.string().trim().min(1).max(APP_URL_MAX),
+  reason: z.enum(APP_REPORT_REASONS),
+  details: z.string().trim().min(1).max(APP_REPORT_DETAILS_MAX),
+  replyEmail: emailSchema,
+  // Hidden honeypot field left empty by visitors; filled ones are not stored.
+  website: z.string().max(500).optional(),
+  // Optional epoch ms timestamp captured when the report form rendered.
+  formLoadedAt: z.number().int().positive().optional(),
+});
+
+export const setSupportNoticeSchema = z.object({
+  message: z
+    .string()
+    .trim()
+    .max(SUPPORT_NOTICE_MAX)
+    .nullable()
+    .transform((value) => (value ? value : null)),
+});
+
+export type HelpMessageRow = typeof helpMessages.$inferSelect;
+export type UnbuildableRequestSource = (typeof UNBUILDABLE_REQUEST_SOURCES)[number];
+export type AppReportReason = (typeof APP_REPORT_REASONS)[number];
+export type AppReportRow = typeof appReports.$inferSelect;
