@@ -171,6 +171,7 @@ export function Designer({
                   key={progress.id}
                   build={progress}
                   by={latestBuildBy}
+                  appName={appName(project)}
                   title={copy.project.changeTitle}
                 />
               </div>
@@ -240,6 +241,7 @@ export function Designer({
               key={latestBuild.id}
               build={latestBuild}
               by={latestBuildBy}
+              appName={appName(project)}
               title={
                 latestBuild.kind === "initial"
                   ? copy.project.firstBuildTitle

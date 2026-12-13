@@ -11,7 +11,9 @@ import {
   type BuildSummary,
 } from "../trpc";
 import { ageOf } from "../utils/reviewAge";
+import { helpPath } from "../utils/routes";
 import { formatDuration } from "../utils/usage";
+import { Link } from "./Link";
 import { useNow } from "./useNow";
 
 import stepStyles from "./Step.module.css";
@@ -108,10 +110,12 @@ type Props = {
   readonly by?: string | null;
   // The live app, offered as the one way on once a first build finished.
   readonly appUrl?: string | null;
+  // The app's display name, used to pre-fill the subject when asking for help with a failed build.
+  readonly appName?: string;
 };
 
 // `title` differs by place: a numbered setup step, or the latest change of a running app.
-export function BuildStep({ build, title, by = null, appUrl = null }: Props) {
+export function BuildStep({ build, title, by = null, appUrl = null, appName }: Props) {
   const events = useBuildEvents(build);
   const summaries = useBuildSummaries(build);
   const running = build.status === "running";
@@ -204,6 +208,19 @@ export function BuildStep({ build, title, by = null, appUrl = null }: Props) {
           <h3>{copy.project.failureTitle}</h3>
           <pre>{build.error}</pre>
         </div>
+      )}
+
+      {build.status === "failed" && (
+        <p className={styles.helpAction}>
+          <Link
+            to={helpPath({
+              projectId: build.projectId,
+              subject: copy.help.buildSubject(appName),
+            })}
+          >
+            {copy.project.getHelpWithBuild}
+          </Link>
+        </p>
       )}
 
       <h3 id="build-summary">{copy.project.summaryTitle}</h3>

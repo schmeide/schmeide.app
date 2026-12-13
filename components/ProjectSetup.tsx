@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { copy } from "../data/copy";
 import type { Build, Project } from "../trpc";
+import { appName } from "../utils/appName";
 import { BuildStep } from "./BuildStep";
 import { ChangeForm } from "./ChangeForm";
 import { DeleteProject } from "./DeleteProject";
@@ -51,6 +52,7 @@ export function ProjectSetup({
           <BuildStep
             key={latestBuild.id}
             build={latestBuild}
+            appName={appName(project)}
             title={
               latestBuild.kind === "initial"
                 ? copy.project.buildTitle

@@ -6,6 +6,8 @@ import {
   GO_INTENTS,
   goTo,
   guard,
+  helpPath,
+  helpPrefillFrom,
   intentFrom,
   matchRoute,
   nextPath,
@@ -341,5 +343,29 @@ describe("an approval link", () => {
     expect(approvalEntryUrl("https://schmeide.app", "tok", true)).toBe(
       "https://schmeide.app/go?intent=sign-in"
     );
+  });
+});
+
+describe("help links and prefill", () => {
+  it("builds /help with optional project and subject query parameters", () => {
+    expect(helpPath()).toBe("/help");
+    expect(helpPath({ projectId: 7 })).toBe("/help?project=7");
+    expect(helpPath({ projectId: 7, subject: "Help with Invoices build" })).toBe(
+      "/help?project=7&subject=Help+with+Invoices+build"
+    );
+    expect(helpPath({ subject: "   " })).toBe("/help");
+  });
+
+  it("parses valid project id and subject from search and ignores junk", () => {
+    expect(helpPrefillFrom("?project=7&subject=Help+with+Invoices+build")).toEqual({
+      projectId: 7,
+      subject: "Help with Invoices build",
+    });
+    expect(helpPrefillFrom("?project=abc&subject=%20Test%20")).toEqual({
+      projectId: null,
+      subject: "Test",
+    });
+    expect(helpPrefillFrom("?project=0")).toEqual({ projectId: null, subject: "" });
+    expect(helpPrefillFrom("")).toEqual({ projectId: null, subject: "" });
   });
 });

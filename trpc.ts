@@ -39,6 +39,7 @@ export type BusinessDetails = Outputs["business"]["get"];
 export type Member = BusinessDetails["members"][number];
 export type Invitation = BusinessDetails["invitations"][number];
 export type MemberRole = Member["role"];
+export type SupportNotice = Outputs["support"]["notice"];
 
 // How often a spec in progress, a running build, or its log is checked.
 export const POLL_MS = 2000;

@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 
 import { copy } from "../data/copy";
 import { useTRPC, type Build, type ListedBuild, type Project } from "../trpc";
+import { appName } from "../utils/appName";
 import { formatDate } from "../utils/formatDate";
 import { isRelease, isVersion } from "../utils/versions";
 import { BuildLog } from "./BuildLog";
@@ -106,6 +107,7 @@ export function Versions({
         <BuildStep
           build={rollingBack}
           by={latestBuildBy}
+          appName={appName(project)}
           title={copy.project.versions.rollBackTitle}
         />
       )}
