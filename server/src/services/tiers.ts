@@ -1,17 +1,22 @@
-// Database storage, lazy evaluation, recomputation, and admin override for project tiers (#263).
-import { asc, eq } from "drizzle-orm";
+// Database storage, lazy evaluation, recomputation, and admin override for project tiers (#263, #264).
+import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { planItems, projectTiers, projects, type ProjectTierRow } from "../db/schema.ts";
+import { builds, planItems, projectTiers, projects, type ProjectTierRow } from "../db/schema.ts";
 import type { AuditTarget } from "./audit.ts";
 import { NotFoundError } from "./errors.ts";
 import { recordFlaggedRequest, recordTierChange } from "./review.ts";
 import {
   BEHAVIOR_RULES,
   DATA_RULES,
+  DRIFT_RULES,
   PROJECT_TIERS,
   TIER_RULE_VERSION,
+  classifyCombinedApp,
   classifyProjectTier,
+  formatChangeDriftRefusalMessage,
   higherTier,
+  type CombinedAppClassificationInput,
+  type CompoundDriftRule,
   type ProjectTier,
   type TierCause,
   type TierCauseCategory,
@@ -22,14 +27,20 @@ import {
   type TierPlanItemInput,
   type TierRule,
 } from "./tierRules.ts";
+import { changesOnBranch } from "./versionBranch.ts";
 
 export {
   BEHAVIOR_RULES,
   DATA_RULES,
+  DRIFT_RULES,
   PROJECT_TIERS,
   TIER_RULE_VERSION,
+  classifyCombinedApp,
   classifyProjectTier,
+  formatChangeDriftRefusalMessage,
   higherTier,
+  type CombinedAppClassificationInput,
+  type CompoundDriftRule,
   type ProjectTier,
   type TierCause,
   type TierCauseCategory,
@@ -58,6 +69,19 @@ export type RecomputeTierOptions = {
   readonly spreadsheetFile?: { readonly fileId: number; readonly columns: readonly string[] };
   readonly removedFileId?: number;
   readonly extraTexts?: readonly TierExtraTextInput[];
+  readonly priorChanges?: readonly string[];
+};
+
+export type RecomputeTierWithBuildsOptions = RecomputeTierOptions & {
+  readonly scope?: "staging" | "production";
+};
+
+export type ChangeDriftEvaluation = {
+  readonly currentTier: ProjectTier;
+  readonly projectedTier: ProjectTier;
+  readonly causes: readonly TierCause[];
+  readonly refusalMessage?: string;
+  readonly contributingChanges: readonly string[];
 };
 
 type Audit = (target: AuditTarget) => void;
@@ -167,9 +191,10 @@ export const recomputeProjectTier = async (
     extraTexts.push({ text: project.need, source: "request" });
   }
 
-  const auto = classifyProjectTier({
+  const auto = classifyCombinedApp({
     planItems: items,
     specText: project.spec,
+    priorChanges: options?.priorChanges,
     spreadsheetColumns: allColumns,
     extraTexts,
   });
@@ -252,6 +277,179 @@ export const recomputeProjectTier = async (
   return toInfo(saved);
 };
 
+const loadBuiltChangeRequests = async (
+  db: Db,
+  projectId: number,
+  headCommit: string | null,
+  scope: "staging" | "production"
+): Promise<readonly string[]> => {
+  const rows = await db
+    .select({
+      id: builds.id,
+      kind: builds.kind,
+      request: builds.request,
+      finishedAt: builds.finishedAt,
+      commit: builds.commit,
+      baseCommit: builds.baseCommit,
+      release: builds.release,
+    })
+    .from(builds)
+    .where(
+      and(
+        eq(builds.projectId, projectId),
+        inArray(builds.kind, ["initial", "change", "site", "template"]),
+        eq(builds.status, "passed")
+      )
+    )
+    .orderBy(asc(builds.id));
+
+  if (
+    scope === "production" &&
+    (headCommit === null || !rows.some((row) => row.commit === headCommit))
+  ) {
+    return rows
+      .filter((row) => row.kind === "change" && row.release === "promoted")
+      .map((row) => row.request);
+  }
+
+  return changesOnBranch(rows, headCommit).map((change) => change.request);
+};
+
+const loadPendingChangeRequests = async (
+  db: Db,
+  projectId: number,
+  excludeBuildId?: number
+): Promise<readonly string[]> => {
+  const rows = await db
+    .select({ id: builds.id, request: builds.request })
+    .from(builds)
+    .where(
+      and(
+        eq(builds.projectId, projectId),
+        eq(builds.kind, "change"),
+        inArray(builds.status, ["running", "queued"]),
+        excludeBuildId === undefined ? undefined : ne(builds.id, excludeBuildId)
+      )
+    )
+    .orderBy(asc(builds.id));
+  return rows.map((row) => row.request);
+};
+
+// Recomputes and stores a project's tier including built change requests on staging (default) or
+// production (when staging is discarded). Records tier changes in review.ts (#264).
+export const recomputeProjectTierWithBuilds = async (
+  db: Db,
+  projectId: number,
+  options?: RecomputeTierWithBuildsOptions
+): Promise<ProjectTierInfo> => {
+  const scope = options?.scope ?? "staging";
+  const [project] = await db
+    .select({
+      id: projects.id,
+      stagingCommit: projects.stagingCommit,
+      productionCommit: projects.productionCommit,
+    })
+    .from(projects)
+    .where(eq(projects.id, projectId));
+  if (!project) throw new NotFoundError(`Project ${projectId} not found`);
+
+  const headCommit = scope === "production" ? project.productionCommit : project.stagingCommit;
+  const builtReqs = await loadBuiltChangeRequests(db, projectId, headCommit, scope);
+  return recomputeProjectTier(db, projectId, {
+    ...options,
+    priorChanges: builtReqs,
+  });
+};
+
+// Evaluates a candidate change request or queued edit against the whole app (spec, plan items,
+// spreadsheet columns, built staging changes, and running/queued changes) WITHOUT mutating
+// project_tiers (#264).
+export const evaluateChangeDrift = async (
+  db: Db,
+  projectId: number,
+  candidateRequest: string,
+  options?: {
+    readonly excludeBuildId?: number;
+    readonly dataDir?: string;
+    readonly tenantId?: number;
+  }
+): Promise<ChangeDriftEvaluation> => {
+  const [project] = await db
+    .select({
+      id: projects.id,
+      tenantId: projects.tenantId,
+      name: projects.name,
+      need: projects.need,
+      features: projects.features,
+      spec: projects.spec,
+      stagingCommit: projects.stagingCommit,
+    })
+    .from(projects)
+    .where(eq(projects.id, projectId));
+  if (!project) throw new NotFoundError(`Project ${projectId} not found`);
+
+  const [items, existingRows, builtReqs, pendingReqs] = await Promise.all([
+    db
+      .select({ id: planItems.id, section: planItems.section, text: planItems.text })
+      .from(planItems)
+      .where(eq(planItems.projectId, projectId))
+      .orderBy(asc(planItems.id)),
+    db.select().from(projectTiers).where(eq(projectTiers.projectId, projectId)),
+    loadBuiltChangeRequests(db, projectId, project.stagingCommit, "staging"),
+    loadPendingChangeRequests(db, projectId, options?.excludeBuildId),
+  ]);
+
+  const existing = existingRows[0];
+  const allColumns = Object.values(existing?.spreadsheetColumns ?? {}).flat();
+  const extraTexts: TierExtraTextInput[] = [];
+  if (project.features.trim()) {
+    extraTexts.push({ text: project.features, source: "request" });
+  }
+  if (items.length === 0 && !project.features.trim() && !project.spec && project.need.trim()) {
+    extraTexts.push({ text: project.need, source: "request" });
+  }
+
+  const priorChanges = [...builtReqs, ...pendingReqs];
+  const currentTier: ProjectTier =
+    existing?.tier ??
+    classifyCombinedApp({
+      planItems: items,
+      specText: project.spec,
+      priorChanges: builtReqs,
+      spreadsheetColumns: allColumns,
+      extraTexts,
+    }).tier;
+
+  const classification = classifyCombinedApp({
+    planItems: items,
+    specText: project.spec,
+    priorChanges,
+    newRequest: candidateRequest,
+    spreadsheetColumns: allColumns,
+    extraTexts,
+  });
+
+  const relevantCauses = classification.causes.filter(
+    (cause) => cause.tier === classification.tier
+  );
+  const contributingChanges = [
+    ...new Set(relevantCauses.map((cause) => cause.matchedText).filter(Boolean)),
+  ];
+
+  const blocked = classification.tier === "cant_build" || classification.tier === "needs_review";
+  return {
+    currentTier,
+    projectedTier: classification.tier,
+    causes: classification.causes,
+    ...(blocked
+      ? {
+          refusalMessage: formatChangeDriftRefusalMessage(classification, contributingChanges),
+        }
+      : {}),
+    contributingChanges,
+  };
+};
+
 // Returns the stored tier for a project, computing and storing it lazily if absent or stale.
 export const getProjectTier = async (
   db: Db,
@@ -265,7 +463,7 @@ export const getProjectTier = async (
   if (existing && (existing.ruleVersion === TIER_RULE_VERSION || existing.overriddenBy !== null)) {
     return toInfo(existing);
   }
-  return recomputeProjectTier(db, projectId, options);
+  return recomputeProjectTierWithBuilds(db, projectId, options);
 };
 
 // Lets a platform admin raise or lower a project's tier with a required reason, writes an audit

@@ -1244,7 +1244,10 @@ export const appRouter = t.router({
     // Rewriting a queued change is requesting one, so only for a caller who may build.
     editQueued: onBuild(editChangeSchema).mutation(({ ctx, input }) => {
       if (!canBuild(ctx, ctx.person)) throw new ConflictError(BUILDS_OFF);
-      return editQueuedChange(ctx.db, input);
+      return editQueuedChange(ctx.db, input, {
+        dataDir: ctx.dataDir,
+        tenantId: ctx.tenantId,
+      });
     }),
     removeQueued: onBuild(buildIdSchema).mutation(({ ctx, input }) =>
       removeQueuedChange(ctx.db, input.buildId)

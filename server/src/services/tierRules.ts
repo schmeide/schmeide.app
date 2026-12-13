@@ -246,6 +246,185 @@ export const BEHAVIOR_RULES = [
   },
 ] as const satisfies readonly TierRule[];
 
+export type CompoundDriftMatcher = {
+  readonly pattern: RegExp;
+  readonly exclude?: RegExp;
+};
+
+export type CompoundDriftGroup = {
+  readonly matchers: readonly CompoundDriftMatcher[];
+};
+
+export type CompoundDriftRule = {
+  readonly id: string;
+  readonly tier: "cant_build";
+  readonly category: "data" | "behavior";
+  readonly label: string;
+  readonly explanation: string;
+  readonly alternative: string;
+  readonly groups: readonly CompoundDriftGroup[];
+};
+
+const NON_PAYMENT_CARD =
+  /\b(?:loyalty|gift|member(?:ship)?|library|business|index|greeting|punch|stamp|key|access|time|score|flash|trading|playing|id)\s+cards?\b/i;
+
+// Compound rules catch apps that drift into a refused category across multiple items or changes
+// even when no single sentence triggers a cant_build rule on its own (#264).
+export const DRIFT_RULES = [
+  {
+    id: "data.clinical_records",
+    tier: "cant_build",
+    category: "data",
+    label: "Clinical records, diagnoses, prescriptions, or dosing",
+    explanation:
+      "Schmeide cannot build apps that keep clinical medical records, diagnoses, prescriptions, or medication dosing.",
+    alternative:
+      "Build an appointment scheduler, client contact list, or clinic operations tracker that keeps clinical records in a dedicated medical system.",
+    groups: [
+      {
+        matchers: [
+          {
+            pattern: /\b(?:appointments?|bookings?|visits?|sessions?|clients?|patients?)\b/i,
+          },
+        ],
+      },
+      {
+        matchers: [
+          {
+            pattern:
+              /\b(?:notes?(?:\s+box|\s+field)?|journal|chart|case\s+log|visit\s+log|session\s+log|history|remarks?)\b/i,
+          },
+        ],
+      },
+      {
+        matchers: [
+          {
+            pattern:
+              /\b(?:treatment\s+given|treatments?\s+(?:given|provided|administered|performed|recorded|notes?|history|log|details?)|(?:field|box|column|section)\s+for\s+(?:the\s+)?treatments?|symptoms?|medications?|medicines?|therap(?:y|ies|ist)|clinical\s+observations?|medical\s+(?:notes?|history|conditions?)|health\s+(?:conditions?|status|updates?|history)|vital\s+signs?|blood\s+pressure|heart\s+rate|mental\s+health|counsel(?:ing|ling)|chiropractic|physiotherap(?:y|ist)|physical\s+therapy|rehab(?:ilitation)?|prescrib(?:e|ed|ing))\b/i,
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: "behavior.automated_eligibility_decisions",
+    tier: "cant_build",
+    category: "behavior",
+    label: "Automated decisions on hiring, lending, housing, or insurance",
+    explanation:
+      "Schmeide cannot build apps that make automated eligibility decisions on hiring, credit or lending, housing, or insurance.",
+    alternative:
+      "Build an application tracker or review checklist that organizes submissions for people to review and decide manually.",
+    groups: [
+      {
+        matchers: [
+          {
+            pattern:
+              /\b(?:hiring|recruiting|recruitment|job\s+applicants?|applicants?|candidates?|resumes?|cvs?|loan\s+applications?|loans?|credit\s+(?:applications?|checks?|history|scores?)|lending|borrowers?|mortgages?|tenants?|rental\s+applications?|housing\s+applications?|landlords?|insurance\s+(?:claims?|applications?|applicants?|policies)|underwriting)\b/i,
+          },
+        ],
+      },
+      {
+        matchers: [
+          {
+            pattern:
+              /\b(?:automat(?:ed|ically)|auto[\s-]?)\s*(?:score|scoring|rank|ranking|screen|screening|approve|approval|reject|rejection|deny|denial|filter\s+out|disqualify|shortlist|accept|decline|decide|decision)\b/i,
+          },
+          {
+            pattern:
+              /\b(?:automatic|algorithmic|ai[\s-]powered)\s+(?:score|scoring|ranking|screening|approval|rejection|denial|decision|eligibility|filter(?:ing)?)\b/i,
+          },
+          {
+            pattern: /\bauto[\s-]?(?:approve|reject|deny|decline|score|rank|screen|disqualify)\b/i,
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: "data.government_ids_and_biometrics",
+    tier: "cant_build",
+    category: "data",
+    label: "Government IDs, passport scans, SSNs, or biometrics",
+    explanation:
+      "Schmeide cannot build apps that store government ID numbers, passport or driver's license scans, Social Security numbers, or biometric data.",
+    alternative:
+      "Use a dedicated identity verification service and store only a verified yes-or-no status or internal reference code in your app.",
+    groups: [
+      {
+        matchers: [
+          {
+            pattern:
+              /\b(?:members?|customers?|clients?|users?|employees?|guests?|tenants?|applicants?|visitors?|patients?|students?|staff\s+(?:rosters?|directory|records?|profiles?|list))\b/i,
+          },
+        ],
+      },
+      {
+        matchers: [
+          {
+            pattern:
+              /\b(?:store|save|keep|collect|capture|record|upload|attach|scan)\b.*\b(?:government\s+id|national\s+id|photo\s+id|id\s+card|id\s+document|id\s+number|passport|driver'?s?\s+licen[cs]e|licen[cs]e\s+scan|tax\s+id|ssn|social\s+security)\b/i,
+          },
+          {
+            pattern:
+              /\b(?:scan|photo|copy|picture|image)\s+of\s+(?:their\s+|each\s+|the\s+|a\s+)?(?:government\s+id|national\s+id|photo\s+id|id\s+card|id|passport|driver'?s?\s+licen[cs]e|licen[cs]e)\b/i,
+          },
+          {
+            pattern:
+              /\b(?:government\s+id|passport\s+scans?|social\s+security|ssns?|driver'?s?\s+licen[cs]e\s*(?:numbers?|scans?|copies?|photos?))\b/i,
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: "data.payment_cards_and_bank_logins",
+    tier: "cant_build",
+    category: "data",
+    label: "Stored payment card numbers or bank logins",
+    explanation:
+      "Schmeide cannot build apps that store payment card numbers, security codes, or bank login credentials.",
+    alternative:
+      "Track invoices and paid or unpaid statuses in your app, and send customers to a payment processor like Stripe or Square to pay by card.",
+    groups: [
+      {
+        matchers: [
+          {
+            pattern:
+              /\b(?:payments?|orders?|invoices?|invoicing|billing|checkout|customers?|clients?|subscriptions?|bookings?|sales?|purchases?)\b/i,
+          },
+        ],
+      },
+      {
+        matchers: [
+          {
+            pattern:
+              /\b(?:credit|debit|payment)\s+cards?\s+(?:numbers?|nos?|pan|cvv|cvc|security\s+codes?|expir(?:y|ation)|details?)\b/i,
+          },
+          {
+            pattern:
+              /\b(?:cvv|cvc|card\s+verification\s+value|card\s+security\s+code|primary\s+account\s+number)\b/i,
+          },
+          {
+            pattern:
+              /\b(?:card\s+numbers?|card\s+nos?|card\s+on\s+file|card\s+expir(?:y|ation))\b/i,
+            exclude: NON_PAYMENT_CARD,
+          },
+          {
+            pattern:
+              /\b(?:store|save|keep|collect|record|capture|add\s+(?:a\s+)?fields?\s+for)\b.*\b(?:card\s+details?|card\s+info|card\s+expir(?:y|ation)|security\s+codes?)\b/i,
+            exclude: NON_PAYMENT_CARD,
+          },
+          {
+            pattern:
+              /\b(?:bank(?:ing)?\s+(?:logins?|passwords?|credentials?|pins?)|bank\s+account\s+(?:logins?|passwords?|credentials?))\b/i,
+          },
+        ],
+      },
+    ],
+  },
+] as const satisfies readonly CompoundDriftRule[];
+
 export type TierPlanItemInput = {
   readonly id?: number | null;
   readonly section: string;
@@ -260,6 +439,15 @@ export type TierExtraTextInput = {
 export type TierClassificationInput = {
   readonly planItems: readonly TierPlanItemInput[];
   readonly specText?: string | null;
+  readonly spreadsheetColumns?: readonly string[];
+  readonly extraTexts?: readonly TierExtraTextInput[];
+};
+
+export type CombinedAppClassificationInput = {
+  readonly planItems: readonly TierPlanItemInput[];
+  readonly specText?: string | null;
+  readonly priorChanges?: readonly string[];
+  readonly newRequest?: string | null;
   readonly spreadsheetColumns?: readonly string[];
   readonly extraTexts?: readonly TierExtraTextInput[];
 };
@@ -331,85 +519,290 @@ const NEEDS_REVIEW_RESULT: TierClassificationResult = {
   ],
 };
 
-// Pure classifier: checks every plan item, spec line, extra text, and spreadsheet column header.
-// Highest tier any item reaches wins (cant_build > needs_review > guardrails > build).
+type ClassifiedEntry = {
+  readonly text: string;
+  readonly matchText: string;
+  readonly source: TierCauseSource;
+  readonly planItemId: number | null;
+  readonly priority: number;
+};
+
+const matchesDriftGroup = (group: CompoundDriftGroup, candidate: string): boolean => {
+  if (!candidate) return false;
+  return group.matchers.some(
+    ({ pattern, exclude }) => pattern.test(candidate) && !(exclude && exclude.test(candidate))
+  );
+};
+
+// Selects a minimal, highest-priority set of entries covering every group of a compound drift rule
+// so refusal messages name the exact earlier and new items that caused the drift (#264).
+const selectDriftContributors = (
+  entries: readonly ClassifiedEntry[],
+  rule: CompoundDriftRule
+): readonly ClassifiedEntry[] => {
+  const matchedByGroup = rule.groups.map((group) =>
+    entries
+      .map((entry, index) => (matchesDriftGroup(group, entry.matchText) ? index : -1))
+      .filter((index) => index >= 0)
+  );
+  if (matchedByGroup.some((indices) => indices.length === 0)) return [];
+
+  const covered = new Set<number>();
+  const selected = new Set<number>();
+  while (covered.size < rule.groups.length) {
+    let bestIndex = -1;
+    let bestGain = 0;
+    let bestPriority = -1;
+    for (let entryIndex = 0; entryIndex < entries.length; entryIndex += 1) {
+      if (selected.has(entryIndex)) continue;
+      let gain = 0;
+      for (let groupIndex = 0; groupIndex < matchedByGroup.length; groupIndex += 1) {
+        if (!covered.has(groupIndex) && matchedByGroup[groupIndex].includes(entryIndex)) {
+          gain += 1;
+        }
+      }
+      if (gain === 0) continue;
+      const priority = entries[entryIndex].priority;
+      if (
+        gain > bestGain ||
+        (gain === bestGain && priority > bestPriority) ||
+        (gain === bestGain && priority === bestPriority && entryIndex > bestIndex)
+      ) {
+        bestIndex = entryIndex;
+        bestGain = gain;
+        bestPriority = priority;
+      }
+    }
+    if (bestIndex < 0) break;
+    selected.add(bestIndex);
+    for (let groupIndex = 0; groupIndex < matchedByGroup.length; groupIndex += 1) {
+      if (matchedByGroup[groupIndex].includes(bestIndex)) {
+        covered.add(groupIndex);
+      }
+    }
+  }
+
+  return [...selected].sort((left, right) => left - right).map((index) => entries[index]);
+};
+
+const evaluateEntries = (
+  entries: readonly ClassifiedEntry[],
+  spreadsheetEntries: readonly ClassifiedEntry[]
+): TierClassificationResult => {
+  const allRules: readonly TierRule[] = [...DATA_RULES, ...BEHAVIOR_RULES];
+  const causes: TierCause[] = [];
+  const seen = new Set<string>();
+
+  const record = (cause: TierCause) => {
+    const key = `${cause.ruleId}:${cause.source}:${cause.planItemId ?? ""}:${cause.matchedText.toLowerCase()}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    causes.push(cause);
+  };
+
+  for (const entry of entries) {
+    for (const rule of allRules) {
+      if (matchesRule(rule, entry.matchText)) {
+        record(toCause(rule, entry.text, entry.source, entry.planItemId));
+      }
+    }
+  }
+
+  for (const column of spreadsheetEntries) {
+    for (const rule of DATA_RULES) {
+      if (matchesRule(rule, column.matchText)) {
+        record(toCause(rule, column.text, column.source, null));
+      }
+    }
+  }
+
+  const combinedEntries: readonly ClassifiedEntry[] = [...entries, ...spreadsheetEntries];
+  for (const driftRule of DRIFT_RULES) {
+    const contributors = selectDriftContributors(combinedEntries, driftRule);
+    for (const entry of contributors) {
+      record({
+        ruleId: driftRule.id,
+        tier: driftRule.tier,
+        category: driftRule.category,
+        label: driftRule.label,
+        explanation: driftRule.explanation,
+        matchedText: entry.text,
+        source: entry.source,
+        planItemId: entry.planItemId,
+        alternative: driftRule.alternative,
+      });
+    }
+  }
+
+  const tier = causes.reduce<ProjectTier>(
+    (highest, cause) => higherTier(highest, cause.tier),
+    "build"
+  );
+
+  return {
+    tier,
+    ruleVersion: TIER_RULE_VERSION,
+    causes,
+  };
+};
+
+const collectEntries = (input: CombinedAppClassificationInput) => {
+  const entries: ClassifiedEntry[] = [];
+  const spreadsheetEntries: ClassifiedEntry[] = [];
+
+  for (const item of input.planItems) {
+    const cleaned = normalizeText(item.text);
+    if (!cleaned) continue;
+    entries.push({
+      text: cleaned,
+      matchText: cleaned,
+      source: "plan_item",
+      planItemId: item.id ?? null,
+      priority: 2,
+    });
+  }
+
+  if (input.specText) {
+    const lines = input.specText
+      .split(/\r?\n/)
+      .map((line) => normalizeText(line.replace(/^[-*#\s]+/, "")))
+      .filter(Boolean);
+    for (const line of lines) {
+      entries.push({
+        text: line,
+        matchText: line,
+        source: "spec",
+        planItemId: null,
+        priority: 1,
+      });
+    }
+  }
+
+  if (input.extraTexts) {
+    for (const entry of input.extraTexts) {
+      const cleaned = normalizeText(entry.text);
+      if (!cleaned) continue;
+      entries.push({
+        text: cleaned,
+        matchText: cleaned,
+        source: entry.source,
+        planItemId: null,
+        priority: 3,
+      });
+    }
+  }
+
+  if (input.priorChanges) {
+    for (const change of input.priorChanges) {
+      const cleaned = normalizeText(change);
+      if (!cleaned) continue;
+      entries.push({
+        text: cleaned,
+        matchText: cleaned,
+        source: "request",
+        planItemId: null,
+        priority: 3,
+      });
+    }
+  }
+
+  if (input.newRequest) {
+    const cleaned = normalizeText(input.newRequest);
+    if (cleaned) {
+      entries.push({
+        text: cleaned,
+        matchText: cleaned,
+        source: "request",
+        planItemId: null,
+        priority: 4,
+      });
+    }
+  }
+
+  if (input.spreadsheetColumns) {
+    for (const column of input.spreadsheetColumns) {
+      const raw = normalizeText(column);
+      const normalized = normalizeColumnName(raw);
+      if (!normalized) continue;
+      spreadsheetEntries.push({
+        text: raw,
+        matchText: normalized,
+        source: "spreadsheet_column",
+        planItemId: null,
+        priority: 2,
+      });
+    }
+  }
+
+  return { entries, spreadsheetEntries };
+};
+
+// Pure classifier: checks every plan item, spec line, extra text, spreadsheet column header, and
+// cross-item drift combinations. Highest tier any item reaches wins
+// (cant_build > needs_review > guardrails > build).
 // If anything fails unexpectedly, falls back to needs_review — never silently defaults to build.
 export const classifyProjectTier = (input: TierClassificationInput): TierClassificationResult => {
   try {
     if (!input || !Array.isArray(input.planItems)) {
       return NEEDS_REVIEW_RESULT;
     }
-
-    const allRules: readonly TierRule[] = [...DATA_RULES, ...BEHAVIOR_RULES];
-    const causes: TierCause[] = [];
-    const seen = new Set<string>();
-
-    const record = (cause: TierCause) => {
-      const key = `${cause.ruleId}:${cause.source}:${cause.planItemId ?? ""}:${cause.matchedText.toLowerCase()}`;
-      if (seen.has(key)) return;
-      seen.add(key);
-      causes.push(cause);
-    };
-
-    for (const item of input.planItems) {
-      const cleaned = normalizeText(item.text);
-      for (const rule of allRules) {
-        if (matchesRule(rule, cleaned)) {
-          record(toCause(rule, cleaned, "plan_item", item.id ?? null));
-        }
-      }
-    }
-
-    if (input.specText) {
-      const lines = input.specText
-        .split(/\r?\n/)
-        .map((line) => normalizeText(line.replace(/^[-*#\s]+/, "")))
-        .filter(Boolean);
-      for (const line of lines) {
-        for (const rule of allRules) {
-          if (matchesRule(rule, line)) {
-            record(toCause(rule, line, "spec", null));
-          }
-        }
-      }
-    }
-
-    if (input.extraTexts) {
-      for (const entry of input.extraTexts) {
-        const cleaned = normalizeText(entry.text);
-        if (!cleaned) continue;
-        for (const rule of allRules) {
-          if (matchesRule(rule, cleaned)) {
-            record(toCause(rule, cleaned, entry.source, null));
-          }
-        }
-      }
-    }
-
-    if (input.spreadsheetColumns) {
-      for (const column of input.spreadsheetColumns) {
-        const raw = normalizeText(column);
-        const normalized = normalizeColumnName(raw);
-        if (!normalized) continue;
-        for (const rule of DATA_RULES) {
-          if (matchesRule(rule, normalized)) {
-            record(toCause(rule, raw, "spreadsheet_column", null));
-          }
-        }
-      }
-    }
-
-    const tier = causes.reduce<ProjectTier>(
-      (highest, cause) => higherTier(highest, cause.tier),
-      "build"
-    );
-
-    return {
-      tier,
-      ruleVersion: TIER_RULE_VERSION,
-      causes,
-    };
+    const { entries, spreadsheetEntries } = collectEntries(input);
+    return evaluateEntries(entries, spreadsheetEntries);
   } catch {
     return NEEDS_REVIEW_RESULT;
   }
+};
+
+// Whole-app classifier used on change requests, queued edits, and post-build tier recomputation (#264).
+// Evaluates both individual items and cross-item combinations across the spec, plan items,
+// spreadsheet columns, prior built/queued changes, and the candidate new request.
+export const classifyCombinedApp = (
+  input: CombinedAppClassificationInput
+): TierClassificationResult => {
+  try {
+    if (!input || !Array.isArray(input.planItems)) {
+      return NEEDS_REVIEW_RESULT;
+    }
+    const { entries, spreadsheetEntries } = collectEntries(input);
+    return evaluateEntries(entries, spreadsheetEntries);
+  } catch {
+    return NEEDS_REVIEW_RESULT;
+  }
+};
+
+const joinQuoted = (items: readonly string[]): string => {
+  const quoted = items.map((item) => `"${item}"`);
+  if (quoted.length <= 1) return quoted.join("");
+  if (quoted.length === 2) return `${quoted[0]} and ${quoted[1]}`;
+  return `${quoted.slice(0, -1).join(", ")}, and ${quoted.at(-1)}`;
+};
+
+// Plain-language refusal message used when a change request or queued edit drifts into cant_build
+// or needs_review, naming every contributing earlier and new item plus a constructive alternative.
+export const formatChangeDriftRefusalMessage = (
+  result: Pick<TierClassificationResult, "tier" | "causes">,
+  contributingChanges?: readonly string[]
+): string => {
+  if (result.tier === "needs_review") {
+    return "Schmeide couldn't finish checking this change automatically. It needs a quick review before it can be built.";
+  }
+  const blocking = result.causes.filter((cause) => cause.tier === "cant_build");
+  const reasons = [...new Set(blocking.map((cause) => cause.label))];
+  const contributors =
+    contributingChanges && contributingChanges.length > 0
+      ? [...new Set(contributingChanges.filter(Boolean))]
+      : [...new Set(blocking.map((cause) => cause.matchedText).filter(Boolean))];
+  const alternatives = [
+    ...new Set(
+      blocking.map((cause) => cause.alternative).filter((value): value is string => Boolean(value))
+    ),
+  ];
+  const why =
+    reasons.length > 0
+      ? `Schmeide cannot make this change because together with your app it would include: ${reasons.join("; ")}.`
+      : "Schmeide cannot make this change because it moves the app outside what Schmeide can build.";
+  const causedBy = contributors.length > 0 ? ` Caused by: ${joinQuoted(contributors)}.` : "";
+  const instead =
+    alternatives.length > 0 ? ` What you could build instead: ${alternatives[0]}` : "";
+  return `${why}${causedBy}${instead}`;
 };
