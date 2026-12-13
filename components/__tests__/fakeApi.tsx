@@ -27,6 +27,7 @@ import type {
   ReadBack,
   SpecSections,
   SupportNotice,
+  TenantUsageSummary,
   TimeTotals,
   Usage,
   VersionFeature,
@@ -119,6 +120,16 @@ const defaultSupportHandlers: Handlers = {
     couldAnswer: true,
     suggestedChange: null,
     createdAt: at,
+  }),
+  "business.get": () => aBusiness(),
+  "usage.summary": () => aUsageSummary(),
+  "usage.setLimits": (input) => ({
+    allowanceUsd: 25,
+    monthlyLimitUsd:
+      input.monthlyLimitUsd === undefined ? null : (input.monthlyLimitUsd as number | null),
+    confirmAboveUsd:
+      input.confirmAboveUsd === undefined ? null : (input.confirmAboveUsd as number | null),
+    hostingUsdPerApp: 5,
   }),
 };
 
@@ -256,6 +267,24 @@ export const noTime: TimeTotals = {
   builderMs: 0,
   builderUnrecorded: false,
 };
+
+export const aUsageSummary = (overrides: Partial<TenantUsageSummary> = {}): TenantUsageSummary => ({
+  month: "2026-12",
+  allowanceUsd: 25,
+  monthlyLimitUsd: null,
+  confirmAboveUsd: null,
+  hostingUsdPerApp: 5,
+  buildingUsedUsd: 0,
+  allowanceRemainingUsd: 25,
+  overAllowanceUsd: 0,
+  limitRemainingUsd: null,
+  atLimit: false,
+  hostingTotalUsd: 0,
+  totalUsd: 0,
+  byProject: [],
+  availableMonths: ["2026-12"],
+  ...overrides,
+});
 
 export const anInterview = (overrides: Partial<Interview> = {}): Interview => ({
   items: [],

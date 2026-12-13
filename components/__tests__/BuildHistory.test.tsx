@@ -92,4 +92,31 @@ describe("BuildHistory", () => {
     expect(await screen.findByText("Older")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: copy.project.history.more })).toBeNull();
   });
+
+  it("shows Not charged for a failed build that was not charged", async () => {
+    renderWithApi(<BuildHistory projectId={7} currentBuildId={5} />, {
+      "builds.list": () => ({
+        builds: [
+          {
+            ...past({
+              id: 3,
+              kind: "change",
+              request: "Add a calendar",
+              status: "failed",
+              charged: false,
+              chargedUsd: 0,
+            }),
+            costUsd: 0.75,
+            runningCostUsd: 0,
+          },
+        ],
+        nextCursor: null,
+      }),
+    });
+
+    const list = await screen.findByRole("list", { name: copy.project.history.title });
+    expect(list).toHaveTextContent("Add a calendar");
+    expect(list).toHaveTextContent(copy.project.history.notCharged);
+    expect(list).not.toHaveTextContent("$0.75");
+  });
 });

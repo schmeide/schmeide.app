@@ -197,7 +197,7 @@ export function AdminBusinessPage({ id }: { readonly id: number }) {
       </section>
 
       <ErrorNote error={usage.error} />
-      {usage.data && <UsageSummary usage={usage.data.businesses[0] ?? NO_USAGE} />}
+      {usage.data && <UsageSummary usage={usage.data.businesses[0] ?? NO_USAGE} showTokens />}
     </>
   );
 }

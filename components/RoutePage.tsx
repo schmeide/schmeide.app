@@ -25,6 +25,7 @@ import { SignInPage } from "./SignInPage";
 import { SignUpPage } from "./SignUpPage";
 import { StartPage } from "./StartPage";
 import { TodayPage } from "./TodayPage";
+import { UsagePage } from "./UsagePage";
 
 const placeholder = (name: RouteName) => () => <PlaceholderPage title={copy.routes[name]} />;
 
@@ -38,7 +39,7 @@ const pages: Readonly<Record<RouteName, (params: RouteParams) => ReactNode>> = {
   projectChanges: ({ id }) => <ProjectPage key={id} id={id} view="changes" />,
   projectVersions: ({ id }) => <ProjectPage key={id} id={id} view="versions" />,
   projectSettings: ({ id }) => <ProjectPage key={id} id={id} view="settings" />,
-  usage: placeholder("usage"),
+  usage: () => <UsagePage />,
   billing: placeholder("billing"),
   business: () => <BusinessPage />,
   account: () => <AccountPage />,

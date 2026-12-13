@@ -68,8 +68,54 @@ describe("UsageSummary time", () => {
     expect(screen.getByText(copy.project.time.partlyRecorded)).toBeInTheDocument();
   });
 
-  it("leaves time out where only tokens and cost are known", () => {
-    render(<UsageSummary usage={noUsage} />);
+  it("leaves time out where only cost is known", () => {
+    render(<UsageSummary usage={{ ...noUsage, costUsd: 1.4 }} />);
     expect(screen.queryByText(copy.project.time.building)).not.toBeInTheDocument();
+    expect(screen.getByText("$1.40")).toBeInTheDocument();
+  });
+
+  it("shows dollar cost and hides raw token counts on the customer project page", () => {
+    render(
+      <UsageSummary
+        usage={{
+          inputTokens: 12_500,
+          outputTokens: 3_400,
+          cacheReadTokens: 80_000,
+          cacheCreationTokens: 9_000,
+          costUsd: 2.35,
+        }}
+        time={TIME}
+        runningSince={null}
+      />
+    );
+
+    expect(screen.getByText(copy.project.usage.customerCost)).toBeInTheDocument();
+    expect(screen.getByText("$2.35")).toBeInTheDocument();
+    expect(screen.queryByText(copy.project.usage.inputTokens)).not.toBeInTheDocument();
+    expect(screen.queryByText(copy.project.usage.outputTokens)).not.toBeInTheDocument();
+    expect(screen.queryByText(copy.project.usage.cacheReadTokens)).not.toBeInTheDocument();
+    expect(screen.queryByText(copy.project.usage.cacheCreationTokens)).not.toBeInTheDocument();
+    expect(screen.queryByText("12,500")).not.toBeInTheDocument();
+    expect(screen.queryByText("80,000")).not.toBeInTheDocument();
+  });
+
+  it("keeps token counts available for admin views when showTokens is set", () => {
+    render(
+      <UsageSummary
+        usage={{
+          inputTokens: 12_500,
+          outputTokens: 3_400,
+          cacheReadTokens: 80_000,
+          cacheCreationTokens: 9_000,
+          costUsd: 2.35,
+        }}
+        showTokens
+      />
+    );
+
+    expect(screen.getByText(copy.project.usage.inputTokens)).toBeInTheDocument();
+    expect(screen.getByText("12,500")).toBeInTheDocument();
+    expect(screen.getByText(copy.project.usage.costUsd)).toBeInTheDocument();
+    expect(screen.getByText("$2.35")).toBeInTheDocument();
   });
 });

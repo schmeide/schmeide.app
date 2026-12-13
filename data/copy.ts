@@ -571,6 +571,61 @@ export const copy = {
       withdraw: (email: string) => `Withdraw the invitation for ${email}`,
     },
   },
+  // Customer-facing Usage page (/usage, #63): dollar cost, allowance, hosting, and spending limits.
+  usagePage: {
+    intro:
+      "What building and hosting your apps cost in dollars, how much of your monthly building allowance is left, and your spending limits.",
+    monthLabel: "Month",
+    timezoneNote: "Months run from the first to the last day of the month in UTC.",
+    periodTitle: (month: string) => `Usage for ${month}`,
+    allowanceLabel: "Monthly building allowance",
+    allowanceUsed: (used: string, allowance: string, left: string) =>
+      `${used} of ${allowance} used · ${left} left`,
+    allowanceOver: (used: string, allowance: string, over: string) =>
+      `${used} of ${allowance} used · ${over} over allowance`,
+    limitSummary: (limit: string, left: string) =>
+      `Monthly spending limit: ${limit} · ${left} left`,
+    limitReachedSummary: (limit: string) => `Monthly spending limit of ${limit} reached.`,
+    banners: {
+      atLimit: (limit: string) =>
+        `You have reached your ${limit} monthly spending limit. New changes wait until next month or until a business owner raises the limit below. Your live apps stay online.`,
+      nearLimit: (used: string, limit: string, left: string) =>
+        `You are close to your ${limit} monthly spending limit (${used} used, ${left} left). When you reach it, new changes wait while your live apps stay online.`,
+      overAllowance: (over: string, allowance: string) =>
+        `Building this month is ${over} past your ${allowance} monthly building allowance.`,
+    },
+    totals: {
+      building: "Building this month",
+      hosting: "Live-app hosting",
+      extra: "Beyond included allowance",
+      extraNote: "Live-app hosting plus any building beyond your monthly allowance.",
+    },
+    byAppTitle: "By app",
+    empty:
+      "Nothing used yet in this period. Once you build an app or ask for a change, its cost appears here.",
+    appHosting: "Hosting",
+    appBuilding: "Building",
+    appNotLive: (cost: string) => `${cost} (not live)`,
+    changesForApp: (appName: string) => `Changes for ${appName}`,
+    noBuildsThisPeriod: "No builds or changes in this period.",
+    notCharged: "Not charged",
+    runningCost: (cost: string) => `${cost} so far`,
+    limits: {
+      title: "Spending limits",
+      monthlyLabel: "Monthly spending limit (USD)",
+      monthlyHint:
+        "At your limit, new changes wait and live apps stay online. We email you at 50%, 80%, and 100%.",
+      confirmLabel: "Ask me before a change that would cost more than… (USD)",
+      confirmHint: "Leave blank to skip asking before larger changes.",
+      noLimitPlaceholder: "No limit",
+      invalidAmount: "Enter a dollar amount of $0 or more, or leave this blank for no limit.",
+      save: "Save limits",
+      saving: "Saving…",
+      saved: "Limits saved.",
+      none: "No limit",
+      ownerOnly: "Only a business owner can change spending limits.",
+    },
+  },
   // What a member of a suspended business sees in place of its pages.
   suspended: {
     title: "This business is suspended",
@@ -1203,6 +1258,7 @@ export const copy = {
       firstBuild: "The first build of your app.",
       took: "Took",
       cost: "Cost",
+      notCharged: "Not charged",
       showLog: "Show its log",
       more: "Show older builds",
     },
@@ -1304,6 +1360,7 @@ export const copy = {
       cacheReadTokens: "Tokens reused from cache",
       cacheCreationTokens: "Tokens saved to cache",
       costUsd: "Reported cost",
+      customerCost: "Building cost",
     },
     time: {
       building: "Building time",

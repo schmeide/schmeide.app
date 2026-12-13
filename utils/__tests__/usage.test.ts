@@ -1,4 +1,14 @@
-import { currentMonth, formatCost, formatDuration, formatTokens } from "../usage";
+import {
+  allowancePercent,
+  currentMonth,
+  formatCost,
+  formatDollarInput,
+  formatDuration,
+  formatMonthLabel,
+  formatTokens,
+  isNearMonthlyLimit,
+  parseDollarInput,
+} from "../usage";
 
 describe("usage", () => {
   it("formats tokens and cost as a project's page shows them", () => {
@@ -27,5 +37,43 @@ describe("usage", () => {
     expect(formatDuration(3_600_000)).toBe("1 h 0 min");
     expect(formatDuration(5_430_000)).toBe("1 h 30 min");
     expect(formatDuration(30 * 3_600_000)).toBe("30 h 0 min");
+  });
+
+  it("formats YYYY-MM month strings in UTC", () => {
+    expect(formatMonthLabel("2026-12")).toBe("December 2026");
+    expect(formatMonthLabel("2026-01")).toBe("January 2026");
+    expect(formatMonthLabel("invalid")).toBe("invalid");
+  });
+
+  it("computes clamped allowance percentages", () => {
+    expect(allowancePercent(0, 25)).toBe(0);
+    expect(allowancePercent(12.5, 25)).toBe(50);
+    expect(allowancePercent(40, 25)).toBe(100);
+    expect(allowancePercent(0, 0)).toBe(0);
+    expect(allowancePercent(5, 0)).toBe(100);
+  });
+
+  it("identifies near-limit spend at or above 80% without being at the limit", () => {
+    expect(isNearMonthlyLimit(15, 20, false)).toBe(false);
+    expect(isNearMonthlyLimit(16, 20, false)).toBe(true);
+    expect(isNearMonthlyLimit(20, 20, true)).toBe(false);
+    expect(isNearMonthlyLimit(10, null, false)).toBe(false);
+  });
+
+  it("parses and formats optional dollar inputs", () => {
+    expect(parseDollarInput("")).toEqual({ ok: true, value: null });
+    expect(parseDollarInput("   ")).toEqual({ ok: true, value: null });
+    expect(parseDollarInput("25")).toEqual({ ok: true, value: 25 });
+    expect(parseDollarInput("$12.50")).toEqual({ ok: true, value: 12.5 });
+    expect(parseDollarInput("1,000.25")).toEqual({ ok: true, value: 1000.25 });
+    expect(parseDollarInput("0")).toEqual({ ok: true, value: 0 });
+    expect(parseDollarInput("-5")).toEqual({ ok: false });
+    expect(parseDollarInput("abc")).toEqual({ ok: false });
+    expect(parseDollarInput("12.345")).toEqual({ ok: false });
+    expect(parseDollarInput("2000000")).toEqual({ ok: false });
+
+    expect(formatDollarInput(null)).toBe("");
+    expect(formatDollarInput(25)).toBe("25");
+    expect(formatDollarInput(12.5)).toBe("12.50");
   });
 });
