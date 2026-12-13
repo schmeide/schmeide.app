@@ -31,6 +31,26 @@
   overflow-wrap: anywhere;
 }
 
+.lineText {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-xs) var(--space-s);
+  max-width: 100%;
+}
+
+.visibility {
+  display: inline-block;
+  padding: 0 var(--space-s);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-badge);
+  color: var(--color-muted);
+  font-size: var(--text-label);
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
 .fix {
   composes: mark from "./Step.module.css";
 }

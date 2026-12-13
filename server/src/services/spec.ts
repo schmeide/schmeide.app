@@ -24,22 +24,37 @@ export const SPEC_SECTION_TITLES: Readonly<Record<SpecSectionKey, string>> = {
   later: "Later",
 };
 
+export const SPEC_KEEPS_VISIBILITIES = ["own", "everyone"] as const;
+export type SpecKeepsVisibility = (typeof SPEC_KEEPS_VISIBILITIES)[number];
+
+export const SPEC_KEEPS_VISIBILITY_LABELS: Readonly<Record<SpecKeepsVisibility, string>> = {
+  own: "their own",
+  everyone: "everyone's",
+};
+
 export const specLineSchema = z.strictObject({
   text: z.string().trim().min(1).max(500),
   planItemId: z.number().int().positive().nullable(),
+});
+
+export const specKeepsLineSchema = z.strictObject({
+  text: z.string().trim().min(1).max(500),
+  planItemId: z.number().int().positive().nullable(),
+  visibility: z.enum(SPEC_KEEPS_VISIBILITIES).optional(),
 });
 
 export const specSectionsSchema = z.strictObject({
   whoUsesIt: z.array(specLineSchema),
   whatItDoes: z.array(specLineSchema),
   screens: z.array(specLineSchema),
-  whatItKeeps: z.array(specLineSchema),
+  whatItKeeps: z.array(specKeepsLineSchema),
   later: z.array(specLineSchema),
 });
 
 export type SpecLine = {
   readonly text: string;
   readonly planItemId: number | null;
+  readonly visibility?: SpecKeepsVisibility;
 };
 
 export type SpecSections = {
@@ -82,6 +97,11 @@ export const specSectionForPlanItem = (
   }
 };
 
+const formatSpecLineMarkdown = (key: SpecSectionKey, line: SpecLine): string =>
+  key === "whatItKeeps" && line.visibility !== undefined
+    ? `- ${line.text} (${SPEC_KEEPS_VISIBILITY_LABELS[line.visibility]})`
+    : `- ${line.text}`;
+
 // Renders structured sections to the plain-language markdown kept in `projects.spec`.
 // Later items are excluded by default so the builder only implements day-one scope.
 export const renderSpecMarkdown = (
@@ -95,7 +115,9 @@ export const renderSpecMarkdown = (
     .filter((key) => sections[key].length > 0)
     .map(
       (key) =>
-        `## ${SPEC_SECTION_TITLES[key]}\n${sections[key].map((line) => `- ${line.text}`).join("\n")}`
+        `## ${SPEC_SECTION_TITLES[key]}\n${sections[key]
+          .map((line) => formatSpecLineMarkdown(key, line))
+          .join("\n")}`
     )
     .join("\n\n");
 };
@@ -152,6 +174,18 @@ const headingSection = (heading: string): SpecSectionKey | null => {
 };
 
 const stripBullet = (line: string): string => line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim();
+
+const extractKeepsVisibility = (
+  rawText: string
+): { readonly text: string; readonly visibility?: SpecKeepsVisibility } => {
+  const match = /^(.*?)\s*\((their own|everyone['’]s)\)\s*$/i.exec(rawText);
+  if (!match) return { text: rawText };
+  const text = match[1].trim();
+  if (!text) return { text: rawText };
+  const visibility: SpecKeepsVisibility =
+    match[2].toLowerCase() === "their own" ? "own" : "everyone";
+  return { text, visibility };
+};
 
 const matchPlanItemId = (
   text: string,
@@ -230,11 +264,17 @@ export const parseSpecSections = (
         continue;
       }
 
-      const text = stripBullet(trimmed);
-      if (!text) continue;
+      const rawText = stripBullet(trimmed);
+      if (!rawText) continue;
+      const { text, visibility } =
+        current === "whatItKeeps" ? extractKeepsVisibility(rawText) : { text: rawText };
       const planItemId = matchPlanItemId(text, current, planItems, usedIds);
       if (planItemId !== null) usedIds.add(planItemId);
-      buckets[current].push({ text, planItemId });
+      buckets[current].push({
+        text,
+        planItemId,
+        ...(visibility !== undefined ? { visibility } : {}),
+      });
     }
   }
 
@@ -243,11 +283,13 @@ export const parseSpecSections = (
 
 const sanitizeLines = (
   lines: readonly SpecLine[],
-  validIds: ReadonlySet<number>
+  validIds: ReadonlySet<number>,
+  keepVisibility = false
 ): readonly SpecLine[] =>
   lines.map((line) => ({
     text: line.text.trim(),
     planItemId: line.planItemId !== null && validIds.has(line.planItemId) ? line.planItemId : null,
+    ...(keepVisibility && line.visibility !== undefined ? { visibility: line.visibility } : {}),
   }));
 
 const sanitizeSections = (
@@ -259,7 +301,7 @@ const sanitizeSections = (
     whoUsesIt: sanitizeLines(sections.whoUsesIt, validIds),
     whatItDoes: sanitizeLines(sections.whatItDoes, validIds),
     screens: sanitizeLines(sections.screens, validIds),
-    whatItKeeps: sanitizeLines(sections.whatItKeeps, validIds),
+    whatItKeeps: sanitizeLines(sections.whatItKeeps, validIds, true),
     later: sanitizeLines(sections.later, validIds),
   };
   return ensureLaterItems(sanitized, planItems);
@@ -424,14 +466,20 @@ export const applyPlanItemToSpec = (
       if (from === to) {
         const existing = sections[to];
         const firstIndex = existing.findIndex((line) => line.planItemId === id);
+        const existingVisibility =
+          to === "whatItKeeps" && firstIndex >= 0 ? existing[firstIndex]?.visibility : undefined;
+        const nextLine: SpecLine =
+          existingVisibility !== undefined
+            ? { ...updatedLine, visibility: existingVisibility }
+            : updatedLine;
         const replaced =
           firstIndex >= 0
             ? [
                 ...existing.slice(0, firstIndex),
-                updatedLine,
+                nextLine,
                 ...existing.slice(firstIndex + 1).filter((line) => line.planItemId !== id),
               ]
-            : [...existing, updatedLine];
+            : [...existing, nextLine];
         return {
           sections: {
             ...sections,
@@ -500,7 +548,7 @@ export const rewriteSpecForPlanItem = async (
         changedItem,
         changeKind: change.kind,
       });
-      return [section, sanitizeLines(rewritten, validIds)] as const;
+      return [section, sanitizeLines(rewritten, validIds, section === "whatItKeeps")] as const;
     })
   );
 

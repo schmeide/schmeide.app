@@ -110,6 +110,7 @@ import type { Acr } from "../services/acr.ts";
 import { contextTarFlags, taskYaml } from "../services/acr.ts";
 import { appDatabaseUrl, copyPassword, type AppDatabases } from "../services/appDatabases.ts";
 import { ensureProjectAccess } from "../services/appAccess.ts";
+import { ACCESS_CHECK_PROMPT_RULES } from "../services/accessCheck.ts";
 import { collectAppTrafficFromFile } from "../services/activity.ts";
 import { collectAllLiveAppStats, ensureProjectStatsSecret } from "../services/appStats.ts";
 import { createLocalLogStore, type LogStore, type SessionStore } from "../services/blobStore.ts";
@@ -503,6 +504,8 @@ const STANDING_RULES = `Standing rules:
 
 ${INTERFACE_RULES}
 
+${ACCESS_CHECK_PROMPT_RULES}
+
 ${UNTRUSTED_MATERIAL_RULES}`;
 
 const builtSince = (changes: readonly string[]): string =>
@@ -684,7 +687,7 @@ export const specFailure = (error: unknown): SpecFailure => {
   return "unknown";
 };
 
-const SPEC_FORMAT = `Write a short plain-language spec as a JSON object with exactly five keys: "whoUsesIt", "whatItDoes", "screens", "whatItKeeps", and "later". Each key holds an array of objects with { "text": string, "planItemId": number | null }. Use short sentences a non-technical reader understands; no code, no technology names. When a line comes from a tagged plan item like "[#12]", set "planItemId" to 12; otherwise set "planItemId" to null. Reply with only the JSON object.`;
+const SPEC_FORMAT = `Write a short plain-language spec as a JSON object with exactly five keys: "whoUsesIt", "whatItDoes", "screens", "whatItKeeps", and "later". Each key holds an array of objects with { "text": string, "planItemId": number | null }. For items in "whatItKeeps", also include optional "visibility": "own" | "everyone" ("own" when each person sees only their own records, "everyone" when signed-in people see everyone's records). Use short sentences a non-technical reader understands; no code, no technology names. When a line comes from a tagged plan item like "[#12]", set "planItemId" to 12; otherwise set "planItemId" to null. Reply with only the JSON object.`;
 
 // A project is described by typed requests, by the plan from the interview, or by both. With a
 // plan, the plan leads and the typed requests are added to it.

@@ -83,6 +83,34 @@ describe("renderSpecMarkdown", () => {
       "## What it does\n- Create an invoice\n\n## Later\n- Accept card payments"
     );
   });
+
+  it("renders optional visibility on whatItKeeps lines and round-trips through parseSpecSections", () => {
+    const sections: SpecSections = {
+      ...emptySpecSections(),
+      whoUsesIt: [
+        { text: "Staff", planItemId: 1 },
+        { text: "Clients", planItemId: 2 },
+      ],
+      whatItKeeps: [
+        { text: "Invoices and payment history", planItemId: 3, visibility: "own" },
+        { text: "Service catalog and pricing", planItemId: 4, visibility: "everyone" },
+        { text: "Shop hours", planItemId: 5 },
+      ],
+    };
+
+    const md = renderSpecMarkdown(sections);
+    expect(md).toContain("- Invoices and payment history (their own)");
+    expect(md).toContain("- Service catalog and pricing (everyone's)");
+    expect(md).toContain("- Shop hours");
+    expect(md).not.toContain("- Shop hours (");
+
+    const reparsed = parseSpecSections(md);
+    expect(reparsed.whatItKeeps).toEqual([
+      { text: "Invoices and payment history", planItemId: null, visibility: "own" },
+      { text: "Service catalog and pricing", planItemId: null, visibility: "everyone" },
+      { text: "Shop hours", planItemId: null },
+    ]);
+  });
 });
 
 describe("parseSpecSections", () => {
@@ -198,6 +226,36 @@ describe("parseStructuredSpec", () => {
 
     expect(parsed.spec).toBe("## Features\n- notes");
     expect(parsed.sections.whatItDoes).toEqual([{ text: "notes", planItemId: null }]);
+  });
+
+  it("preserves optional visibility on whatItKeeps lines in structured JSON output and stays backwards-compatible when omitted", () => {
+    const planItems: readonly PlanItemInput[] = [
+      item(1, "who", "Staff and clients"),
+      item(2, "keeps", "Invoices"),
+      item(3, "keeps", "Price list"),
+    ];
+    const raw = JSON.stringify({
+      whoUsesIt: [{ text: "Staff and clients", planItemId: 1 }],
+      whatItDoes: [{ text: "View invoices", planItemId: null }],
+      screens: [{ text: "Invoices", planItemId: null }],
+      whatItKeeps: [
+        { text: "Invoices", planItemId: 2, visibility: "own" },
+        { text: "Price list", planItemId: 3, visibility: "everyone" },
+        { text: "Shop hours", planItemId: null },
+      ],
+      later: [],
+    });
+
+    const parsed = parseStructuredSpec(raw, planItems);
+
+    expect(parsed.sections.whatItKeeps).toEqual([
+      { text: "Invoices", planItemId: 2, visibility: "own" },
+      { text: "Price list", planItemId: 3, visibility: "everyone" },
+      { text: "Shop hours", planItemId: null },
+    ]);
+    expect(parsed.spec).toContain("- Invoices (their own)");
+    expect(parsed.spec).toContain("- Price list (everyone's)");
+    expect(parsed.spec).toContain("- Shop hours");
   });
 });
 
