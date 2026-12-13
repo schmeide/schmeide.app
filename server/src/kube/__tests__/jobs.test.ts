@@ -8,9 +8,11 @@ import {
   parseChecksMarker,
   parseJourneysMarker,
   parseRunName,
+  parseSchemaMarker,
   runJob,
   runName,
   runSecret,
+  schemaMarker,
   type RunJob,
 } from "../jobs.ts";
 
@@ -165,7 +167,8 @@ describe("runJob", () => {
       'make check ${SCHMEIDE_MIGRATIONS_BASE:+BASE="$SCHMEIDE_MIGRATIONS_BASE"}'
     );
     // The phone check runs after make build, on what it built (#219), then the secrets and
-    // outside-calls check (#271), then the packages check (#270), then the journeys check (#358).
+    // outside-calls check (#271), then the packages check (#270), then the journeys check (#358),
+    // then the database schema tier check (#265).
     expect(CHECK_TARGETS.map(({ target }) => target)).toEqual([
       "check",
       "test",
@@ -174,6 +177,7 @@ describe("runJob", () => {
       "files",
       "packages",
       "journeys",
+      "schema",
     ]);
   });
 
@@ -314,7 +318,23 @@ describe("checks markers", () => {
       target: "files",
       code: 1,
     });
+    expect(parseChecksMarker("::schmeide:: failed schema 2")).toEqual({
+      step: "failed",
+      target: "schema",
+      code: 2,
+    });
     expect(parseChecksMarker("npm ERR! ::schmeide:: start check")).toBeUndefined();
     expect(parseChecksMarker("::schmeide:: start rm")).toBeUndefined();
+  });
+});
+
+describe("schema markers", () => {
+  it("reads back extracted schema tables and rejects malformed payloads", () => {
+    const tables = [{ name: "items", columns: [{ name: "id", dataType: "serial" }] }] as const;
+    expect(parseSchemaMarker(schemaMarker(tables))).toEqual(tables);
+    expect(parseSchemaMarker(schemaMarker([]))).toEqual([]);
+    expect(parseSchemaMarker("::schmeide:: schema tables not-json")).toBeUndefined();
+    expect(parseSchemaMarker('::schmeide:: schema tables [{"bad":1}]')).toBeUndefined();
+    expect(parseSchemaMarker("regular log line")).toBeUndefined();
   });
 });

@@ -1,5 +1,6 @@
 import { readdir, readFile, rm, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import type { BuildSchemaTable } from "./schemaCheck.ts";
 import { escapeHtml } from "./site.ts";
 
 // The privacy notice page and the footer that links it, written into every app before deploy
@@ -64,6 +65,9 @@ export type PrivacyFacts = {
   readonly usageLog?: boolean;
   // Set for projects classified in the guardrails tier (#263), so they always get a privacy notice.
   readonly forceNotice?: boolean;
+  // Pre-extracted schema tables recorded by the build schema check (#265); when given, writePrivacy
+  // uses them instead of re-parsing workspace migrations.
+  readonly recordedTables?: readonly BuildSchemaTable[];
 };
 
 const CREATE_TABLE = /\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?"?([\w.]+)"?/gi;
@@ -147,11 +151,18 @@ export const withFooter = (
 // Writes frontend/public/privacy.html (or removes it when the app keeps no table or usage log) and
 // the footer into frontend/index.html, which the caller has checked exists.
 export const writePrivacy = async (workspace: string, facts: PrivacyFacts): Promise<void> => {
-  const drizzle = join(workspace, "backend", "drizzle");
-  const names = (await readdir(drizzle).catch(() => [])).filter((name) => name.endsWith(".sql"));
-  const tables = tablesIn(
-    await Promise.all(names.sort().map((name) => readFile(join(drizzle, name), "utf8")))
-  );
+  const tables =
+    facts.recordedTables !== undefined
+      ? facts.recordedTables.map((table) => table.name)
+      : await (async () => {
+          const drizzle = join(workspace, "backend", "drizzle");
+          const names = (await readdir(drizzle).catch(() => [])).filter((name) =>
+            name.endsWith(".sql")
+          );
+          return tablesIn(
+            await Promise.all(names.sort().map((name) => readFile(join(drizzle, name), "utf8")))
+          );
+        })();
   const usageLog = facts.usageLog ?? hasUsageLog(tables);
   const hasNotice = Boolean(facts.forceNotice) || tables.length > 0 || usageLog;
   const frontend = join(workspace, "frontend");

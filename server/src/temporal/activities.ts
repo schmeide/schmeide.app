@@ -60,6 +60,7 @@ import {
   parseChecksMarker,
   parseJourneysMarker,
   parseRunName,
+  parseSchemaMarker,
   POD_ATTACHMENTS_DIR,
   runName,
   WORK_DIR,
@@ -73,6 +74,7 @@ import {
   agentRuns,
   buildEvents,
   buildFiles,
+  buildSchemas,
   builds,
   databaseCopies,
   files,
@@ -94,6 +96,7 @@ import {
   appendEvent,
   finishBuild as finishBuildRow,
   getBuild,
+  recordBuildSchema,
   recordDependencies,
   recordUsage,
   runUsage,
@@ -164,7 +167,7 @@ import {
 } from "../services/packageChecks.ts";
 import { THEMES } from "../services/designStyles.ts";
 import { planItemsOf } from "../services/interview.ts";
-import { parseStructuredSpec, planBriefWithIds } from "../services/spec.ts";
+import { parseSpecSections, parseStructuredSpec, planBriefWithIds } from "../services/spec.ts";
 import {
   NARROWEST_PHONE_PX,
   builtApp,
@@ -196,11 +199,22 @@ import { COPIES, copyOf, webPortOf, type Copy } from "../services/resources.ts";
 import { broughtBackNote, readGitDiff } from "../services/versionBranch.ts";
 import { writePrivacy } from "../services/privacyNotice.ts";
 import {
+  CHECKING_SCHEMA,
+  SCHEMA_OK,
+  extractWorkspaceSchema,
+  schemaNotOk,
+  schemaReport,
+  schemaTierProblems,
+  tierPromptRules,
+  type BuildSchemaTable,
+} from "../services/schemaCheck.ts";
+import {
   evaluateChangeDrift,
   getProjectTier,
   higherTier,
   recomputeProjectTier,
   recomputeProjectTierWithBuilds,
+  type ProjectTier,
 } from "../services/tiers.ts";
 import { UNTRUSTED_MATERIAL_RULES, fenceUntrustedMaterial } from "../services/promptFencing.ts";
 import { sniffType } from "../services/fileTypes.ts";
@@ -400,6 +414,7 @@ const SANDBOX_CHECKS = {
   files: [CHECKING_SAFETY, SAFE_TO_SHIP, notSafeToShip],
   packages: [CHECKING_PACKAGES, PACKAGES_OK, packagesNotOk],
   journeys: [CHECKING_JOURNEYS, JOURNEYS_UNCHANGED, journeysChanged],
+  schema: [CHECKING_SCHEMA, SCHEMA_OK, schemaNotOk],
 } as const;
 const MAX_EVENT = 300;
 
@@ -513,9 +528,18 @@ export const buildPrompt = (
   // The template's app shapes the workspace kept (services/shapes.ts).
   shapes: readonly string[] = [],
   acceptance?: string,
-  mockups?: string
+  mockups?: string,
+  tier?: ProjectTier
 ): string => {
-  const rules = [STANDING_RULES, design, mockups, acceptance].filter(Boolean).join("\n\n");
+  const rules = [
+    STANDING_RULES,
+    tier ? tierPromptRules(tier) : undefined,
+    design,
+    mockups,
+    acceptance,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   const fencedSpec = fenceUntrustedMaterial("SPEC", spec);
   return kind === "initial"
     ? `Build the web app described by the spec below inside this repository, a Schmeide project template.
@@ -1680,6 +1704,23 @@ export const createActivities = (
     }
   };
 
+  // The tier in force for this build: the project's stored tier, elevated by a change request's
+  // projected tier before the change finishes and updates `project_tiers`.
+  const effectiveTierForBuild = async (
+    project: Project,
+    build: Pick<Build, "id" | "kind" | "request">
+  ): Promise<ProjectTier> => {
+    const tierInfo = await getProjectTier(db, project.id);
+    if (build.kind === "change") {
+      const drift = await evaluateChangeDrift(db, project.id, build.request, {
+        excludeBuildId: build.id,
+        tenantId: project.tenantId,
+      });
+      return higherTier(tierInfo.tier, drift.projectedTier);
+    }
+    return tierInfo.tier;
+  };
+
   // The page title, icon, privacy notice and footer, written into the app in `workspace` and
   // committed there.
   const writeSite = async (project: Project, buildId: number, workspace: string) => {
@@ -1727,19 +1768,17 @@ export const createActivities = (
       .select({ name: tenants.name })
       .from(tenants)
       .where(eq(tenants.id, project.tenantId));
-    const tierInfo = await getProjectTier(db, project.id);
     const [runningBuild] = await db
-      .select({ kind: builds.kind, request: builds.request })
+      .select({ id: builds.id, kind: builds.kind, request: builds.request })
       .from(builds)
       .where(eq(builds.id, buildId));
-    let effectiveTier = tierInfo.tier;
-    if (runningBuild?.kind === "change") {
-      const drift = await evaluateChangeDrift(db, project.id, runningBuild.request, {
-        excludeBuildId: buildId,
-        tenantId: project.tenantId,
-      });
-      effectiveTier = higherTier(effectiveTier, drift.projectedTier);
-    }
+    const effectiveTier = runningBuild
+      ? await effectiveTierForBuild(project, runningBuild)
+      : (await getProjectTier(db, project.id)).tier;
+    const [recordedSchema] = await db
+      .select({ tables: buildSchemas.tables })
+      .from(buildSchemas)
+      .where(eq(buildSchemas.buildId, buildId));
     // Contact, retention (#56) and region (#260) are not recorded yet; the page says so.
     await writePrivacy(workspace, {
       business: tenant?.name ?? "",
@@ -1748,6 +1787,7 @@ export const createActivities = (
       retention: null,
       region: null,
       forceNotice: effectiveTier === "guardrails",
+      ...(recordedSchema ? { recordedTables: recordedSchema.tables } : {}),
     });
     await mustRun(
       project,
@@ -2287,6 +2327,7 @@ export const createActivities = (
     if (commit === undefined || !isCommit(commit))
       throw ApplicationFailure.nonRetryable(`The staging branch has no commit to check: ${commit}`);
     const name = runName("checks", buildId, round);
+    const allowedTier = await effectiveTierForBuild(project, build);
     const context = Context.current();
     let position = resumeAt;
     return withHeartbeat(
@@ -2300,6 +2341,7 @@ export const createActivities = (
             round,
             {
               SCHMEIDE_COMMIT: commit,
+              SCHMEIDE_TIER: allowedTier,
               // The commit the build started from, for the secrets check to read what changed.
               ...(project.stagingCommit && { SCHMEIDE_BASE: project.stagingCommit }),
               // Where the template's check/migrations starts (schmeide/template#25).
@@ -2316,6 +2358,7 @@ export const createActivities = (
           );
           let output = "";
           let failed: { ok: boolean; output: string } | undefined;
+          let recordedTables: readonly BuildSchemaTable[] | undefined;
           // The answer comes from every marker in the log, replayed ones too; only new lines make
           // events, so an adopted run neither misses a failure nor repeats what was said.
           const exit = await followRun(runner.kube, name, "checks", {
@@ -2332,6 +2375,11 @@ export const createActivities = (
               const say = (message: string) =>
                 replayed ? Promise.resolve() : event(buildId, "check", message);
               if (!replayed) await log(buildId, text);
+              const schemaTables = parseSchemaMarker(text);
+              if (schemaTables !== undefined) {
+                recordedTables = schemaTables;
+                return;
+              }
               const marker = parseChecksMarker(text);
               if (!marker) {
                 output = `${output}${text}\n`.slice(-OUTPUT_TAIL);
@@ -2362,6 +2410,9 @@ export const createActivities = (
           if (failed) return failed;
           if (exit !== 0)
             throw new Error(`The checks pod failed (exit ${exit}): ${output.slice(-2000)}`);
+          if (recordedTables !== undefined) {
+            await recordBuildSchema(db, buildId, recordedTables);
+          }
           const locks = await Promise.all(
             APP_DIRS.map(async (dir) => {
               const text = await runner.forgejo.fileAt(
@@ -3572,6 +3623,7 @@ export const createActivities = (
             platformFiles: PLATFORM_FILES,
           });
         }
+        const allowedTier = await effectiveTierForBuild(project, build);
         const prompt = buildPrompt(
           buildRunKind,
           project.spec ?? "",
@@ -3587,7 +3639,8 @@ export const createActivities = (
           brief && briefPrompt(brief, buildRunKind),
           project.shapes,
           checks && acceptancePrompt(checks),
-          stagedMockupsPrompt
+          stagedMockupsPrompt,
+          allowedTier
         );
         if (buildRunKind === "change" && build.fromVersion !== null) {
           const diff = await readReferenceDiff(project, input.buildId, build.fromVersion);
@@ -3807,6 +3860,23 @@ export const createActivities = (
         return { ok: false, output: journeysReport(journeys) };
       }
       await event(buildId, "check", JOURNEYS_UNCHANGED);
+      await event(buildId, "check", CHECKING_SCHEMA);
+      const workspaceTables = await extractWorkspaceSchema(workspaceOf(project));
+      const allowedTier = await effectiveTierForBuild(project, build);
+      const specKeeps = (project.specSections ?? parseSpecSections(project.spec)).whatItKeeps.map(
+        (line) => line.text
+      );
+      const schemaProblems = schemaTierProblems({
+        tables: workspaceTables,
+        allowedTier,
+        specKeeps,
+      });
+      if (schemaProblems.length > 0) {
+        await event(buildId, "check", schemaNotOk(schemaProblems.length));
+        return { ok: false, output: schemaReport(schemaProblems) };
+      }
+      await event(buildId, "check", SCHEMA_OK);
+      await recordBuildSchema(db, buildId, workspaceTables);
       await recordDependencies(db, buildId, await appDependencies(workspaceOf(project)));
       await recordAdditive(buildId, additive);
       if (!options?.skipSkillWarning) {

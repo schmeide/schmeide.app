@@ -297,6 +297,38 @@ describe("buildPrompt", () => {
     }
   );
 
+  it("includes tier data boundary rules when a project tier is provided", () => {
+    const buildWithTier = buildPrompt(
+      "initial",
+      "## Features",
+      "Add a due date",
+      [],
+      undefined,
+      [],
+      undefined,
+      undefined,
+      "build"
+    );
+    expect(buildWithTier).toContain("project tier: build");
+    expect(buildWithTier).toMatch(/medical|clinical/i);
+    expect(buildWithTier).toMatch(/unrequested personal details/i);
+
+    const guardrailsWithTier = buildPrompt(
+      "change",
+      "## Features",
+      "Add notes",
+      [],
+      undefined,
+      [],
+      undefined,
+      undefined,
+      "guardrails"
+    );
+    expect(guardrailsWithTier).toContain("project tier: guardrails");
+    expect(guardrailsWithTier).toMatch(/payment card/i);
+    expect(guardrailsWithTier).not.toMatch(/unrequested personal details/i);
+  });
+
   it("focuses on working screens first and leaves visual polish to the interface pass", () => {
     const prompt = buildPrompt("initial", "## Features", "Add a due date");
 
@@ -3193,7 +3225,19 @@ describe("with the design team off", () => {
     await env.run(activities.runAgent, { buildId: build.id });
 
     expect(calls).toHaveLength(1);
-    expect(calls[0].prompt).toBe(buildPrompt("initial", "## Features\n- notes", "spec"));
+    expect(calls[0].prompt).toBe(
+      buildPrompt(
+        "initial",
+        "## Features\n- notes",
+        "spec",
+        [],
+        undefined,
+        [],
+        undefined,
+        undefined,
+        "build"
+      )
+    );
     expect(await designOf(project.id)).toBeUndefined();
     expect(await messages(build.id)).not.toEqual(
       expect.arrayContaining([expect.stringMatching(/^Design/)])

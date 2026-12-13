@@ -65,6 +65,7 @@ export const DATA_RULES = [
       /\b(?:store|save|keep|collect|record|hold|capture)\s+(?:customer\s+|client\s+|user\s+)?(?:credit|debit|payment)\s+cards?\b/i,
       /\b(?:cvv|cvc|card\s+verification\s+value|primary\s+account\s+number|cardholder\s+pan)\b/i,
       /\b(?:bank(?:ing)?\s+(?:logins?|passwords?|credentials?|pins?)|online\s+banking\s+(?:logins?|passwords?|credentials?)|bank\s+account\s+(?:logins?|passwords?|credentials?))\b/i,
+      /^(?:card\s+numbers?|card\s+nos?|card\s+pan|card\s+expir(?:y|ation)|card\s+cvv|card\s+cvc|bank\s+login|bank\s+password|bank\s+pin)$/i,
     ],
   },
   {
@@ -90,9 +91,9 @@ export const DATA_RULES = [
     explanation:
       "This app keeps customer contact details such as names, addresses, phones, or emails.",
     patterns: [
-      /\b(?:customers?|clients?|guests?|members?|buyers?|donors?|contacts?)\s+(?:contacts?|contact\s+(?:details?|info|information|list)|names?|addresses?|home\s+addresses?|mailing\s+addresses?|street\s+addresses?|phones?|phone\s+numbers?|mobile\s+numbers?|emails?|email\s+addresses?)\b/i,
-      /\b(?:personal\s+emails?|home\s+addresses?|phone\s+numbers?|contact\s+details?|contact\s+directory|address\s+book|client\s+list|customer\s+list|customer\s+directory|mailing\s+list)\b/i,
-      /^(?:email|e\s*mail|phone|mobile|cell|telephone|home\s+address|street\s+address|mailing\s+address|postal\s+address|full\s+name|first\s+name|last\s+name|contact\s+name|customer\s+name|client\s+name|parent\s+phone|parent\s+email)$/i,
+      /\b(?:customers?|clients?|guests?|members?|buyers?|donors?|contacts?)\s+(?:contacts?|contact\s+(?:details?|info|information|list)|names?|addresses?|home\s+addresses?|mailing\s+addresses?|street\s+addresses?|phones?|phone\s+numbers?|mobile\s+numbers?|emails?|email\s+addresses?|dates?\s+of\s+birth|birth\s*dates?|birthdays?|dobs?)\b/i,
+      /\b(?:personal\s+emails?|home\s+addresses?|phone\s+numbers?|contact\s+details?|contact\s+directory|address\s+book|client\s+list|customer\s+list|customer\s+directory|mailing\s+list|dates?\s+of\s+birth|birth\s*dates?)\b/i,
+      /^(?:email|e\s*mail|phone|mobile|cell|telephone|home\s+address|street\s+address|mailing\s+address|postal\s+address|full\s+name|first\s+name|last\s+name|contact\s+name|customer\s+name|client\s+name|parent\s+phone|parent\s+email|dob|birthday|birth\s+date|date\s+of\s+birth)$/i,
     ],
   },
   {
@@ -265,7 +266,7 @@ export type CompoundDriftRule = {
   readonly groups: readonly CompoundDriftGroup[];
 };
 
-const NON_PAYMENT_CARD =
+export const NON_PAYMENT_CARD =
   /\b(?:loyalty|gift|member(?:ship)?|library|business|index|greeting|punch|stamp|key|access|time|score|flash|trading|playing|id)\s+cards?\b/i;
 
 // Compound rules catch apps that drift into a refused category across multiple items or changes

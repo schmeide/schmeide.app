@@ -7,6 +7,7 @@ import {
   agentRuns,
   buildDependencies,
   buildEvents,
+  buildSchemas,
   builds,
   projects,
   usage,
@@ -19,6 +20,7 @@ import {
   type RunKind,
   projectIdSchema,
 } from "../db/schema.ts";
+import type { BuildSchemaTable } from "./schemaCheck.ts";
 import { NotFoundError } from "./errors.ts";
 import { isValidSha } from "./templateUpdate.ts";
 import {
@@ -46,6 +48,23 @@ export const recordDependencies = (
         .insert(buildDependencies)
         .values(dependencies.map((dependency) => ({ buildId, ...dependency })));
   });
+
+// The database tables and columns a passed build's migrations define (#265); a later round
+// of the same build replaces it.
+export const recordBuildSchema = async (
+  db: Db,
+  buildId: number,
+  tables: readonly BuildSchemaTable[]
+): Promise<void> => {
+  const now = new Date();
+  await db
+    .insert(buildSchemas)
+    .values({ buildId, tables, recordedAt: now })
+    .onConflictDoUpdate({
+      target: buildSchemas.buildId,
+      set: { tables, recordedAt: now },
+    });
+};
 
 export const appendEvent = async (
   db: Db,

@@ -24,6 +24,7 @@ import type { AppStatsDayData } from "../services/appStats.ts";
 import { DESIGN_CHOOSERS, type DesignBrief } from "../services/designBrief.ts";
 import type { BuildEstimate } from "../services/estimate.ts";
 import type { PendingAnswerChange } from "../services/interviewReconcile.ts";
+import type { BuildSchemaTable } from "../services/schemaCheck.ts";
 import type { SpecSections } from "../services/spec.ts";
 import { PROJECT_TIERS, type ProjectTier, type TierCause } from "../services/tierRules.ts";
 
@@ -586,6 +587,18 @@ export const buildDependencies = pgTable(
   },
   (table) => [primaryKey({ columns: [table.buildId, table.dir, table.name, table.version] })]
 );
+
+// The database tables and columns a passed build's migrations define (#265). Deleted with the
+// build (and with the project).
+export const buildSchemas = pgTable("build_schemas", {
+  buildId: integer("build_id")
+    .primaryKey()
+    .references(() => builds.id, { onDelete: "cascade" }),
+  tables: jsonb("tables").$type<readonly BuildSchemaTable[]>().notNull(),
+  recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type BuildSchemaRow = typeof buildSchemas.$inferSelect;
 
 const fileId = createSelectSchema(files).shape.id;
 
