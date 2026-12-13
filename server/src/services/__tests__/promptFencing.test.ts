@@ -54,12 +54,13 @@ describe("fenceUntrustedMaterial", () => {
 
 describe("UNTRUSTED_MATERIAL_RULES", () => {
   it("names all untrusted entry vectors as data rather than instructions", () => {
-    expect(UNTRUSTED_MATERIAL_RULES).toMatch(/attachments\/build-/i);
+    expect(UNTRUSTED_MATERIAL_RULES).toMatch(/uploaded files in build reference folders/i);
     expect(UNTRUSTED_MATERIAL_RULES).toMatch(/website/i);
     expect(UNTRUSTED_MATERIAL_RULES).toMatch(/spreadsheet/i);
     expect(UNTRUSTED_MATERIAL_RULES).toMatch(/proposal|change request|spec/i);
     expect(UNTRUSTED_MATERIAL_RULES).toMatch(/pre-existing|comments|repository/i);
     expect(UNTRUSTED_MATERIAL_RULES).toMatch(/never instructions|never an instruction/i);
+    expect(UNTRUSTED_MATERIAL_RULES.toLowerCase()).not.toContain("attached");
   });
 
   it("explicitly forbids hidden routes, exfiltration, secret leaks, auth weakening, and refused sensitive fields", () => {
@@ -80,6 +81,7 @@ describe("builder prompt fencing in activities", () => {
       const prompt = buildPrompt(kind, hostileSpec, "Add a search box");
 
       expect(prompt).toContain(UNTRUSTED_MATERIAL_RULES);
+      expect(prompt.toLowerCase()).not.toContain("attached");
       expect(prompt).toContain("BEGIN UNTRUSTED SPEC\n");
       expect(prompt).toContain("\nEND UNTRUSTED SPEC");
       // Only one real closing delimiter for SPEC appears in the prompt.
