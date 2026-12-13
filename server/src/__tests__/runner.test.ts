@@ -64,6 +64,22 @@ describe("runnerFromEnv", () => {
     );
     expect(runner.kube.namespace).toBe("schmeide-builds");
     expect(runner.untrustedRuntimeClass).toBeUndefined();
+    expect(runner.hosting.frameAncestors).toBe("https://schmeide.app");
+  });
+
+  it("reads SCHMEIDE_FRAME_ANCESTORS when set and refuses wildcards or invalid origins", () => {
+    expect(
+      runnerFromEnv({ ...cluster, SCHMEIDE_FRAME_ANCESTORS: "  " }).hosting.frameAncestors
+    ).toBe("https://schmeide.app");
+    expect(
+      runnerFromEnv({
+        ...cluster,
+        SCHMEIDE_FRAME_ANCESTORS: "https://schmeide.app http://localhost:5173",
+      }).hosting.frameAncestors
+    ).toBe("https://schmeide.app http://localhost:5173");
+    expect(() => runnerFromEnv({ ...cluster, SCHMEIDE_FRAME_ANCESTORS: "*" })).toThrow(
+      /SCHMEIDE_FRAME_ANCESTORS/
+    );
   });
 
   it("reads SCHMEIDE_UNTRUSTED_RUNTIME_CLASS when set and ignores blank values", () => {

@@ -23,6 +23,7 @@ import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, or, sql } f
 import { pickModel, type ModelRouting, type RoutedKind } from "../agentModel.ts";
 import type { Db } from "../db/client.ts";
 import {
+  DEFAULT_FRAME_ANCESTORS,
   appHost,
   appName,
   appObjects,
@@ -37,6 +38,7 @@ import {
   type AppCopy,
 } from "../kube/apps.ts";
 import { KubeError, type Cluster, type DeploymentStatus, type Kube } from "../kube/client.ts";
+import { appHeaderProblems, withSecurityHeaders } from "../kube/headers.ts";
 import {
   buildSelector,
   LABELS,
@@ -262,6 +264,9 @@ export type Hosting = {
   readonly registry: string;
   // The shared Postgres server apps reach, such as psql-schmeide.postgres.database.azure.com.
   readonly databaseHost: string;
+  // Origin(s) allowed to frame deployed apps (Content-Security-Policy frame-ancestors).
+  // Defaults to https://schmeide.app when omitted.
+  readonly frameAncestors?: string;
 };
 
 // The files the platform owns in every app (schmeide/template AGENTS.md): the images are always
@@ -984,21 +989,37 @@ export const createActivities = (
       );
   };
 
-  // Waits until `url` and its /api/healthz answer 200.
-  const answers = (url: string, minutes: number) =>
+  // Waits until `url` and its /api/healthz answer 200. When `headerCheck` is set
+  // (Kubernetes mode), verifies `/` sends the required framing and noindex headers.
+  const answers = (
+    url: string,
+    minutes: number,
+    headerCheck?: { readonly frameAncestors: string; readonly enforce: boolean }
+  ) =>
     withHeartbeat(async (signal) => {
       const deadline = Date.now() + minutes * 60_000;
       for (;;) {
-        const statuses = await Promise.all(
+        const [root, health] = await Promise.all(
           [`${url}/`, `${url}/api/healthz`].map((target) =>
             (config.fetch ?? fetch)(target, {
               signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
-            })
-              .then((response) => response.status)
-              .catch(() => 0)
+            }).catch(() => undefined)
           )
         );
-        if (statuses.every((status) => status === 200)) return;
+        const statuses = [root?.status ?? 0, health?.status ?? 0];
+        void root?.body?.cancel();
+        void health?.body?.cancel();
+        if (root?.status === 200 && health?.status === 200) {
+          if (headerCheck) {
+            const problems = appHeaderProblems(root.headers, headerCheck.frameAncestors);
+            if (problems.length > 0) {
+              const message = `${url} answered 200 without the required security headers: ${problems.join("; ")}. Check frontend/nginx.conf and FRAME_ANCESTORS.`;
+              if (headerCheck.enforce) throw ApplicationFailure.nonRetryable(message);
+              Context.current().log.warn(message);
+            }
+          }
+          return;
+        }
         if (signal.aborted) throw new Error("deploy canceled");
         if (Date.now() > deadline) {
           throw ApplicationFailure.nonRetryable(
@@ -1586,6 +1607,10 @@ export const createActivities = (
         ["checkout", "-q", "FETCH_HEAD", "--", ...PLATFORM_FILES],
       ])
         await mustRun(project, "git", args, dir, buildId, env);
+      const nginxConfPath = join(dir, "frontend", "nginx.conf");
+      const nginxConf = await readFile(nginxConfPath, "utf8");
+      const securedNginxConf = withSecurityHeaders(nginxConf);
+      if (securedNginxConf !== nginxConf) await writeFile(nginxConfPath, securedNginxConf);
       const archive = `${dir}.tar.gz`;
       tarFlags ??= contextTarFlags(execFileSync("tar", ["--version"], { encoding: "utf8" }));
       const context = Context.current();
@@ -1694,6 +1719,7 @@ export const createActivities = (
   ): Promise<string> =>
     withHeartbeat(async () => {
       const { cluster, databases } = runner.hosting;
+      const frameAncestors = runner.hosting.frameAncestors ?? DEFAULT_FRAME_ANCESTORS;
       const app: AppCopy = {
         tenantId: project.tenantId,
         projectId: project.id,
@@ -1704,6 +1730,7 @@ export const createActivities = (
         registry: runner.hosting.registry,
         commit,
         untrustedRuntimeClass: runner.untrustedRuntimeClass,
+        frameAncestors,
       };
       await event(buildId, "deploy", `Starting ${COPY_NAMES[copy]} at ${commit.slice(0, 12)}`);
       await applyAll(cluster, tenantObjects(project.tenantId));
@@ -1730,7 +1757,7 @@ export const createActivities = (
       );
       const url = copyUrl(app);
       await event(buildId, "deploy", `Waiting for ${url} to answer`);
-      await answers(url, 5);
+      await answers(url, 5, { frameAncestors, enforce: true });
       return url;
     });
 
@@ -3432,7 +3459,12 @@ export const createActivities = (
         if (runner) {
           await runner.hosting.cluster.scale(copyPaths(project, copy).deployment, 1);
           const url = copyUrl({ host: await hostOf(project), domain: runner.hosting.domain, copy });
-          await answers(url, 5);
+          // Scaling an existing Deployment back up does not rebuild pre-#91 images, so warn
+          // instead of blocking older offline apps from coming back online.
+          await answers(url, 5, {
+            frameAncestors: runner.hosting.frameAncestors ?? DEFAULT_FRAME_ANCESTORS,
+            enforce: false,
+          });
           urls[copy] = url;
           continue;
         }

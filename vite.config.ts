@@ -21,6 +21,10 @@ export default defineConfig({
   // `make serve` runs the platform server on :3100 (see server/src/main.ts). The browser calls
   // /api on this origin, so the session cookie is first-party; the server itself has no /api.
   server: {
+    headers: {
+      "X-Frame-Options": "DENY",
+      "Content-Security-Policy": "frame-ancestors 'none'",
+    },
     proxy: {
       "/api": { target: "http://localhost:3100", rewrite: (path) => path.replace(/^\/api/, "") },
     },

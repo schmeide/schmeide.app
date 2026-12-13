@@ -25,9 +25,12 @@ export const buildApp = (
   { logger = false, allowOrigin, uploadLimits, scanner, recordUploadRefusal }: Options = {}
 ) => {
   const app = Fastify({ logger });
-  // Every answer is about one signed-in person (or one origin), so nothing may keep a copy.
+  // Every answer is about one signed-in person (or one origin), so nothing may keep a copy,
+  // and nothing may frame the platform's own responses.
   app.addHook("onRequest", async (_request, reply) => {
     reply.header("cache-control", "no-store");
+    reply.header("x-frame-options", "DENY");
+    reply.header("content-security-policy", "frame-ancestors 'none'");
   });
   // schmeide.com may post an access request, and only that. No session cookie on this route.
   app.addHook("onRequest", async (request, reply) => {
