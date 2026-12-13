@@ -6,6 +6,7 @@ import { appName } from "../utils/appName";
 import { pathTo } from "../utils/routes";
 import { AccessStep } from "./AccessStep";
 import { AddressStep } from "./AddressStep";
+import { AppInformationView } from "./AppInformationView";
 import { AppUsersView } from "./AppUsersView";
 import { CopiesStep } from "./CopiesStep";
 import { canDelete, DeleteProject } from "./DeleteProject";
@@ -23,7 +24,8 @@ import { Versions } from "./Versions";
 import stepStyles from "./Step.module.css";
 import styles from "./ProjectWorkspace.module.css";
 
-export type ProjectView = "overview" | "changes" | "versions" | "users" | "settings";
+export type ProjectView =
+  "overview" | "changes" | "versions" | "users" | "information" | "settings";
 
 type Props = {
   readonly view: ProjectView;
@@ -112,6 +114,14 @@ export function ProjectWorkspace({
           </li>
           <li>
             <Link
+              to={pathTo("projectInformation", { id: project.id })}
+              aria-current={view === "information" ? "page" : undefined}
+            >
+              {copy.project.views.information}
+            </Link>
+          </li>
+          <li>
+            <Link
               to={pathTo("projectSettings", { id: project.id })}
               aria-current={view === "settings" ? "page" : undefined}
             >
@@ -167,6 +177,8 @@ export function ProjectWorkspace({
       )}
 
       {view === "users" && <AppUsersView project={project} />}
+
+      {view === "information" && <AppInformationView project={project} />}
 
       {view === "settings" && (
         // Each section saves by itself, in the order of #56. A rename starts the page title over,

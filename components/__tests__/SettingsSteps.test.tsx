@@ -277,13 +277,18 @@ describe("CopiesStep", () => {
     renderWithApi(<CopiesStep project={liveProject} />, {});
 
     const section = screen.getByRole("region", { name: copy.project.copies.title });
-    expect(within(section).getByText(copy.project.copies.informationNote)).toBeVisible();
+    const infoLink = within(section).getByRole("link", {
+      name: copy.project.copies.manageInformation,
+    });
+    expect(infoLink).toHaveAttribute("href", "/projects/7/information");
 
     const button = within(section).getByRole("button", { name: copy.project.copies.downloadCode });
     await userEvent.click(button);
 
     expect(button).toBeDisabled();
-    expect(within(section).getByRole("status")).toHaveTextContent(copy.project.copies.preparing);
+    expect(within(button.parentElement!).getByRole("status")).toHaveTextContent(
+      copy.project.copies.preparing
+    );
     expect(fetchMock).toHaveBeenCalledWith("/api/projects/7/code.zip", {
       credentials: "include",
       headers: { [BUSINESS_HEADER]: "42" },
@@ -300,12 +305,69 @@ describe("CopiesStep", () => {
     );
 
     await waitFor(() =>
-      expect(within(section).getByRole("status")).toHaveTextContent(copy.project.copies.ready)
+      expect(within(button.parentElement!).getByRole("status")).toHaveTextContent(
+        copy.project.copies.ready
+      )
     );
     expect(button).toBeEnabled();
     expect(createObjectURL).toHaveBeenCalledTimes(1);
     expect(clickSpy).toHaveBeenCalledTimes(1);
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:code-zip");
+    expect(document.querySelectorAll('[data-variant="primary"]')).toHaveLength(0);
+  });
+
+  it("downloads the information zip with preparing and ready states and zero primary buttons", async () => {
+    chooseBusiness(42);
+    let resolveFetch!: (response: Response) => void;
+    const fetchMock = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const createObjectURL = vi.fn(() => "blob:data-zip");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal("URL", { ...URL, createObjectURL, revokeObjectURL });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    renderWithApi(<CopiesStep project={liveProject} />, {});
+
+    const section = screen.getByRole("region", { name: copy.project.copies.title });
+    const button = within(section).getByRole("button", {
+      name: copy.project.copies.downloadInformation,
+    });
+    await userEvent.click(button);
+
+    expect(button).toBeDisabled();
+    expect(within(button.parentElement!).getByRole("status")).toHaveTextContent(
+      copy.project.copies.preparing
+    );
+    expect(fetchMock).toHaveBeenCalledWith("/api/projects/7/data.zip", {
+      credentials: "include",
+      headers: { [BUSINESS_HEADER]: "42" },
+    });
+
+    resolveFetch(
+      new Response(new Uint8Array([0x50, 0x4b, 0x03, 0x04]), {
+        status: 200,
+        headers: {
+          "content-type": "application/zip",
+          "content-disposition": 'attachment; filename="invoices-data.zip"',
+        },
+      })
+    );
+
+    await waitFor(() =>
+      expect(within(button.parentElement!).getByRole("status")).toHaveTextContent(
+        copy.project.copies.ready
+      )
+    );
+    expect(button).toBeEnabled();
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:data-zip");
     expect(document.querySelectorAll('[data-variant="primary"]')).toHaveLength(0);
   });
 
@@ -332,7 +394,7 @@ describe("CopiesStep", () => {
       "This app has no built code to download yet."
     );
     expect(button).toBeEnabled();
-    expect(screen.getByRole("status")).toHaveTextContent("");
+    expect(within(button.parentElement!).getByRole("status")).toHaveTextContent("");
   });
 
   it("shows a fallback error message when the download request throws", async () => {
