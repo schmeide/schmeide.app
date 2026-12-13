@@ -80,9 +80,9 @@ describe("MovingOverChecklist", () => {
     ).toHaveAttribute("href", "/help?project=7&subject=Help+moving+information+into+Invoices");
     expect(
       within(section).getByRole("link", {
-        name: copy.project.movingOver.actions.openSettingsCopies,
+        name: copy.project.movingOver.actions.openInformation,
       })
-    ).toHaveAttribute("href", "/projects/7/settings#copies");
+    ).toHaveAttribute("href", "/projects/7/information");
 
     // Notes for running alongside and switching over.
     expect(

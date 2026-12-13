@@ -16,6 +16,7 @@ const table = {
   projectChanges: { path: "/projects/:id/changes", access: "business" },
   projectVersions: { path: "/projects/:id/versions", access: "business" },
   projectUsers: { path: "/projects/:id/users", access: "business" },
+  projectInformation: { path: "/projects/:id/information", access: "business" },
   projectSettings: { path: "/projects/:id/settings", access: "business" },
   usage: { path: "/usage", access: "business" },
   billing: { path: "/billing", access: "business" },

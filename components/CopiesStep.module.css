@@ -1,12 +1,16 @@
+.group {
+  display: grid;
+  gap: var(--space-s);
+}
+
 .status {
   color: var(--color-muted);
 }
 
 .error {
-  margin-top: var(--space-s);
+  margin-top: var(--space-xs);
 }
 
-.note {
-  margin-bottom: 0;
-  color: var(--color-muted);
+.manageLink {
+  margin: var(--space-m) 0 0;
 }

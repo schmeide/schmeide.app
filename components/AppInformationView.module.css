@@ -1,0 +1,410 @@
+.root {
+  display: grid;
+  gap: var(--space-m);
+  min-width: 0;
+}
+
+.root > * {
+  min-width: 0;
+}
+
+.emptyNotice {
+  margin: var(--space-m) 0 0;
+  padding: 0.75rem var(--space-m);
+  background: var(--color-inset);
+  border-radius: var(--radius-input);
+  box-shadow: inset 4px 0 0 var(--color-accent);
+}
+
+.tableList,
+.copyList {
+  display: grid;
+  gap: var(--space-s);
+  margin: var(--space-m) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tableCard,
+.copyCard {
+  display: grid;
+  gap: var(--space-s);
+  min-width: 0;
+  padding: var(--space-m);
+  background: var(--color-inset);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-input);
+}
+
+.tableCard[data-selected="true"] {
+  border-color: var(--color-accent);
+}
+
+.tableCardHeader {
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.tableCardInfo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-xs) var(--space-m);
+}
+
+.tableLabel {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.rowCount {
+  color: var(--color-muted);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.planNote {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+
+.downloadAllBlock {
+  margin-top: var(--space-m);
+  padding-top: var(--space-m);
+  border-top: 2px solid var(--color-border);
+}
+
+.status {
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+
+.status:empty {
+  display: none;
+}
+
+.controlField,
+.searchField,
+.fileField {
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.controlField {
+  max-width: 24rem;
+}
+
+.select {
+  width: 100%;
+  min-height: var(--hit-target);
+  padding: 0 var(--space-m);
+  background: var(--color-field);
+  border: 2px solid var(--color-field-border);
+  border-radius: var(--radius-input);
+  color: inherit;
+  font: inherit;
+}
+
+.singleTableNote {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+
+.importBlock {
+  display: grid;
+  gap: var(--space-s);
+  min-width: 0;
+  margin-top: var(--space-m);
+  padding-top: var(--space-m);
+  border-top: 2px solid var(--color-border);
+}
+
+.subheading {
+  margin: 0;
+  font-size: var(--text-lead);
+}
+
+.stepRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-xs) var(--space-m);
+}
+
+.fileSummary,
+.readySummary {
+  margin: 0;
+  font-weight: 600;
+}
+
+.mappingList {
+  display: grid;
+  gap: var(--space-s);
+}
+
+.mappingRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+  align-items: center;
+  gap: var(--space-s) var(--space-m);
+  min-width: 0;
+  padding: var(--space-s) var(--space-m);
+  background: var(--color-inset);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-input);
+}
+
+.mappingRow[data-unmatched="true"] {
+  background: var(--color-warning-bg);
+  border-color: var(--color-warning);
+}
+
+.mappingSource {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-s);
+  min-width: 0;
+}
+
+.sourceHeader {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.unmatchedBadge,
+.badge {
+  display: inline-block;
+  padding: 0.125rem var(--space-s);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-badge);
+  color: var(--color-fg);
+  font-size: var(--text-label);
+  font-weight: 600;
+}
+
+.unmatchedBadge {
+  background: var(--color-inset);
+  border-color: var(--color-warning);
+}
+
+/* Tables scroll inside their own container so 320px viewports never scroll horizontally. */
+.tableScroll {
+  overflow-x: auto;
+  max-width: 100%;
+  background: var(--color-inset);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-input);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-small);
+}
+
+.table th,
+.table td {
+  padding: var(--space-s) var(--space-m);
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--color-border);
+  overflow-wrap: anywhere;
+}
+
+.table thead th {
+  color: var(--color-muted);
+  font-size: var(--text-label);
+  font-weight: 700;
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.problemsBox {
+  display: grid;
+  gap: var(--space-s);
+  padding: var(--space-m);
+  background: var(--color-warning-bg);
+  border-radius: var(--radius-input);
+  box-shadow: inset 4px 0 0 var(--color-warning);
+}
+
+.problemsHeading {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 700;
+}
+
+.problemsList {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  padding-left: var(--space-gutter);
+  font-size: var(--text-small);
+}
+
+.checkboxLabel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-s);
+  min-height: var(--hit-target);
+  cursor: pointer;
+}
+
+/* Override the global full-width input rule so the checkbox stays compact. */
+.checkboxLabel input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  min-height: 0;
+  padding: 0;
+  accent-color: var(--color-accent);
+}
+
+.successBanner {
+  margin: var(--space-m) 0 0;
+  padding: 0.75rem var(--space-m);
+  background: var(--color-inset);
+  border-radius: var(--radius-input);
+  box-shadow: inset 4px 0 0 var(--color-success);
+  font-weight: 600;
+}
+
+.undoCard {
+  display: grid;
+  gap: var(--space-xs);
+  margin-top: var(--space-m);
+  padding: var(--space-m);
+  background: var(--color-inset);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-input);
+}
+
+.undoText {
+  margin: 0;
+  font-size: var(--text-small);
+}
+
+.browseControls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: var(--space-m);
+  align-items: end;
+  margin-bottom: var(--space-m);
+}
+
+.searchRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-s);
+}
+
+.searchRow input {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-s) var(--space-m);
+  margin-top: var(--space-m);
+}
+
+.pageMeta {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.pageButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-s);
+}
+
+.copyRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-s) var(--space-m);
+}
+
+.copyMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-s);
+  min-width: 0;
+}
+
+.copyDate {
+  font-weight: 700;
+}
+
+.copySize {
+  color: var(--color-muted);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.confirmWarning {
+  display: grid;
+  gap: var(--space-s);
+  padding: var(--space-m);
+  background: var(--color-warning-bg);
+  border-radius: var(--radius-input);
+  box-shadow: inset 4px 0 0 var(--color-warning);
+  overflow-wrap: anywhere;
+}
+
+.confirmWarning p {
+  margin: 0;
+}
+
+.confirmTitle {
+  font-weight: 700;
+}
+
+.versionsLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--hit-target);
+  padding: 0.75rem 1.25rem;
+  border: 2px solid var(--color-accent);
+  border-radius: var(--radius-button);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .versionsLink:hover {
+    background: var(--color-hover);
+  }
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

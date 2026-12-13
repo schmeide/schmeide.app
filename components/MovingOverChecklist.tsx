@@ -90,10 +90,10 @@ function MovingOverStepItem({
         {stepId === "import_data" && (
           <>
             <Link
-              to={`${pathTo("projectSettings", { id: projectId })}#copies`}
+              to={pathTo("projectInformation", { id: projectId })}
               className={styles.actionLink}
             >
-              {copyOf.actions.openSettingsCopies}
+              {copyOf.actions.openInformation}
             </Link>
             <Link
               to={helpPath({

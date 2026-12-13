@@ -827,6 +827,7 @@ describe("ProjectPage designer", () => {
       ["Designer", "/projects/7", "true"],
       ["Versions", "/projects/7/versions", null],
       ["Your users", "/projects/7/users", null],
+      ["Information", "/projects/7/information", null],
       ["Settings", "/projects/7/settings", null],
     ]);
     expect(
@@ -867,6 +868,17 @@ describe("ProjectPage designer", () => {
     await userEvent.click(screen.getByRole("link", { name: copy.project.views.settings }));
     expect(screen.queryByRole("navigation", { name: copy.project.designer.tabsLabel })).toBeNull();
     expect(screen.queryByTitle(copy.project.designer.frameTitle("Invoices"))).toBeNull();
+
+    await userEvent.click(screen.getByRole("link", { name: copy.project.views.information }));
+    expect(window.location.pathname).toBe("/projects/7/information");
+    expect(
+      within(screen.getByRole("navigation", { name: copy.project.views.label })).getByRole("link", {
+        name: copy.project.views.information,
+      })
+    ).toHaveAttribute("aria-current", "page");
+    await waitFor(() =>
+      expect(document.title).toBe(copy.pageTitle(copy.project.viewTitle("Information", "Invoices")))
+    );
   });
 
   it.each(["overview", "changes"] as const)(

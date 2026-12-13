@@ -64,6 +64,14 @@ describe("the route table", () => {
     expect(pathTo("projectUsers", { id: 7 })).toBe("/projects/7/users");
   });
 
+  it("has the information view of a project, titled", () => {
+    const match = matchRoute("/projects/7/information");
+    expect(match?.route.name).toBe("projectInformation");
+    expect(match?.route.title).toBe("Information");
+    expect(match?.route.access).toBe("business");
+    expect(pathTo("projectInformation", { id: 7 })).toBe("/projects/7/information");
+  });
+
   it("matches nothing for an unknown address or an id that is not a number", () => {
     expect(matchRoute("/nowhere")).toBeNull();
     expect(matchRoute("/projects/abc")).toBeNull();

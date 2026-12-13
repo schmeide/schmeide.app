@@ -62,6 +62,7 @@ export const copy = {
     projectChanges: "Changes",
     projectVersions: "Versions",
     projectUsers: "Your users",
+    projectInformation: "Information",
     projectSettings: "Settings",
     usage: "Usage",
     billing: "Billing",
@@ -1078,6 +1079,7 @@ export const copy = {
       changes: "Changes",
       versions: "Versions",
       users: "Your users",
+      information: "Information",
       settings: "Settings",
     },
     viewTitle: (view: string, name: string) => `${view} · ${name}`,
@@ -1635,7 +1637,7 @@ export const copy = {
         undo: "Undo",
         justMe: "Just me",
         openSettingsAddress: "Open address settings",
-        openSettingsCopies: "Open copies and backups",
+        openInformation: "Import your information",
         openSettingsAccess: "Open access settings",
         askForImportHelp: "Ask for help moving your information",
       },
@@ -1916,15 +1918,155 @@ export const copy = {
       removing: "Removing…",
       removedConfirm: (email: string) => `Removed ${email}`,
     },
+    // "Information" view (#58): import spreadsheets, browse rows, download copies, and restore preview.
+    information: {
+      unavailableTitle: "Could not load your app's information",
+      retry: "Try again",
+      emptyTitle: "Nothing stored yet",
+      emptyNoTables:
+        "Your app does not have any lists set up yet. Once it starts keeping records, they will show up here so you can import spreadsheets, view rows, and download copies.",
+      emptyNoRows:
+        "Nothing stored yet. Import a spreadsheet below to bring your existing records in, or start adding them in your app.",
+      overview: {
+        title: "What your app keeps",
+        intro: "Each list your app stores, with a copy you can download anytime.",
+        rowsCount: (count: number) =>
+          count === 1 ? "1 row" : `${count.toLocaleString("en-US")} rows`,
+        viewList: "View list",
+        viewingList: "Viewing",
+        downloadTable: "Download spreadsheet (.csv)",
+        downloadTableLabel: (label: string) => `Download ${label} as a spreadsheet (.csv)`,
+        downloadAll: "Download everything in one file",
+        preparing: "Preparing download…",
+        ready: "Download ready.",
+        tableFailed: "Could not prepare that spreadsheet download. Try again in a moment.",
+        allFailed: "Could not prepare your download right now. Try again in a moment.",
+      },
+      importSection: {
+        title: "Import from a spreadsheet",
+        intro:
+          "Bring rows in from a CSV or Excel (.xlsx) spreadsheet. You can check how columns line up and fix any problems before anything is saved.",
+        tableSelectLabel: "Which list to import into",
+        singleTableNote: (label: string) => `Importing into ${label}.`,
+        stepUploadTitle: "1. Upload a spreadsheet",
+        fileLabel: "Choose a spreadsheet (.csv or .xlsx)",
+        uploading: "Uploading spreadsheet…",
+        previewing: "Checking your spreadsheet…",
+        updatingPreview: "Updating preview…",
+        chooseDifferentFile: "Choose a different file",
+        stepMatchTitle: "2. Match columns",
+        fileSummary: (fileName: string, totalRows: number) =>
+          totalRows === 1
+            ? `${fileName} · 1 row found`
+            : `${fileName} · ${totalRows.toLocaleString("en-US")} rows found`,
+        dontImport: "Don't import",
+        requiredSuffix: " (required)",
+        unmatchedBadge: "Not matched",
+        unmatchedNotice: (count: number) =>
+          count === 1
+            ? "1 column could not be matched automatically. Choose where it should go or leave it on Don't import."
+            : `${count} columns could not be matched automatically. Choose where each should go or leave it on Don't import.`,
+        missingRequiredNotice: (labels: readonly string[]) =>
+          `Match these required columns before importing: ${labels.join(", ")}.`,
+        matchColumnLabel: (header: string) => `Match spreadsheet column ${header}`,
+        spreadsheetColumnHeading: "Spreadsheet column",
+        appColumnHeading: "App column",
+        stepPreviewTitle: "3. Preview and check for problems",
+        previewCaption: "Preview of rows to import",
+        truncatedNote: "Showing a preview of the first rows from your spreadsheet.",
+        readySummary: (validCount: number, problemCount: number) => {
+          const validText =
+            validCount === 1
+              ? "1 row ready to import"
+              : `${validCount.toLocaleString("en-US")} rows ready to import`;
+          if (problemCount === 0) return `${validText}.`;
+          const problemText =
+            problemCount === 1
+              ? "1 row has a problem"
+              : `${problemCount.toLocaleString("en-US")} rows have problems`;
+          return `${validText}, ${problemText}.`;
+        },
+        noMatchedColumns: "Match at least one column above to preview your rows.",
+        noRowsInFile: "This spreadsheet has no data rows to import.",
+        problemsHeading: "Problems found",
+        problemRow: (rowNumber: number, columnLabel: string, message: string) =>
+          `Row ${rowNumber} · ${columnLabel}: ${message}`,
+        skipProblemsLabel: "Skip rows with problems and import the rest",
+        stepImportTitle: "4. Import",
+        importButton: (count: number) =>
+          count === 1 ? "Import 1 row" : `Import ${count.toLocaleString("en-US")} rows`,
+        importButtonEmpty: "Import rows",
+        importing: "Importing…",
+        importSuccess: (inserted: number, skipped: number) => {
+          const added =
+            inserted === 1 ? "1 row imported" : `${inserted.toLocaleString("en-US")} rows imported`;
+          if (skipped === 0) return `${added}.`;
+          const skippedText =
+            skipped === 1 ? "1 row skipped" : `${skipped.toLocaleString("en-US")} rows skipped`;
+          return `${added} (${skippedText}).`;
+        },
+        undoTitle: "Undo last import",
+        undoSummary: (fileName: string, inserted: number, skipped: number) => {
+          const added =
+            inserted === 1 ? "1 row imported" : `${inserted.toLocaleString("en-US")} rows imported`;
+          const skippedPart =
+            skipped > 0
+              ? skipped === 1
+                ? ", 1 row skipped"
+                : `, ${skipped.toLocaleString("en-US")} rows skipped`
+              : "";
+          return `Last import from ${fileName}: ${added}${skippedPart}.`;
+        },
+        undoButton: "Undo this import",
+        undoing: "Removing imported rows…",
+        undoSuccess: (removed: number) =>
+          removed === 1
+            ? "Removed 1 imported row."
+            : `Removed ${removed.toLocaleString("en-US")} imported rows.`,
+      },
+      browse: {
+        title: "View stored information",
+        tableSelectLabel: "List to view",
+        searchLabel: (label: string) => `Search ${label}`,
+        searchPlaceholder: "Search rows…",
+        clearSearch: "Clear",
+        tableCaption: (label: string) => `Rows stored in ${label}`,
+        emptyTable: (label: string) => `No rows stored in ${label} yet.`,
+        emptySearch: (query: string) => `No rows match “${query}”.`,
+        showing: (start: number, end: number, total: number) =>
+          `Showing ${start.toLocaleString("en-US")}–${end.toLocaleString("en-US")} of ${total.toLocaleString("en-US")}`,
+        previous: "Previous",
+        next: "Next",
+        emptyCell: "—",
+        booleanTrue: "Yes",
+        booleanFalse: "No",
+      },
+      copies: {
+        title: "Saved copies",
+        intro:
+          "Schmeide saves copies of your app's stored information automatically before updates go live and on a regular schedule.",
+        empty:
+          "No saved copies yet. Copies appear here automatically once your app is running and updated.",
+        versionBadge: (version: number) => `Version ${version}`,
+        restoreButton: (date: string) => `Restore from ${date}`,
+        warningTitle: (date: string) => `Restore your information from ${date}?`,
+        warningBody: (date: string) =>
+          `Restoring from ${date} replaces everything currently stored in your app with that copy. Everything entered since ${date} will be lost. Download a copy of your current information first if you might need it.`,
+        goToVersions: "Go to Versions to restore",
+        cancelRestore: "Cancel",
+      },
+    },
     copies: {
       title: "Take a copy",
       intro:
-        "Download a zip file of your app’s code as it is built today, so you always hold a copy of your own.",
+        "Download a zip file of your app’s code or stored information as it is today, so you always hold a copy of your own.",
       downloadCode: "Download your code",
+      downloadInformation: "Download your information",
       preparing: "Preparing your download…",
       ready: "Download ready.",
       failed: "Could not download your code right now. Try again in a moment.",
-      informationNote: "Downloading a copy of your app’s stored information is coming soon.",
+      informationFailed: "Could not download your information right now. Try again in a moment.",
+      manageInformation: "Import or view your information",
     },
     offline: {
       title: "Take the app offline",

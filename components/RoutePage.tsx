@@ -37,11 +37,12 @@ const pages: Readonly<Record<RouteName, (params: RouteParams) => ReactNode>> = {
   apps: () => <ProjectList />,
   start: () => <StartPage />,
   startExisting: () => <TodayPage />,
-  // One key for the five views, so moving between them keeps the page and what was typed.
+  // One key for the six views, so moving between them keeps the page and what was typed.
   project: ({ id }) => <ProjectPage key={id} id={id} view="overview" />,
   projectChanges: ({ id }) => <ProjectPage key={id} id={id} view="changes" />,
   projectVersions: ({ id }) => <ProjectPage key={id} id={id} view="versions" />,
   projectUsers: ({ id }) => <ProjectPage key={id} id={id} view="users" />,
+  projectInformation: ({ id }) => <ProjectPage key={id} id={id} view="information" />,
   projectSettings: ({ id }) => <ProjectPage key={id} id={id} view="settings" />,
   usage: () => <UsagePage />,
   billing: placeholder("billing"),
