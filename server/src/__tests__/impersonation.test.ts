@@ -256,7 +256,7 @@ describe("the audit trail", () => {
   it("names the admin on every customer write, walked so a new one is covered unlisted", async () => {
     const { admin, cookie } = await viewing();
     // Not built on `signedIn`: they act on no business, and are tested on their own.
-    const outside = ["invites.accept", "impersonation.stop"];
+    const outside = ["invites.accept", "impersonation.stop", "support.reportApp"];
     const mutations = mutationPaths.filter(
       (path) => !path.startsWith("admin.") && !outside.includes(path)
     );

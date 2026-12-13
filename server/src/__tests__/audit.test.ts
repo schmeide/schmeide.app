@@ -90,6 +90,7 @@ const walkInputs = async (): Promise<Readonly<Record<string, unknown>>> => {
     "admin.admins.grant": { email: anEmail(), reason },
     "admin.admins.revoke": { email: leavingAdmin.email, reason },
     "admin.review.close": { id: review.id, disposition: "no_action", reason },
+    "admin.support.setNotice": { message: "Builds are slower than usual right now." },
   };
 };
 

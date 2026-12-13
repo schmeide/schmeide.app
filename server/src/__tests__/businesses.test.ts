@@ -53,7 +53,13 @@ beforeEach(() => {
 });
 
 // The procedures anyone may call. Everything else needs a signed-in, approved caller.
-const OPEN = ["session.get", "invites.get", "invites.accept"];
+const OPEN = [
+  "session.get",
+  "invites.get",
+  "invites.accept",
+  "support.notice",
+  "support.reportApp",
+];
 // Every procedure but the admin ones and stopping a view as someone, which admin.test.ts walks on
 // their own.
 const customerPaths = procedurePaths.filter(
@@ -129,6 +135,15 @@ const everyCall = (id: number, buildId: number): Readonly<Record<string, unknown
   "builds.removeQueued": { buildId },
   "builds.picture": { buildId, width: "desktop" },
   "builds.acceptance": { buildId },
+  "support.notice": undefined,
+  "support.sendHelp": { subject: "Help", message: "Something broke", projectId: id },
+  "support.recordUnbuildable": { description: "A native iOS game", source: "start" },
+  "support.reportApp": {
+    appUrl: "https://example.apps.test",
+    reason: "other",
+    details: "Walk check",
+    replyEmail: "reporter@example.com",
+  },
 });
 const takesAnId = (input: unknown) => typeof input === "object" && input !== null;
 // The caller's own account: about the person, never a project or build.
@@ -149,7 +164,7 @@ describe("every procedure", () => {
     expect(Object.keys(everyCall(1, 1)).sort()).toEqual([...customerPaths].sort());
   });
 
-  it("answers UNAUTHORIZED to a signed-out caller, except the three open ones", async () => {
+  it("answers UNAUTHORIZED to a signed-out caller, except the open ones", async () => {
     const owner = await aSignedInPerson(app, deps);
     const { project, build } = await aBuiltProject(owner.tenantId);
     start.mockClear();
@@ -190,6 +205,7 @@ describe("every procedure", () => {
           takesAnId(calls[path]) &&
           path !== "projects.create" &&
           path !== "setup.createBusiness" &&
+          path !== "support.recordUnbuildable" &&
           !ownBusiness(path)
       );
       expect(scoped.length).toBeGreaterThan(15);

@@ -9,6 +9,7 @@ import {
   adminListSchema,
   ADMIN_ROLE,
   answerQuestionSchema,
+  appReportSchema,
   auditQuerySchema,
   buildIdSchema,
   pictureSchema,
@@ -19,6 +20,7 @@ import {
   editPlanItemSchema,
   eventsQuerySchema,
   fileIdSchema,
+  helpMessageSchema,
   impersonateSchema,
   inviteTokenSchema,
   newBusinessSchema,
@@ -34,12 +36,15 @@ import {
   renameFileSchema,
   renameProjectSchema,
   setFeaturesSchema,
+  setSupportNoticeSchema,
   signInMethodIdSchema,
   sessions,
   tenantIdSchema,
+  unbuildableRequestSchema,
   usageQuerySchema,
   users,
 } from "./db/schema.ts";
+import { clientAddress } from "./services/accessRequests.ts";
 import {
   acceptInvite,
   approveAccess,
@@ -98,6 +103,7 @@ import {
   InterviewUnavailableError,
   NotFoundError,
   ReaderUnavailableError,
+  TooManyRequestsError,
 } from "./services/errors.ts";
 import type { FileReader } from "./services/fileReader.ts";
 import type { FileStore } from "./services/fileStore.ts";
@@ -174,6 +180,14 @@ import {
   stopProject,
   type Deps,
 } from "./services/projects.ts";
+import {
+  getSupportNotice,
+  recordUnbuildableRequest,
+  sendHelpMessage,
+  setSupportNotice,
+  submitAppReport,
+  type HelpMessageNotifier,
+} from "./services/support.ts";
 
 // What the process holds for every request.
 export type AppContext = Deps &
@@ -195,6 +209,8 @@ export type AppContext = Deps &
     readonly buildsAdminsOnly?: boolean;
     // The design team (SCHMEIDE_DESIGN_TEAM); absent is off.
     readonly designTeam?: boolean;
+    // Outbound support inbox notifier for help messages (#90, ready for #88).
+    readonly notifyHelpMessage?: HelpMessageNotifier;
   };
 
 // Whether this caller may build: never with builds off, and with builds for admins only, only a
@@ -204,6 +220,8 @@ const canBuild = (ctx: AppContext, person: Person): boolean =>
 
 export type Context = AppContext & {
   readonly headers: Headers;
+  // Client IP from the proxy or socket, for rate-limiting public mutations.
+  readonly clientIp?: string;
   // Cookies to set on the answer: sent only when every call in the request succeeded (app.ts),
   // so a session an audit row failed to record never reaches the browser.
   readonly responseCookies: string[];
@@ -236,6 +254,8 @@ const procedure = t.procedure.use(async ({ next }) => {
       throw new TRPCError({ code: "CONFLICT", message: cause.message, cause });
     if (cause instanceof ForbiddenError)
       throw new TRPCError({ code: "FORBIDDEN", message: cause.message, cause });
+    if (cause instanceof TooManyRequestsError)
+      throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: cause.message, cause });
     if (cause instanceof BusinessSuspendedError) throw suspended();
     // The UI falls back to typed requests, or offers to try again.
     if (cause instanceof InterviewUnavailableError || cause instanceof ReaderUnavailableError)
@@ -556,6 +576,14 @@ export const appRouter = t.router({
     usage: t.router({
       summary: admin.input(usageQuerySchema).query(({ ctx, input }) => usageSummary(ctx.db, input)),
     }),
+    // Known-problem notice shown at the top of the help page (#90).
+    support: t.router({
+      setNotice: adminMutation("support.notice.set")
+        .input(setSupportNoticeSchema)
+        .mutation(({ ctx, input }) =>
+          setSupportNotice(ctx.db, ctx.audit, ctx.person.id, input.message)
+        ),
+    }),
     impersonation: t.router({
       // Switches the caller to a session as the person, for an hour at most (services/auth.ts).
       // Not another admin, not themselves; from inside a view the caller is no admin at all.
@@ -809,6 +837,37 @@ export const appRouter = t.router({
     ),
     // The version's home page as a WebP data URL, or null; services/pictures.ts.
     picture: onBuild(pictureSchema).query(({ ctx, input }) => getPicture(ctx.db, input)),
+  }),
+  // Help messages (#67), unbuildable requests (#48, #80), public app reports (#68), and
+  // the known-problem notice (#90); see services/support.ts.
+  support: t.router({
+    notice: open.query(({ ctx }) => getSupportNotice(ctx.db)),
+    sendHelp: signedIn
+      .input(helpMessageSchema)
+      .mutation(({ ctx, input }) =>
+        sendHelpMessage(
+          ctx.db,
+          input,
+          { userId: ctx.person.id, email: ctx.person.email, tenantId: ctx.tenantId },
+          { notify: ctx.notifyHelpMessage }
+        )
+      ),
+    recordUnbuildable: signedIn.input(unbuildableRequestSchema).mutation(({ ctx, input }) =>
+      recordUnbuildableRequest(ctx.db, input, {
+        userId: ctx.person.id,
+        tenantId: ctx.tenantId,
+      })
+    ),
+    reportApp: open
+      .input(appReportSchema)
+      .mutation(({ ctx, input }) =>
+        submitAppReport(
+          ctx.db,
+          input,
+          ctx.clientIp ?? clientAddress(ctx.headers.get("x-forwarded-for") ?? undefined, "unknown"),
+          { dataDir: ctx.dataDir }
+        )
+      ),
   }),
 });
 

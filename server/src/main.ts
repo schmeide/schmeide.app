@@ -34,6 +34,7 @@ import { sweepExpired } from "./services/retention.ts";
 import { createSiteFetcher } from "./services/siteFetcher.ts";
 import { createSummaries } from "./services/summaries.ts";
 import { createSummarizer } from "./services/summarizer.ts";
+import { logHelpMessage } from "./services/support.ts";
 import { createWebsiteReader } from "./services/websiteReader.ts";
 import { createHealthServer, parseBuilds, parseRole } from "./role.ts";
 import { checkRunner, parseRunner, refuseDesignTeam, runnerFromEnv } from "./runner.ts";
@@ -241,6 +242,7 @@ const startApi = (authConfig: AuthConfig) => {
       providers,
       designTeam: config.designTeam,
       buildsAdminsOnly: builds === "admins",
+      notifyHelpMessage: logHelpMessage,
     },
     {
       logger: true,

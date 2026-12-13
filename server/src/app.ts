@@ -2,6 +2,7 @@ import { fastifyTRPCPlugin } from "@trpc/server/adapters/fastify";
 import { fromNodeHeaders } from "better-auth/node";
 import Fastify from "fastify";
 import { ACCESS_REQUEST_PATH, MARKETING_ORIGIN, registerAccessRequests } from "./accessRequests.ts";
+import { clientAddress } from "./services/accessRequests.ts";
 import { registerPlans } from "./plans.ts";
 import { appRouter, BUSINESS_HEADER, type AppContext, type Context } from "./router.ts";
 import { AUTH_PATH, AUTH_PATHS_WHILE_IMPERSONATING, currentPerson } from "./services/auth.ts";
@@ -68,10 +69,11 @@ export const buildApp = (
       createContext: ({
         req,
       }: {
-        req: { headers: Parameters<typeof fromNodeHeaders>[0] };
+        req: { headers: Parameters<typeof fromNodeHeaders>[0]; ip?: string };
       }): Context => ({
         ...context,
         headers: fromNodeHeaders(req.headers),
+        clientIp: clientAddress(req.headers["x-forwarded-for"], req.ip ?? "unknown"),
         responseCookies: [],
       }),
       // Cookies a procedure set (starting or stopping a view as someone), only when nothing failed.
