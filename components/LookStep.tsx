@@ -20,6 +20,7 @@ export function LookStep({ project, mode = "live" }: Props) {
     trpc.design.pick.mutationOptions({
       onSettled: async () => {
         await queryClient.invalidateQueries({ queryKey: trpc.design.pathKey() });
+        await queryClient.invalidateQueries({ queryKey: trpc.mockups.pathKey() });
         await refresh();
       },
     })

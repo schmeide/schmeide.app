@@ -288,6 +288,7 @@ export const agentRunKind = pgEnum("agent_run_kind", [
   "acceptance",
   "ask",
   "interface",
+  "mockup",
 ]);
 
 // A plain-language account of a build, written as it runs from its events (services/summaries.ts).
@@ -353,6 +354,32 @@ export const projectDesigns = pgTable("project_designs", {
   chosenBy: designChooser("chosen_by").notNull(),
   brief: jsonb("brief").$type<DesignBrief>().notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+});
+
+export type MockupScreenStatus = "ready" | "failed";
+
+export type MockupScreen = {
+  readonly id: string;
+  readonly name: string;
+  readonly layoutNote: string;
+  readonly html: string | null;
+  readonly status: MockupScreenStatus;
+  readonly error?: string | null;
+};
+
+// Pre-build static HTML mockups of the app's main screens (#343), keyed by a SHA-256 hash of the
+// spec and chosen look so edits to either mark the mockups out of date automatically.
+export const projectMockups = pgTable("project_mockups", {
+  projectId: integer("project_id")
+    .primaryKey()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  specHash: text("spec_hash").notNull(),
+  screens: jsonb("screens").$type<readonly MockupScreen[]>().notNull(),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .notNull()
     .defaultNow()

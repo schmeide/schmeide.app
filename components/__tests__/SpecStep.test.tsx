@@ -295,4 +295,36 @@ describe("SpecStep", () => {
 
     release({ project: aProject({ status: "building" }) });
   });
+
+  it("renders MockupsStep after LookStep and before Approve and build when design team is enabled", async () => {
+    const project = aProject({
+      status: "spec_ready",
+      spec: MARKDOWN_SPEC,
+      specSections: SECTIONS,
+    });
+    renderWithApi(
+      <SpecStep project={project} specSections={SECTIONS} onChangeFeatures={vi.fn()} />,
+      projectServer({
+        project,
+        specSections: SECTIONS,
+        design: { enabled: true, current: null, styles: [] },
+      })
+    );
+
+    const lookHeading = await screen.findByRole("heading", { name: copy.project.styler.title });
+    const mockupsHeading = await screen.findByRole("heading", {
+      name: copy.project.mockups.title,
+    });
+    const approve = screen.getByRole("button", { name: copy.project.approve });
+
+    expect(
+      lookHeading.compareDocumentPosition(mockupsHeading) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(
+      mockupsHeading.compareDocumentPosition(approve) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    // Single primary action invariant still holds with LookStep and MockupsStep visible.
+    expect(document.querySelectorAll('[data-variant="primary"]')).toHaveLength(1);
+    expect(approve).toHaveAttribute("data-variant", "primary");
+  });
 });

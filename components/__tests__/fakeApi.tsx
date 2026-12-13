@@ -32,6 +32,8 @@ import type {
   LeftOutVersion,
   ListedProject,
   Member,
+  MockupScreen,
+  MockupsState,
   MovingOverState,
   MovingOverStepId,
   MovingOverStepStatus,
@@ -273,6 +275,28 @@ const defaultSupportHandlers: Handlers = {
     table: null,
   }),
   "website.read": () => ({ status: "ask_whose" as const }),
+  "mockups.get": () => aMockupsState(),
+  "mockups.generate": () =>
+    aMockupsState({
+      state: "ready",
+      screens: [aMockupScreen(), aMockupScreen({ id: "invoices", name: "Invoices" })],
+    }),
+  "mockups.correct": (input) =>
+    aMockupsState({
+      state: "ready",
+      screens: [
+        aMockupScreen({
+          id: String(input.screenId ?? "home"),
+          layoutNote: `Updated: ${String(input.correction ?? "")}`,
+        }),
+      ],
+    }),
+  "mockups.approve": () =>
+    aMockupsState({
+      state: "approved",
+      approvedAt: at,
+      screens: [aMockupScreen()],
+    }),
 };
 
 export const defaultEmailPreferences = (
@@ -673,6 +697,24 @@ export const aReadBack = (overrides: Partial<ReadBack> = {}): ReadBack => ({
   ...overrides,
 });
 
+export const aMockupScreen = (overrides: Partial<MockupScreen> = {}): MockupScreen => ({
+  id: "home",
+  name: "Home",
+  layoutNote: "Shows unpaid invoices and a New invoice button.",
+  html: "<!doctype html><html><head><style>body{margin:0;}</style></head><body><main><h1>Home</h1></main></body></html>",
+  status: "ready",
+  error: null,
+  ...overrides,
+});
+
+export const aMockupsState = (overrides: Partial<MockupsState> = {}): MockupsState => ({
+  state: "empty",
+  outOfDate: false,
+  approvedAt: null,
+  screens: [],
+  ...overrides,
+});
+
 export const aQuestion = (overrides: Partial<Question> = {}): Question => ({
   id: 11,
   projectId: 7,
@@ -787,6 +829,7 @@ export const projectServer = (state: {
   interview?: Interview;
   readBack?: ReadBack;
   design?: Design;
+  mockups?: MockupsState;
   // The checks written with the spec, and which features work in each build's version.
   checks?: readonly PlannedFeature[];
   staging?: { readonly buildId: number | null; readonly features: readonly VersionFeature[] };
@@ -818,6 +861,7 @@ export const projectServer = (state: {
     "support.recordUnbuildable": () => ({ id: 1, createdAt: at }),
     "readBack.get": () => state.readBack ?? aReadBack(),
     "design.get": () => state.design ?? { enabled: false, current: null, styles: [] },
+    "mockups.get": () => state.mockups ?? aMockupsState(),
     "interview.get": () => state.interview ?? anInterview(),
     "projects.list": () => [aListedProject(state.project)],
     "projects.needsAttention": () => [] as readonly ServerAttentionItem[],

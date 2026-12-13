@@ -35,7 +35,7 @@ describe("agent model routing", () => {
     const routing = routingFromEnv({ SCHMEIDE_AGENT_MODEL_SPEC: "haiku" });
 
     expect(describeRouting(routing)).toBe(
-      "spec haiku, initial opus, change opus, interface sonnet, design sonnet, review sonnet, acceptance sonnet, ask sonnet"
+      "spec haiku, initial opus, change opus, interface sonnet, design sonnet, mockup sonnet, review sonnet, acceptance sonnet, ask sonnet"
     );
   });
 
@@ -71,6 +71,16 @@ describe("agent model routing", () => {
       provider: "claude",
       model: "opus",
       reason: "SCHMEIDE_AGENT_MODEL_INTERFACE routes interface runs",
+    });
+    expect(pickModel(routingFromEnv({ SCHMEIDE_AGENT_MODEL: "opus" }), "mockup")).toEqual({
+      provider: "claude",
+      model: "sonnet",
+      reason: "sonnet by default for mockup runs, SCHMEIDE_AGENT_MODEL_MOCKUP is not set",
+    });
+    expect(pickModel(routingFromEnv({ SCHMEIDE_AGENT_MODEL_MOCKUP: "opus" }), "mockup")).toEqual({
+      provider: "claude",
+      model: "opus",
+      reason: "SCHMEIDE_AGENT_MODEL_MOCKUP routes mockup runs",
     });
   });
 
@@ -114,7 +124,7 @@ describe("agent model routing", () => {
     expect(pickModel(routing, "design")).toMatchObject({ provider: "claude", model: "sonnet" });
     expect(pickModel(routing, "review")).toMatchObject({ provider: "claude", model: "sonnet" });
     expect(describeRouting(routing)).toBe(
-      "spec openai:gpt-5-mini, initial opus, change openai:gpt-5-codex, interface sonnet, design sonnet, review sonnet, acceptance sonnet, ask sonnet"
+      "spec openai:gpt-5-mini, initial opus, change openai:gpt-5-codex, interface sonnet, design sonnet, mockup sonnet, review sonnet, acceptance sonnet, ask sonnet"
     );
   });
 

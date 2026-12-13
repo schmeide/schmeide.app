@@ -1,0 +1,203 @@
+.card {
+  display: grid;
+  gap: var(--space-m);
+  margin-top: var(--space-m);
+  padding: var(--space-m);
+  background: var(--color-inset);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-input);
+  min-width: 0;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-s);
+  min-width: 0;
+}
+
+.card h3 {
+  margin: 0;
+}
+
+.badge {
+  display: inline-block;
+  padding: 0.125rem var(--space-s);
+  background: var(--color-highlight);
+  color: var(--color-on-highlight);
+  border-radius: var(--radius-badge);
+  font-size: var(--text-label);
+  font-weight: 700;
+}
+
+.approvedBadge {
+  display: inline-block;
+  padding: 0.125rem var(--space-s);
+  background: var(--color-surface);
+  color: var(--color-success);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-badge);
+  font-size: var(--text-label);
+  font-weight: 700;
+}
+
+.notice {
+  display: grid;
+  gap: var(--space-s);
+  padding: var(--space-m);
+  background: var(--color-warning-bg);
+  border: 2px solid var(--color-warning);
+  border-radius: var(--radius-input);
+  color: var(--color-fg);
+}
+
+.notice p {
+  margin: 0;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-s) var(--space-m);
+  min-width: 0;
+}
+
+.frameStrip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(10.5rem, 100%), 1fr));
+  gap: var(--space-s);
+  min-width: 0;
+}
+
+.frameTab {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-xs);
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-s) var(--space-m);
+  background: var(--color-field);
+  border: 2px solid var(--color-field-border);
+  border-radius: var(--radius-input);
+  text-align: left;
+  font-weight: 600;
+  font-size: var(--text-small);
+}
+
+.frameTab[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  background: var(--color-surface);
+}
+
+.frameTabName {
+  overflow-wrap: anywhere;
+}
+
+.frameTabMeta {
+  font-size: var(--text-label);
+  font-weight: 500;
+  color: var(--color-muted);
+}
+
+.toggleGroup {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.toggle {
+  min-height: var(--hit-target);
+  padding: var(--space-xs) var(--space-m);
+  font-size: var(--text-small);
+  border-color: var(--color-field-border);
+  background: var(--color-field);
+}
+
+.toggle[aria-pressed="true"] {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.sampleBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-s);
+  min-width: 0;
+}
+
+.sampleNote {
+  margin: 0;
+  font-size: var(--text-small);
+  color: var(--color-muted);
+}
+
+.stage {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  max-width: 100%;
+  padding: var(--space-m);
+  background: var(--color-surface);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-input);
+  overflow-x: auto;
+}
+
+.framePhone {
+  display: block;
+  width: min(360px, 100%);
+  height: 36rem;
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+}
+
+.frameComputer {
+  display: block;
+  width: 100%;
+  min-width: min(52rem, 100%);
+  height: 36rem;
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-input);
+  background: var(--color-bg);
+}
+
+.failedScreen {
+  padding: var(--space-l) var(--space-m);
+  background: var(--color-field);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-input);
+  text-align: center;
+}
+
+.failedScreen p {
+  margin: 0;
+}
+
+.correctionForm {
+  display: grid;
+  gap: var(--space-s);
+  padding: var(--space-m);
+  background: var(--color-field);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-input);
+}
+
+.approvedNote {
+  margin: 0;
+  font-size: var(--text-small);
+  color: var(--color-success);
+  font-weight: 600;
+}
+
+.statusRow {
+  margin: 0;
+}

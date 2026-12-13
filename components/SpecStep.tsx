@@ -11,6 +11,7 @@ import {
 import { formatEstimate } from "../utils/estimate";
 import { ErrorNote } from "./ErrorNote";
 import { LookStep } from "./LookStep";
+import { MockupsStep } from "./MockupsStep";
 import { useSession } from "./SessionProvider";
 import { hasSpecSections, Spec } from "./Spec";
 import { Working } from "./Working";
@@ -109,6 +110,7 @@ export function SpecStep({
           )}
           <div className={specStyles.noPrint}>
             <LookStep project={project} mode="setup" />
+            <MockupsStep project={project} />
           </div>
           {estimate && (
             <section aria-labelledby="spec-estimate" className={specStyles.estimate}>

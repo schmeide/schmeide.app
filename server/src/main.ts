@@ -44,6 +44,7 @@ import { createFileReader } from "./services/fileReader.ts";
 import { createBlobFileStore, createLocalFileStore } from "./services/fileStore.ts";
 import { createForgejo } from "./services/forgejo.ts";
 import { createAsker } from "./services/ask.ts";
+import { createMockupGenerator } from "./services/mockups.ts";
 import { createKubeAppDbConnector } from "./services/appData.ts";
 import { ensureAppStatsSchedule } from "./services/appStats.ts";
 import { createInterviewer, createReadBackWriter } from "./services/interviewer.ts";
@@ -335,6 +336,10 @@ const startApi = (authConfig: AuthConfig) => {
       interviewer: createInterviewer({ ...config, model: config.interviewModel }),
       readBackWriter: createReadBackWriter({ ...config, model: config.interviewModel }),
       asker: createAsker({ ...config, model: pickModel(config.agentModels, "ask").model }),
+      mockupGenerator: createMockupGenerator({
+        ...config,
+        model: pickModel(config.agentModels, "mockup").model,
+      }),
       siteFetcher: createSiteFetcher(),
       reader: createFileReader({ ...config, model: config.interviewModel }),
       files: fileStore,

@@ -3,7 +3,13 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildProblems, entropy, outboundProblems, secretProblems } from "../buildChecks.ts";
+import {
+  buildProblems,
+  entropy,
+  mockupHtmlProblems,
+  outboundProblems,
+  secretProblems,
+} from "../buildChecks.ts";
 
 // Built at run time so this repository never holds a key-shaped literal.
 const AWS_KEY = ["AKIA", "Z7Q2", "M4XK", "P9RW", "T3LB"].join("");
@@ -172,5 +178,102 @@ describe("buildProblems", () => {
     expect(await buildProblems(workspace({ "frontend/dist/index.html": "<html></html>" }))).toEqual(
       []
     );
+  });
+});
+
+describe("mockupHtmlProblems", () => {
+  const safeHtml = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <style>
+    :root { --bg: #ffffff; --fg: #183d2e; }
+    body { background: var(--bg); color: var(--fg); }
+    .icon { background-image: url("data:image/svg+xml,%3Csvg%3E%3C/svg%3E"); }
+  </style>
+</head>
+<body>
+  <header><h1>Invoices</h1></header>
+  <main>
+    <p>Focus on creating clear records.</p>
+    <img src="data:image/png;base64,iVBORw0KGgo=" alt="Logo" />
+    <a href="#new">New invoice</a>
+  </main>
+</body>
+</html>`;
+
+  it("passes clean self-contained static HTML with inline CSS and data URLs", () => {
+    expect(mockupHtmlProblems(safeHtml)).toEqual([]);
+  });
+
+  it("rejects <script> tags regardless of case", () => {
+    expect(mockupHtmlProblems("<html><body><script>alert(1)</script></body></html>")).toEqual([
+      expect.stringMatching(/script/i),
+    ]);
+    expect(mockupHtmlProblems('<html><head><SCRIPT src="/x.js"></SCRIPT></head></html>')).toEqual([
+      expect.stringMatching(/script/i),
+    ]);
+  });
+
+  it("rejects inline event handler attributes and javascript: URIs", () => {
+    expect(
+      mockupHtmlProblems('<html><body><button onclick="alert(1)">Save</button></body></html>')
+    ).toEqual([expect.stringMatching(/event handler/i)]);
+    expect(
+      mockupHtmlProblems(
+        '<html><body><img src="data:image/png;base64,AA==" onError="x()" /></body></html>'
+      )
+    ).toEqual([expect.stringMatching(/event handler/i)]);
+    expect(
+      mockupHtmlProblems('<html><body><a href="javascript:alert(1)">Click</a></body></html>')
+    ).toEqual([expect.stringMatching(/javascript:/i)]);
+    expect(
+      mockupHtmlProblems('<html><body><a href="  JaVaScRiPt:void(0)">Click</a></body></html>')
+    ).toEqual([expect.stringMatching(/javascript:/i)]);
+  });
+
+  it("rejects iframe, object, embed, and meta http-equiv refresh tags", () => {
+    expect(
+      mockupHtmlProblems('<html><body><iframe srcdoc="<p>hi</p>"></iframe></body></html>')
+    ).toEqual([expect.stringMatching(/iframe/i)]);
+    expect(mockupHtmlProblems('<html><body><object data="/x.pdf"></object></body></html>')).toEqual(
+      [expect.stringMatching(/object/i)]
+    );
+    expect(mockupHtmlProblems('<html><body><embed src="/x.swf" /></body></html>')).toEqual([
+      expect.stringMatching(/embed/i),
+    ]);
+    expect(
+      mockupHtmlProblems(
+        '<html><head><meta http-equiv="refresh" content="0;url=https://evil.test"></head></html>'
+      )
+    ).toEqual([expect.stringMatching(/meta refresh/i)]);
+  });
+
+  it("rejects external URLs in HTML attributes and CSS url()/@import", () => {
+    expect(
+      mockupHtmlProblems(
+        '<html><head><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter" /></head><body><img src="https://cdn.photos.io/pic.jpg" alt="" /></body></html>'
+      )
+    ).toEqual([
+      expect.stringContaining("https://fonts.googleapis.com"),
+      expect.stringContaining("https://cdn.photos.io"),
+    ]);
+    expect(
+      mockupHtmlProblems(
+        '<html><head><style>@import "https://fonts.googleapis.com/css"; body { background: url(https://cdn.assets.io/bg.png); }</style></head><body></body></html>'
+      )
+    ).toEqual([
+      expect.stringContaining("https://fonts.googleapis.com"),
+      expect.stringContaining("https://cdn.assets.io"),
+    ]);
+  });
+
+  it("also rejects localhost and RFC 2606 example domains in static mockups", () => {
+    expect(
+      mockupHtmlProblems('<html><body><img src="https://evil.example.net/x.png" /></body></html>')
+    ).toEqual([expect.stringContaining("https://evil.example.net")]);
+    expect(
+      mockupHtmlProblems('<html><body><img src="http://localhost:3000/secret.png" /></body></html>')
+    ).toEqual([expect.stringContaining("http://localhost:3000")]);
   });
 });
