@@ -184,6 +184,7 @@ export function Designer({
                   costUsd={latestBuildCostUsd}
                   appName={appName(project)}
                   title={copy.project.changeTitle}
+                  showMovingOver={false}
                 />
               </div>
             )}
@@ -275,6 +276,7 @@ export function Designer({
                   : copy.project.changeTitle
               }
               appUrl={project.previewUrl}
+              showMovingOver={false}
             />
           )}
           {project.status === "building" && (

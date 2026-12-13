@@ -284,4 +284,48 @@ describe("ProjectList", () => {
     expect(screen.queryByRole("link", { name: copy.list.monthTotal.link })).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });
+
+  it("shows moving-over progress on built app cards until all done or dismissed", async () => {
+    renderWithApi(<ProjectList />, {
+      "projects.list": () => [
+        aListedProject({
+          id: 11,
+          name: "In Progress App",
+          status: "live",
+          previewUrl: "https://progress.schmeide.app",
+          movingOver: { completedCount: 3, totalCount: 6, status: "part_done", dismissed: false },
+        }),
+        aListedProject({
+          id: 12,
+          name: "Finished App",
+          status: "live",
+          previewUrl: "https://finished.schmeide.app",
+          movingOver: { completedCount: 3, totalCount: 3, status: "all_done", dismissed: false },
+        }),
+        aListedProject({
+          id: 13,
+          name: "Dismissed App",
+          status: "live",
+          previewUrl: "https://dismissed.schmeide.app",
+          movingOver: { completedCount: 1, totalCount: 6, status: "dismissed", dismissed: true },
+        }),
+      ],
+    });
+
+    const inProgressCard = (await screen.findByRole("link", { name: "In Progress App" })).closest(
+      "article"
+    ) as HTMLElement;
+    expect(within(inProgressCard).getByText(copy.list.movingOverLabel)).toBeVisible();
+    expect(within(inProgressCard).getByText(copy.list.movingOverProgress(3, 6))).toBeVisible();
+
+    const finishedCard = screen
+      .getByRole("link", { name: "Finished App" })
+      .closest("article") as HTMLElement;
+    expect(within(finishedCard).queryByText(copy.list.movingOverLabel)).toBeNull();
+
+    const dismissedCard = screen
+      .getByRole("link", { name: "Dismissed App" })
+      .closest("article") as HTMLElement;
+    expect(within(dismissedCard).queryByText(copy.list.movingOverLabel)).toBeNull();
+  });
 });

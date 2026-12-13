@@ -8,7 +8,7 @@ import { pointForStyle } from "../../utils/designSpace";
 import { AddressStep } from "../AddressStep";
 import { CopiesStep } from "../CopiesStep";
 import { ProjectPage } from "../ProjectPage";
-import { aBuild, aProject, projectServer, renderWithApi } from "./fakeApi";
+import { aBuild, aMovingOverState, aProject, projectServer, renderWithApi } from "./fakeApi";
 
 const SPEC = "## Features\n- Keep a list of clients\n\n## Screens\n- Client list";
 const LIVE_URL = "https://invoices.apps.schmeide.com";
@@ -381,5 +381,40 @@ describe("TemplateUpdateStep (#213)", () => {
     expect(
       await screen.findByRole("button", { name: copy.project.templateUpdate.button })
     ).toBeVisible();
+  });
+});
+
+describe("MovingOverRestore in Settings (#73)", () => {
+  it("shows a restore option in Settings only when the moving-over checklist is dismissed", async () => {
+    const calls = renderWithApi(
+      <ProjectPage id={7} view="settings" />,
+      projectServer({
+        project: liveProject,
+        latestBuild: passedBuild,
+        hasBeenLive: true,
+        movingOver: aMovingOverState({ replaces: ["A spreadsheet"], dismissed: true }),
+      })
+    );
+
+    const section = await screen.findByRole("region", {
+      name: copy.project.movingOver.restoreTitle,
+    });
+    const restoreButton = within(section).getByRole("button", {
+      name: copy.project.movingOver.restoreButton,
+    });
+    expect(document.querySelectorAll('[data-variant="primary"]')).toHaveLength(0);
+
+    await userEvent.click(restoreButton);
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        path: "projects.setMovingOverDismissed",
+        input: { id: 7, dismissed: false },
+      })
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("region", { name: copy.project.movingOver.restoreTitle })
+      ).toBeNull()
+    );
   });
 });

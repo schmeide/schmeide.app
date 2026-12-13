@@ -1,5 +1,8 @@
+import { useEffect } from "react";
+
 import { copy } from "../data/copy";
 import type { Build, BuiltChange, LeftOutVersion, Project, TimeTotals, Usage } from "../trpc";
+import { appName } from "../utils/appName";
 import { pathTo } from "../utils/routes";
 import { AddressStep } from "./AddressStep";
 import { CopiesStep } from "./CopiesStep";
@@ -7,6 +10,7 @@ import { canDelete, DeleteProject } from "./DeleteProject";
 import { Designer } from "./Designer";
 import { Link } from "./Link";
 import { LookStep } from "./LookStep";
+import { MovingOverChecklist, MovingOverRestore } from "./MovingOverChecklist";
 import { NameStep } from "./NameStep";
 import { OfflineStep } from "./OfflineStep";
 import { SiteStep } from "./SiteStep";
@@ -66,6 +70,14 @@ export function ProjectWorkspace({
   // A finished build changes the versions, so the views that list them start again.
   const latestKey = latestBuild && `${latestBuild.id} ${latestBuild.status}`;
 
+  // Scroll to a settings anchor (#address, #copies) when navigated from the moving-over checklist.
+  useEffect(() => {
+    if (view !== "settings") return;
+    const hash = window.location.hash.slice(1);
+    if (!hash) return;
+    document.getElementById(hash)?.scrollIntoView?.();
+  }, [view]);
+
   return (
     <>
       <nav aria-label={copy.project.views.label} className={styles.views}>
@@ -98,26 +110,33 @@ export function ProjectWorkspace({
       </nav>
 
       {designerView && (
-        <Designer
-          view={designerView}
-          project={project}
-          latestBuild={latestBuild}
-          latestBuildBy={latestBuildBy}
-          latestBuildCostUsd={latestBuildCostUsd}
-          queued={queued}
-          unreleased={unreleased}
-          changes={changes}
-          usage={usage}
-          time={time}
-          liveVersion={liveVersion}
-          workingVersion={workingVersion}
-          leftOut={leftOut}
-          templateUpdateAvailable={templateUpdateAvailable}
-          latestKey={latestKey}
-          request={request}
-          onRequestChange={onRequestChange}
-          onStop={onStop}
-        />
+        <>
+          <MovingOverChecklist
+            projectId={project.id}
+            appUrl={project.previewUrl ?? project.stagingUrl}
+            appName={appName(project)}
+          />
+          <Designer
+            view={designerView}
+            project={project}
+            latestBuild={latestBuild}
+            latestBuildBy={latestBuildBy}
+            latestBuildCostUsd={latestBuildCostUsd}
+            queued={queued}
+            unreleased={unreleased}
+            changes={changes}
+            usage={usage}
+            time={time}
+            liveVersion={liveVersion}
+            workingVersion={workingVersion}
+            leftOut={leftOut}
+            templateUpdateAvailable={templateUpdateAvailable}
+            latestKey={latestKey}
+            request={request}
+            onRequestChange={onRequestChange}
+            onStop={onStop}
+          />
+        </>
       )}
 
       {view === "versions" && (
@@ -140,6 +159,7 @@ export function ProjectWorkspace({
           <LookStep project={project} mode="live" />
           <AddressStep project={project} />
           <CopiesStep project={project} />
+          <MovingOverRestore projectId={project.id} />
           <TemplateUpdateStep
             project={project}
             available={templateUpdateAvailable}

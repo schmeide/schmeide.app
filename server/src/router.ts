@@ -40,6 +40,8 @@ import {
   renameFileSchema,
   renameProjectSchema,
   setFeaturesSchema,
+  setMovingOverDismissedSchema,
+  setMovingOverStepSchema,
   setOrphanDeleteEnabledSchema,
   setSpendingLimitsSchema,
   setSupportNoticeSchema,
@@ -141,6 +143,7 @@ import {
 } from "./services/review.ts";
 import { businessTime, usageSummary } from "./services/usageSummary.ts";
 import { getTenantUsageSummary, setTenantSpendingLimits } from "./services/metering.ts";
+import { getMovingOver, setMovingOverDismissed, setMovingOverStep } from "./services/movingOver.ts";
 import { deleteFile, listFiles, readFileIntoProposals, renameFile } from "./services/files.ts";
 import {
   addNote,
@@ -893,6 +896,16 @@ export const appRouter = t.router({
     // The name only: the slug, and so the address, stays (#89).
     rename: onProject(renameProjectSchema).mutation(({ ctx, input }) =>
       renameProject(ctx.db, input)
+    ),
+    // Per-project "moving over" checklist after the first build (#73).
+    movingOver: onProject(projectIdSchema).query(({ ctx, input }) =>
+      getMovingOver(ctx.db, input.id)
+    ),
+    setMovingOverStep: onProject(setMovingOverStepSchema).mutation(({ ctx, input }) =>
+      setMovingOverStep(ctx.db, input)
+    ),
+    setMovingOverDismissed: onProject(setMovingOverDismissedSchema).mutation(({ ctx, input }) =>
+      setMovingOverDismissed(ctx.db, input)
     ),
     delete: onProject(projectIdSchema).mutation(({ ctx, input }) => deleteProject(ctx, input.id)),
   }),

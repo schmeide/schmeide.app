@@ -1281,3 +1281,44 @@ export const setOrphanDeleteEnabledSchema = z.object({
 
 export type CloudOrphan = typeof cloudOrphans.$inferSelect;
 export type OrphanCleanupConfigRow = typeof orphanCleanupConfig.$inferSelect;
+
+// Per-project "moving over" checklist after the first build (#73). Steps that do not apply to a
+// project are left out when computing state; only done/skipped steps are stored in `steps`.
+export const MOVING_OVER_STEPS = [
+  "try_app",
+  "import_data",
+  "choose_users",
+  "run_alongside",
+  "switch_over",
+  "connect_domain",
+] as const;
+export type MovingOverStepId = (typeof MOVING_OVER_STEPS)[number];
+
+export const MOVING_OVER_STEP_STATUSES = ["pending", "done", "skipped"] as const;
+export type MovingOverStepStatus = (typeof MOVING_OVER_STEP_STATUSES)[number];
+export type StoredMovingOverSteps = Readonly<Partial<Record<MovingOverStepId, "done" | "skipped">>>;
+
+export const projectMovingOver = pgTable("project_moving_over", {
+  projectId: integer("project_id")
+    .primaryKey()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  steps: jsonb("steps").$type<StoredMovingOverSteps>().notNull().default({}),
+  dismissed: boolean("dismissed").notNull().default(false),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+});
+
+export const setMovingOverStepSchema = z.object({
+  id: projectId,
+  step: z.enum(MOVING_OVER_STEPS),
+  status: z.enum(MOVING_OVER_STEP_STATUSES),
+});
+
+export const setMovingOverDismissedSchema = z.object({
+  id: projectId,
+  dismissed: z.boolean(),
+});
+
+export type ProjectMovingOverRow = typeof projectMovingOver.$inferSelect;

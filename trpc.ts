@@ -57,6 +57,10 @@ export type MemberRole = Member["role"];
 export type SupportNotice = Outputs["support"]["notice"];
 export type AskList = Outputs["ask"]["list"];
 export type ProjectQuestion = AskList["questions"][number];
+export type MovingOverState = Outputs["projects"]["movingOver"];
+export type MovingOverStepId = MovingOverState["applicableSteps"][number];
+export type MovingOverStepStatus = MovingOverState["steps"][number]["status"];
+export type MovingOverSummary = NonNullable<ListedProject["movingOver"]>;
 
 // How often a spec in progress, a running build, or its log is checked.
 export const POLL_MS = 2000;
