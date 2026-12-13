@@ -2,6 +2,7 @@ import { fastifyTRPCPlugin } from "@trpc/server/adapters/fastify";
 import { fromNodeHeaders } from "better-auth/node";
 import Fastify from "fastify";
 import { ACCESS_REQUEST_PATH, MARKETING_ORIGIN, registerAccessRequests } from "./accessRequests.ts";
+import { registerCodeExport } from "./codeExport.ts";
 import { clientAddress } from "./services/accessRequests.ts";
 import { registerPlans } from "./plans.ts";
 import { appRouter, BUSINESS_HEADER, type AppContext, type Context } from "./router.ts";
@@ -51,6 +52,7 @@ export const buildApp = (
       if (request.headers.origin !== allowOrigin) return;
       reply.header("access-control-allow-origin", allowOrigin);
       reply.header("access-control-allow-credentials", "true");
+      reply.header("access-control-expose-headers", "content-disposition");
       if (request.method !== "OPTIONS") return;
       // The browser asks first whether a call with JSON, or with the business header, is allowed.
       return reply
@@ -63,6 +65,7 @@ export const buildApp = (
   }
   app.get("/healthz", async () => ({ ok: true }));
   registerPlans(app);
+  registerCodeExport(app, context);
   registerUploads(app, context, uploadLimits, { scanner, recordUploadRefusal });
   registerAccessRequests(app, context.db);
   app.register(fastifyTRPCPlugin, {

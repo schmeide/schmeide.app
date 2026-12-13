@@ -1,9 +1,12 @@
 import { copy } from "../data/copy";
 import type { Build, BuiltChange, LeftOutVersion, Project, TimeTotals, Usage } from "../trpc";
 import { pathTo } from "../utils/routes";
+import { AddressStep } from "./AddressStep";
+import { CopiesStep } from "./CopiesStep";
 import { canDelete, DeleteProject } from "./DeleteProject";
 import { Designer } from "./Designer";
 import { Link } from "./Link";
+import { LookStep } from "./LookStep";
 import { NameStep } from "./NameStep";
 import { OfflineStep } from "./OfflineStep";
 import { SiteStep } from "./SiteStep";
@@ -127,6 +130,9 @@ export function ProjectWorkspace({
         <div className={styles.settings}>
           <NameStep project={project} />
           <SiteStep key={project.name} project={project} hasIcon={hasIcon} />
+          <LookStep project={project} mode="live" />
+          <AddressStep project={project} />
+          <CopiesStep project={project} />
           <OfflineStep project={project} onStop={onStop} />
           <section aria-labelledby="delete" className={stepStyles.step}>
             <h2 id="delete">{copy.project.deleteTitle}</h2>

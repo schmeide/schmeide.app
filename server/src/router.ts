@@ -115,6 +115,7 @@ import {
 } from "./services/errors.ts";
 import type { FileReader } from "./services/fileReader.ts";
 import type { FileStore } from "./services/fileStore.ts";
+import type { Forgejo } from "./services/forgejo.ts";
 import type { ResourceReader } from "./services/resources.ts";
 import {
   closeReviewSchema,
@@ -215,6 +216,8 @@ export type AppContext = Deps &
     // Review records live under this directory (services/review.ts). Absent in tests that
     // never open the review list: it is empty, and closing an item is not found.
     readonly dataDir?: string;
+    // Forgejo archive reader in Kubernetes mode, for downloading a project's code zip.
+    readonly forgejo?: Pick<Forgejo, "archiveZip">;
     readonly auth: Auth;
     // The sign-in providers that have credentials, for the sign-in page.
     readonly providers: readonly Provider[];

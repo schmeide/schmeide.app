@@ -104,6 +104,24 @@ export const createForgejo = (config: ForgejoConfig) => {
       return response.status === 404 ? undefined : response.text();
     },
 
+    // A clean zip archive of the repository at `ref`; undefined when the repository or ref is absent.
+    archiveZip: async (org: string, repo: string, ref: string): Promise<Buffer | undefined> => {
+      const path = `${repoPath(org, repo)}/archive/${name(ref)}.zip`;
+      const response = await (config.fetch ?? fetch)(`${base}/api/v1${path}`, {
+        method: "GET",
+        headers: {
+          authorization: `token ${config.token}`,
+        },
+      });
+      if (response.status === 404) return undefined;
+      if (!response.ok)
+        throw new ForgejoError(
+          response.status,
+          `Forgejo GET ${path} answered ${response.status}: ${(await response.text()).slice(0, 500)}`
+        );
+      return Buffer.from(await response.arrayBuffer());
+    },
+
     // Only the platform user may push main, and nobody may force-push it (decision 13); deploy
     // keys, which build pods hold, may not push it at all.
     protectMain: async (org: string, repo: string): Promise<void> => {

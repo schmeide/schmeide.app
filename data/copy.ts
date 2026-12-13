@@ -1243,6 +1243,32 @@ export const copy = {
       save: "Save name",
       saved: "Saved.",
     },
+    address: {
+      title: "Address",
+      intro: "Where people open your app in a browser.",
+      liveLabel: "Live app",
+      stagingLabel: "Version being worked on",
+      open: "Open",
+      copy: "Copy address",
+      copied: "Copied.",
+      copyFailed: "Could not copy. Select the address and copy it yourself.",
+      offline:
+        "Your app is offline right now, so it has no live address. Put it back online below to bring its address back.",
+      notLiveYet:
+        "Your app does not have an address yet. It gets one once its first build finishes.",
+      customDomainNote:
+        "Connecting your own domain name (such as app.yourbusiness.com) is coming soon.",
+    },
+    copies: {
+      title: "Take a copy",
+      intro:
+        "Download a zip file of your app’s code as it is built today, so you always hold a copy of your own.",
+      downloadCode: "Download your code",
+      preparing: "Preparing your download…",
+      ready: "Download ready.",
+      failed: "Could not download your code right now. Try again in a moment.",
+      informationNote: "Downloading a copy of your app’s stored information is coming soon.",
+    },
     offline: {
       title: "Take the app offline",
       intro:

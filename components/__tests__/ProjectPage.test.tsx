@@ -1261,7 +1261,7 @@ describe("ProjectPage designer", () => {
     expect(calls).toContainEqual({ path: "projects.stop", input: { id: 7 } });
   });
 
-  it("lays settings out in order: name, page title and icon, offline, delete", async () => {
+  it("lays settings out in order: name, page title and icon, address, take a copy, offline, delete", async () => {
     renderWithApi(
       <ProjectPage id={7} view="settings" />,
       projectServer({ project: live, latestBuild: passed, hasBeenLive: true })
@@ -1270,6 +1270,8 @@ describe("ProjectPage designer", () => {
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
       copy.project.name.title,
       copy.project.site.title,
+      copy.project.address.title,
+      copy.project.copies.title,
       copy.project.offline.title,
       copy.project.deleteTitle,
     ]);
