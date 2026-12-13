@@ -4,6 +4,7 @@ import { copy } from "../data/copy";
 import type { Build, BuiltChange, LeftOutVersion, Project, TimeTotals, Usage } from "../trpc";
 import { appName } from "../utils/appName";
 import { pathTo } from "../utils/routes";
+import { AccessStep } from "./AccessStep";
 import { AddressStep } from "./AddressStep";
 import { AppUsersView } from "./AppUsersView";
 import { CopiesStep } from "./CopiesStep";
@@ -71,7 +72,7 @@ export function ProjectWorkspace({
   // A finished build changes the versions, so the views that list them start again.
   const latestKey = latestBuild && `${latestBuild.id} ${latestBuild.status}`;
 
-  // Scroll to a settings anchor (#address, #copies) when navigated from the moving-over checklist.
+  // Scroll to a settings anchor (#access, #address, #copies) when navigated from the moving-over checklist.
   useEffect(() => {
     if (view !== "settings") return;
     const hash = window.location.hash.slice(1);
@@ -169,6 +170,7 @@ export function ProjectWorkspace({
           <SiteStep key={project.name} project={project} hasIcon={hasIcon} />
           <LookStep project={project} mode="live" />
           <AddressStep project={project} />
+          <AccessStep project={project} />
           <CopiesStep project={project} />
           <MovingOverRestore projectId={project.id} />
           <TemplateUpdateStep

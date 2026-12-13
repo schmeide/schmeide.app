@@ -1569,7 +1569,7 @@ export const copy = {
         justMe: "Just me",
         openSettingsAddress: "Open address settings",
         openSettingsCopies: "Open copies and backups",
-        openBusinessTeam: "Invite people in Business",
+        openSettingsAccess: "Open access settings",
         askForImportHelp: "Ask for help moving your information",
       },
       importHelpSubject: (name?: string) =>
@@ -1591,7 +1591,7 @@ export const copy = {
         },
         choose_users: {
           title: "Choose who can use it",
-          note: "Confirm if this app is just for you, or invite people from your business to help run it.",
+          note: "Confirm if this app is just for you, or choose who can sign in and invite people in Settings.",
         },
         run_alongside: {
           title: "Use it alongside the old way",
@@ -1796,6 +1796,58 @@ export const copy = {
         "Your app does not have an address yet. It gets one once its first build finishes.",
       customDomainNote:
         "Connecting your own domain name (such as app.yourbusiness.com) is coming soon.",
+    },
+    // Who can use the built app (#57 / #84): access mode and invited people list.
+    access: {
+      title: "Who can use this app",
+      intro:
+        "Choose whether people need an invitation to sign in, or anyone with the link can open your app.",
+      publicPartsNote:
+        "Parts of your app marked public in the spec, such as a customer booking form, stay open either way.",
+      modeLegend: "Who can sign in",
+      modes: {
+        invited: {
+          label: "Only people I invite",
+          hint: "Default for apps that keep business or customer information. You can always sign in yourself.",
+        },
+        anyone: {
+          label: "Anyone with the link",
+          hint: "Anyone who has your app’s address can open it without an invitation.",
+        },
+      },
+      confirmAnyoneTitle: "Let anyone with the link use this app?",
+      confirmAnyoneBody:
+        "Anyone who has your app’s address will be able to open it and see its pages without an invitation. Parts of your app marked public in the spec stay open either way.",
+      confirmAnyoneYes: "Yes, let anyone with the link use it",
+      confirmAnyoneCancel: "Cancel",
+      savingMode: "Saving…",
+      modeSavedInvited: "Updated: only people you invite can use this app.",
+      modeSavedAnyone: "Updated: anyone with the link can use this app.",
+      inviteTitle: "Invite someone by email",
+      inviteOpenNote:
+        "Anyone with the link can open your app right now. Switch to “Only people I invite” above to invite people by email.",
+      inviteOpenListNote:
+        "Your invited people stay saved here if you switch back to “Only people I invite” later.",
+      emailLabel: "Email address",
+      emailPlaceholder: "name@example.com",
+      emailMissing: "Enter a valid email address, such as name@example.com.",
+      kindLabel: "Kind of person",
+      sendInvite: "Send invitation",
+      sendingInvite: "Sending…",
+      inviteSent: (email: string) => `Invitation sent to ${email}.`,
+      listTitle: "Invited people",
+      listEmpty: "Just you so far — invite people by email so they can sign in to your app.",
+      statusAccepted: (date: string) => `Accepted · ${date}`,
+      statusWaiting: (date: string) => `Invitation waiting · Invited ${date}`,
+      statusResent: (date: string) => `Resent ${date}`,
+      lastSignIn: (date: string) => `Last sign-in ${date}`,
+      neverSignedIn: "Hasn't signed in yet",
+      resend: "Send again",
+      resending: "Sending…",
+      resentConfirm: "Invitation sent again",
+      remove: "Remove",
+      removing: "Removing…",
+      removedConfirm: (email: string) => `Removed ${email}`,
     },
     copies: {
       title: "Take a copy",

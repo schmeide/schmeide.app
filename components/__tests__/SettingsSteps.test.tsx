@@ -65,6 +65,7 @@ describe("Settings view layout and ordering (#56)", () => {
       copy.project.site.title,
       copy.project.look.title,
       copy.project.address.title,
+      copy.project.access.title,
       copy.project.copies.title,
       copy.project.offline.title,
       copy.project.deleteTitle,

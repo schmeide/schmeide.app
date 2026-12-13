@@ -108,8 +108,11 @@ function MovingOverStepItem({
         )}
 
         {stepId === "choose_users" && (
-          <Link to={pathTo("business")} className={styles.actionLink}>
-            {copyOf.actions.openBusinessTeam}
+          <Link
+            to={`${pathTo("projectSettings", { id: projectId })}#access`}
+            className={styles.actionLink}
+          >
+            {copyOf.actions.openSettingsAccess}
           </Link>
         )}
 
