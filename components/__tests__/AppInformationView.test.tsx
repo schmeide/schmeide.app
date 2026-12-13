@@ -686,4 +686,30 @@ describe("AppInformationView (#58)", () => {
       })
     ).toHaveAttribute("href", "/projects/7/versions");
   });
+
+  it("renders the per-person find, download, and remove section inside Information", async () => {
+    renderWithApi(<AppInformationView project={liveProject} />, {
+      "projects.dataTables": () => ({ tables: [clientsTable] }),
+      "projects.browseTable": (): AppBrowseResult => ({
+        tableName: "clients",
+        tableLabel: "Clients",
+        columns: clientsTable.columns,
+        rows: [],
+        totalCount: 0,
+        limit: 25,
+        offset: 0,
+      }),
+      "projects.databaseCopies": () => [],
+    });
+
+    const personSection = await screen.findByRole("region", {
+      name: copy.project.information.personData.title,
+    });
+    expect(personSection).toBeVisible();
+    expect(
+      within(personSection).getByRole("button", {
+        name: copy.project.information.personData.searchButton,
+      })
+    ).toBeVisible();
+  });
 });

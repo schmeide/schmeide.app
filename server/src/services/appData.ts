@@ -62,7 +62,8 @@ export type AppDbConnection = AppDbClient & {
 export type AppDataProject = Pick<
   Project,
   "id" | "tenantId" | "slug" | "name" | "status" | "webPort" | "specSections"
->;
+> &
+  Partial<Pick<Project, "productionCommit" | "previewUrl">>;
 
 export type AppDbConnector = (project: AppDataProject) => Promise<AppDbConnection | null>;
 
@@ -244,7 +245,7 @@ export const assertAllowedIdentifier = (
   return name;
 };
 
-const safeSegment = (value: string, fallback: string): string => {
+export const safeSegment = (value: string, fallback: string): string => {
   const clean = value
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
@@ -1038,7 +1039,7 @@ export const introspectAppDatabase = async (
   return results;
 };
 
-const withAppDb = async <T>(
+export const withAppDb = async <T>(
   connector: AppDbConnector | undefined,
   project: AppDataProject,
   work: (conn: AppDbConnection) => Promise<T>
@@ -1053,7 +1054,7 @@ const withAppDb = async <T>(
   }
 };
 
-const recordAccess = async (
+export const logAppDataAccess = async (
   db: Db,
   entry: {
     readonly projectId: number;
@@ -1073,6 +1074,8 @@ const recordAccess = async (
     detail: entry.detail ?? null,
   });
 };
+
+const recordAccess = logAppDataAccess;
 
 const resolveTable = (
   tables: readonly AppTableDescription[],
@@ -1453,7 +1456,7 @@ export const undoAppImport = async (
   };
 };
 
-const toBrowseCell = (value: unknown): AppBrowseCell => {
+export const toBrowseCell = (value: unknown): AppBrowseCell => {
   if (value === null || value === undefined) return null;
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
     return value;
@@ -1462,7 +1465,7 @@ const toBrowseCell = (value: unknown): AppBrowseCell => {
   return JSON.stringify(value);
 };
 
-const escapeLikePattern = (value: string): string =>
+export const escapeLikePattern = (value: string): string =>
   value.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
 
 // Read-only paginated table browser with optional ILIKE search over text columns.
@@ -1720,6 +1723,8 @@ export const findAppDataProject = async (
       status: projects.status,
       webPort: projects.webPort,
       specSections: projects.specSections,
+      productionCommit: projects.productionCommit,
+      previewUrl: projects.previewUrl,
     })
     .from(projects)
     .where(and(eq(projects.id, projectId), eq(projects.tenantId, tenantId)));

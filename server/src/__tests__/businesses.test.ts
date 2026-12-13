@@ -140,6 +140,12 @@ const everyCall = (id: number, buildId: number): Readonly<Record<string, unknown
   "projects.undoImport": { id, importId: 1 },
   "projects.browseTable": { id, tableName: "clients" },
   "projects.databaseCopies": { id },
+  "projects.searchPersonData": { id, query: "alice@example.com" },
+  "projects.exportPersonData": { id, query: "alice@example.com" },
+  "projects.deletePersonData": {
+    id,
+    selections: [{ tableName: "clients", keys: ["1"], action: "delete" }],
+  },
   "projects.delete": { id },
   "interview.get": { id },
   "interview.start": { id },
