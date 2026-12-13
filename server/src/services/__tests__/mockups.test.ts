@@ -48,6 +48,27 @@ describe("computeMockupHash & designKeyOf", () => {
     expect(hLookChanged).not.toBe(h1);
     expect(hBrandChanged).not.toBe(h1);
   });
+
+  it("produces the same hash after object keys are reordered as Postgres jsonb does", () => {
+    const reorderLikeJsonb = (value: unknown): unknown => {
+      if (value === null || typeof value !== "object") return value;
+      if (Array.isArray(value)) return value.map(reorderLikeJsonb);
+      return Object.fromEntries(
+        Object.entries(value as Record<string, unknown>)
+          .filter(([, v]) => v !== undefined)
+          .sort(([a], [b]) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0))
+          .map(([k, v]) => [k, reorderLikeJsonb(v)])
+      );
+    };
+
+    const fallback = designBrief(undefined, [], "fallback");
+    const persisted = reorderLikeJsonb(fallback) as typeof fallback;
+
+    expect(designKeyOf(persisted)).toBe(designKeyOf(fallback));
+    expect(computeMockupHash("## Spec A", designKeyOf(persisted))).toBe(
+      computeMockupHash("## Spec A", designKeyOf(fallback))
+    );
+  });
 });
 
 describe("selectMockupTargets", () => {

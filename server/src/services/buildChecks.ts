@@ -223,9 +223,10 @@ const MOCKUP_EVENT_HANDLER = /\s+on[a-z]+\s*=/i;
 const MOCKUP_JAVASCRIPT_URI = /\bjavascript\s*:/i;
 const MOCKUP_META_REFRESH = /<meta\b[^>]*\bhttp-equiv\s*=\s*["']?refresh\b/i;
 
-// Static safety check for pre-build screen mockup HTML (#343). Reuses htmlLoads, CSS_LOADS, and
-// outside so no script, active embed, inline handler, javascript: URI, or external host URL can
-// ever be stored or rendered in a mockup preview.
+// Static safety check for pre-build screen mockup HTML (#343). Reuses htmlLoads and CSS_LOADS,
+// rejecting every network URL (including localhost and RFC 2606 example domains) so no script,
+// active embed, inline handler, javascript: URI, or remote load can ever be stored or rendered
+// in a mockup preview.
 export const mockupHtmlProblems = (html: string): readonly string[] => {
   const problems: string[] = [];
   if (/<script\b/i.test(html)) {
@@ -259,7 +260,10 @@ export const mockupHtmlProblems = (html: string): readonly string[] => {
     ...htmlLoads(html),
     ...Array.from(html.matchAll(CSS_LOADS), (match) => match[1]),
   ];
-  for (const origin of new Set(addresses.filter(outside).map(originOf))) {
+  const remoteOrigins = new Set(
+    addresses.filter((address) => hostOf(address) !== undefined).map(originOf)
+  );
+  for (const origin of remoteOrigins) {
     problems.push(`Mockup HTML loads from external host ${origin}.`);
   }
   return problems;

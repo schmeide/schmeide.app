@@ -267,4 +267,13 @@ describe("mockupHtmlProblems", () => {
       expect.stringContaining("https://cdn.assets.io"),
     ]);
   });
+
+  it("also rejects localhost and RFC 2606 example domains in static mockups", () => {
+    expect(
+      mockupHtmlProblems('<html><body><img src="https://evil.example.net/x.png" /></body></html>')
+    ).toEqual([expect.stringContaining("https://evil.example.net")]);
+    expect(
+      mockupHtmlProblems('<html><body><img src="http://localhost:3000/secret.png" /></body></html>')
+    ).toEqual([expect.stringContaining("http://localhost:3000")]);
+  });
 });

@@ -129,8 +129,22 @@ const parseGeneratedHtml = (value: unknown): string => {
   return parsed.data.html;
 };
 
+// Key-order-independent JSON so hashes match before and after a Postgres jsonb round-trip.
+const canonicalJson = (value: unknown): string => {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => (item === undefined ? "null" : canonicalJson(item))).join(",")}]`;
+  }
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, entry]) => entry !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${canonicalJson(entry)}`).join(",")}}`;
+};
+
 export const designKeyOf = (brief: DesignBrief): string =>
-  JSON.stringify({
+  canonicalJson({
     style: brief.style,
     point: pointOfBrief(brief),
     tokens: brief.tokens,
