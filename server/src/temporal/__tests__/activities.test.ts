@@ -64,6 +64,7 @@ import { DEFAULT_STYLE } from "../../services/designStyles.ts";
 import { JPEG, PNG, WEBP } from "../../services/__tests__/fileFixtures.ts";
 import { createLocalFileStore } from "../../services/fileStore.ts";
 import { createProject, transcriptsDir, transition } from "../../services/projects.ts";
+import { logoFileName } from "../../services/site.ts";
 import { SPENDING_LIMIT_ERROR_TYPE, setTenantSpendingLimits } from "../../services/metering.ts";
 import {
   AGENT_ALLOWED_TOOLS,
@@ -797,6 +798,59 @@ describe("build activities", () => {
       `<html>\n  <head>\n    <meta name="viewport" content="width=device-width, initial-scale=1.0" />\n    <title>${project.name}</title>\n  </head>\n</html>\n`
     );
     expect(existsSync(join(workspace, "frontend", "public", "site-icon.png"))).toBe(false);
+  });
+
+  it("applies the project main color and logo in applySite and removes them when cleared (#89)", async () => {
+    const { config, dataDir } = setup();
+    const { project, build } = await newBuild();
+    const store = createLocalFileStore(dataDir);
+    const activities = createActivities(deps, config);
+    const env = new MockActivityEnvironment();
+    await env.run(activities.prepareWorkspace, build.id);
+    const workspace = join(dataDir, "projects", project.slug);
+    const index = () => readFileSync(join(workspace, "frontend", "index.html"), "utf8");
+
+    const [logoRow] = await db
+      .insert(files)
+      .values({
+        projectId: project.id,
+        owner: "mine",
+        purpose: "in_app",
+        type: "png",
+        size: PNG.length,
+        originalName: logoFileName("png"),
+        displayName: logoFileName("png"),
+      })
+      .returning();
+    await store.put({ tenantId: project.tenantId, projectId: project.id, fileId: logoRow.id }, PNG);
+    await db
+      .update(projects)
+      .set({ brandColors: ["#2d6a4f"] })
+      .where(eq(projects.id, project.id));
+
+    await env.run(activities.applySite, build.id);
+    await env.run(activities.applySite, build.id);
+
+    expect(index()).toContain(
+      '<meta name="theme-color" content="#2d6a4f" data-schmeide-brand="true" />'
+    );
+    expect(index()).toContain(
+      '<style id="schmeide-brand">:root { --brand-color: #2d6a4f; }</style>'
+    );
+    expect(readFileSync(join(workspace, "frontend", "public", "site-logo.png"))).toEqual(PNG);
+    expect(git(workspace, "log", "--format=%s").trim().split("\n")).toEqual([
+      "set the page title and icon",
+      "start from the schmeide template",
+    ]);
+
+    // Clearing removes both the logo file and injected brand tags cleanly.
+    await db.delete(files).where(eq(files.id, logoRow.id));
+    await db.update(projects).set({ brandColors: [] }).where(eq(projects.id, project.id));
+    await env.run(activities.applySite, build.id);
+
+    expect(existsSync(join(workspace, "frontend", "public", "site-logo.png"))).toBe(false);
+    expect(index()).not.toContain("data-schmeide-brand");
+    expect(index()).not.toContain("schmeide-brand");
   });
 
   it("deploys the workspace as one commit, and records that commit on the build", async () => {

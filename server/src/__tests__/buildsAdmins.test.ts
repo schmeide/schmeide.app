@@ -73,6 +73,7 @@ describe("with builds for admins only", () => {
     for (const [procedure, input] of [
       ["projects.requestChange", { id: live.id, request: "x" }],
       ["projects.setSite", { id: live.id, title: "Shop" }],
+      ["projects.setLook", { id: live.id, brandColor: "#2d6a4f" }],
       ["projects.promote", { id: live.id }],
       ["projects.discard", { id: live.id }],
       ["projects.rollBack", { id: live.id, version: 1 }],

@@ -1,5 +1,10 @@
 import { copy } from "../data/copy";
-import type { ListedProject, ProjectStatus, TenantUsageSummary } from "../trpc";
+import type {
+  ListedProject,
+  ProjectStatus,
+  ServerAttentionItem,
+  TenantUsageSummary,
+} from "../trpc";
 import { appName } from "./appName";
 import { pathTo } from "./routes";
 import { formatCost, isNearMonthlyLimit } from "./usage";
@@ -122,3 +127,55 @@ export const buildAttentionItems = (
 
   return items;
 };
+
+// Maps server-returned `projects.needsAttention` items into display rows for the dashboard (#89).
+export const formatAttentionItems = (
+  serverItems: readonly ServerAttentionItem[]
+): readonly AttentionItem[] =>
+  serverItems.map((item) => {
+    switch (item.kind) {
+      case "spending_limit":
+        return {
+          id: "spending-at-limit",
+          tone: "danger",
+          summary: item.hasHardLimit
+            ? copy.list.attention.atLimitSummary(formatCost(item.effectiveLimitUsd))
+            : copy.list.attention.allowanceAtLimitSummary(formatCost(item.effectiveLimitUsd)),
+          instruction: item.hasHardLimit
+            ? copy.list.attention.atLimitAction
+            : copy.list.attention.allowanceAtLimitAction,
+          actionLabel: copy.list.attention.reviewUsage,
+          to: pathTo("usage"),
+        };
+      case "spending_warning":
+        return {
+          id: "spending-near-limit",
+          tone: "warning",
+          summary: item.hasHardLimit
+            ? copy.list.attention.nearLimitSummary(
+                formatCost(item.monthCostUsd),
+                formatCost(item.effectiveLimitUsd)
+              )
+            : copy.list.attention.allowanceNearLimitSummary(
+                formatCost(item.monthCostUsd),
+                formatCost(item.effectiveLimitUsd)
+              ),
+          instruction: item.hasHardLimit
+            ? copy.list.attention.nearLimitAction(formatCost(item.remainingUsd))
+            : copy.list.attention.allowanceNearLimitAction(formatCost(item.remainingUsd)),
+          actionLabel: copy.list.attention.reviewUsage,
+          to: pathTo("usage"),
+        };
+      case "failed_build": {
+        const name = appName({ name: item.projectName, pageTitle: item.projectPageTitle });
+        return {
+          id: `failed-build-${item.projectId}`,
+          tone: "danger",
+          summary: copy.list.attention.failedBuildSummary(name),
+          instruction: copy.list.attention.failedBuildAction,
+          actionLabel: copy.list.attention.openFailedApp(name),
+          to: pathTo("project", { id: item.projectId }),
+        };
+      }
+    }
+  });

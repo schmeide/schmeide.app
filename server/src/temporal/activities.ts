@@ -18,7 +18,21 @@ import { pipeline } from "node:stream/promises";
 import { query as sdkQuery, type Options, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { Context } from "@temporalio/activity";
 import { ApplicationFailure, CancelledFailure } from "@temporalio/common";
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  like,
+  lt,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import { pickModel, type ModelRouting, type RoutedKind } from "../agentModel.ts";
 import type { Db } from "../db/client.ts";
 import {
@@ -176,7 +190,18 @@ import {
 import { COPIES, copyOf, webPortOf, type Copy } from "../services/resources.ts";
 import { broughtBackNote, readGitDiff } from "../services/versionBranch.ts";
 import { writePrivacy } from "../services/privacyNotice.ts";
-import { ICON_FILE, iconType, withSite } from "../services/site.ts";
+import { sniffType } from "../services/fileTypes.ts";
+import {
+  ICON_FILE,
+  LOGO_FILE,
+  LOGO_FILE_PREFIX,
+  LOGO_TYPES,
+  iconType,
+  isLogoType,
+  primaryBrandColor,
+  withBrand,
+  withSite,
+} from "../services/site.ts";
 import type { Summaries } from "../services/summaries.ts";
 import { savePictures, type Photograph } from "../services/pictures.ts";
 import {
@@ -1560,9 +1585,28 @@ export const createActivities = (
       await rm(join(frontend, "public", `${ICON_FILE}.${ext}`), { force: true });
     }
     if (bytes && type) await writeFile(join(frontend, "public", `${ICON_FILE}.${type}`), bytes);
+    for (const ext of LOGO_TYPES) {
+      await rm(join(frontend, "public", `${LOGO_FILE}.${ext}`), { force: true });
+    }
+    const [logoRow] = await db
+      .select()
+      .from(files)
+      .where(and(eq(files.projectId, project.id), like(files.originalName, `${LOGO_FILE_PREFIX}%`)))
+      .orderBy(desc(files.id))
+      .limit(1);
+    if (logoRow && isLogoType(logoRow.type)) {
+      const logoBytes = await store
+        .get({ tenantId: project.tenantId, projectId: project.id, fileId: logoRow.id })
+        .catch(() => null);
+      const detectedLogoType = logoBytes && sniffType(logoBytes);
+      if (logoBytes && detectedLogoType && isLogoType(detectedLogoType)) {
+        await writeFile(join(frontend, "public", `${LOGO_FILE}.${detectedLogoType}`), logoBytes);
+      }
+    }
+    const brandColor = primaryBrandColor(project.brandColors);
     await writeFile(
       join(frontend, "index.html"),
-      withSite(html, project.pageTitle ?? project.name, type)
+      withBrand(withSite(html, project.pageTitle ?? project.name, type), brandColor)
     );
     const [tenant] = await db
       .select({ name: tenants.name })

@@ -828,6 +828,14 @@ export const copy = {
         `You have used ${used} of your ${limit} monthly spending limit.`,
       nearLimitAction: (left: string) =>
         `${left} is left before new changes wait. Review your usage or adjust your limit.`,
+      allowanceAtLimitSummary: (allowance: string) =>
+        `You used your ${allowance} monthly building allowance.`,
+      allowanceAtLimitAction:
+        "Extra building this month is billed on top of your allowance. Review your usage or set a monthly spending limit.",
+      allowanceNearLimitSummary: (used: string, allowance: string) =>
+        `You have used ${used} of your ${allowance} monthly building allowance.`,
+      allowanceNearLimitAction: (left: string) =>
+        `${left} is left in this month’s allowance. Review your usage or set a monthly spending limit.`,
       reviewUsage: "Review usage and limits",
     },
   },
@@ -1525,6 +1533,22 @@ export const copy = {
       save: "Save title and icon",
       removeIcon: "Use the default icon",
       saved: "Saved.",
+      brandTitle: "Main color and logo",
+      brandIntro:
+        "Pick a main color and upload a logo for your app. Saving builds them into the version being worked on, without the builder.",
+      colorLabel: "Main color (6-digit hex, such as #2d6a4f)",
+      colorPickerLabel: "Pick a main color",
+      colorPlaceholder: "#2d6a4f",
+      colorInvalid: "Enter a 6-digit hex color such as #2d6a4f.",
+      clearColor: "Clear color",
+      logoLabel: "Logo (a PNG, JPEG, or WebP picture, up to 512 KB)",
+      logoSet: "Your app uses your own logo. Choose a new picture to replace it.",
+      logoNone: "No logo uploaded yet.",
+      logoTooBig: "That picture is too big. Choose a logo of at most 512 KB.",
+      logoPreviewAlt: "Current app logo",
+      saveBrand: "Save color and logo",
+      removeLogo: "Remove logo",
+      brandSaved: "Saved.",
     },
     name: {
       title: "Name",
