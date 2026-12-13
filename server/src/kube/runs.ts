@@ -85,6 +85,8 @@ export const followRun = async (
     )?.state;
     if (pod && (state?.running || state?.terminated)) {
       let skip = seenAtSince;
+      let lineError: unknown;
+      let hasLineError = false;
       try {
         for await (const line of kube.logLines(pod.metadata.name, container, {
           sinceTime: since,
@@ -105,10 +107,17 @@ export const followRun = async (
           const replayed =
             resume !== undefined &&
             (at < resume.at || (at === resume.at && seenAtSince <= resume.count));
-          await options.onLine(line.text, replayed);
+          try {
+            await options.onLine(line.text, replayed);
+          } catch (error) {
+            lineError = error;
+            hasLineError = true;
+            throw error;
+          }
           options.onPosition?.({ time: line.time, count: seenAtSince });
         }
       } catch (error) {
+        if (hasLineError) throw lineError;
         if (options.signal.aborted) throw error;
         // The stream broke; look at the Job again and pick the log up where it stopped.
         await sleep(options.pollMs ?? 2000, undefined, { signal: options.signal });

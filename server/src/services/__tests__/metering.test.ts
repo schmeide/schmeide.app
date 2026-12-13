@@ -3,8 +3,10 @@ import {
   CUSTOMER_PRICE_MULTIPLIER,
   DEFAULT_ALLOWANCE_USD,
   DEFAULT_HOSTING_USD_PER_APP,
+  agentBudgetUsd,
   alertCapUsd,
   alertThresholdsCrossed,
+  budgetExhaustedMessage,
   customerPriceFor,
   formatMonthUtc,
   hostingCostForApps,
@@ -123,6 +125,30 @@ describe("remainingBudgetUsd, isAtLimit, and wouldExceedLimit", () => {
     expect(wouldExceedLimit(9.46, 0.55, 10)).toBe(true);
     expect(wouldExceedLimit(10, 0, 10)).toBe(true);
     expect(wouldExceedLimit(0, 0.55, 0)).toBe(true);
+  });
+
+  it("computes per-run agentBudgetUsd from the remaining monthly spending limit", () => {
+    expect(agentBudgetUsd(10, null)).toBeUndefined();
+    expect(agentBudgetUsd(0, 25)).toBe(25);
+    expect(agentBudgetUsd(10.25, 25)).toBe(14.75);
+    expect(agentBudgetUsd(25, 25)).toBe(0);
+    expect(agentBudgetUsd(30, 25)).toBe(0);
+    // Accounts for a non-1 customer price multiplier when translating to raw model USD.
+    expect(agentBudgetUsd(15, 25, 1.25)).toBe(8);
+    expect(agentBudgetUsd(15, 25, 0)).toBe(0);
+  });
+
+  it("formats a clear message when an agent run exhausts its budget", () => {
+    expect(budgetExhaustedMessage(10)).toBe(
+      "Reached your monthly spending limit ($10.00); stopping this run cleanly. Raise your monthly spending limit on the Usage page or wait until next month to build."
+    );
+    expect(budgetExhaustedMessage(12.5)).toContain("$12.50");
+    expect(budgetExhaustedMessage(null)).toBe(
+      "Reached the spending limit for this run; stopping this run cleanly."
+    );
+    expect(budgetExhaustedMessage(undefined)).toBe(
+      "Reached the spending limit for this run; stopping this run cleanly."
+    );
   });
 });
 

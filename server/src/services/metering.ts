@@ -133,6 +133,20 @@ export const remainingBudgetUsd = (
   return roundUsd(Math.max(0, limit - used));
 };
 
+// Maximum raw model USD an agent run may spend before reaching the business's monthly hard
+// spending limit (#196), or undefined when no monthly spending limit is configured.
+export const agentBudgetUsd = (
+  usedUsd: number,
+  monthlyLimitUsd: number | null,
+  multiplier: number = CUSTOMER_PRICE_MULTIPLIER
+): number | undefined => {
+  const remaining = remainingBudgetUsd(usedUsd, monthlyLimitUsd);
+  if (remaining === null) return undefined;
+  const safeMultiplier = sanitizeUsd(multiplier);
+  if (safeMultiplier <= 0) return 0;
+  return roundUsd(remaining / safeMultiplier);
+};
+
 export const isAtLimit = (usedUsd: number, monthlyLimitUsd: number | null): boolean => {
   if (monthlyLimitUsd === null) return false;
   return sanitizeUsd(usedUsd) + EPSILON >= sanitizeUsd(monthlyLimitUsd);
@@ -207,6 +221,11 @@ export const spendingLimitMessage = (input: {
   const estimate = formatDollars(input.estimateHighUsd ?? 0);
   return `This change is estimated up to ${estimate}, which would exceed your monthly spending limit of ${limit} (${used} used this month). Raise your monthly spending limit on the Usage page or wait until next month to build.`;
 };
+
+export const budgetExhaustedMessage = (monthlyLimitUsd?: number | null): string =>
+  monthlyLimitUsd !== undefined && monthlyLimitUsd !== null
+    ? `Reached your monthly spending limit (${formatDollars(monthlyLimitUsd)}); stopping this run cleanly. Raise your monthly spending limit on the Usage page or wait until next month to build.`
+    : "Reached the spending limit for this run; stopping this run cleanly.";
 
 export type TenantSpendingSettings = {
   readonly allowanceUsd: number;
@@ -470,6 +489,7 @@ export type SpendingLimitCheck = {
   readonly limitReason: string | null;
   readonly usedUsd: number;
   readonly monthlyLimitUsd: number | null;
+  readonly remainingUsd: number | null;
 };
 
 export const checkSpendingLimitForBuild = async (
@@ -483,7 +503,13 @@ export const checkSpendingLimitForBuild = async (
 ): Promise<SpendingLimitCheck> => {
   const settings = await getTenantSpending(db, tenantId);
   if (settings.monthlyLimitUsd === null) {
-    return { blocked: false, limitReason: null, usedUsd: 0, monthlyLimitUsd: null };
+    return {
+      blocked: false,
+      limitReason: null,
+      usedUsd: 0,
+      monthlyLimitUsd: null,
+      remainingUsd: null,
+    };
   }
   const usedUsd = await currentMonthBuildingSpend(db, tenantId, undefined, options.now);
   const estimateHighUsd = options.estimateHighUsd ?? 0;
@@ -501,6 +527,7 @@ export const checkSpendingLimitForBuild = async (
       : null,
     usedUsd,
     monthlyLimitUsd: settings.monthlyLimitUsd,
+    remainingUsd: remainingBudgetUsd(usedUsd, settings.monthlyLimitUsd),
   };
 };
 

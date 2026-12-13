@@ -282,6 +282,24 @@ describe("followRun", () => {
 
     await expect(follow(kube).exit).rejects.toThrow(/agent-12-0 is gone/);
   });
+
+  it("propagates errors thrown by onLine instead of retrying them as stream disconnects", async () => {
+    const { kube } = fakeKube({
+      pods: [[running], [exited(1)]],
+      logs: [[{ time: "2026-11-17T10:00:01Z", text: "boom" }]],
+    });
+    kube.getJob = async () => ({ metadata: { name: "agent-12-0" } });
+
+    await expect(
+      followRun(kube, "agent-12-0", "agent", {
+        signal: new AbortController().signal,
+        pollMs: 1,
+        onLine: async () => {
+          throw new Error("handler failed");
+        },
+      })
+    ).rejects.toThrow("handler failed");
+  });
 });
 
 describe("deleteRun", () => {

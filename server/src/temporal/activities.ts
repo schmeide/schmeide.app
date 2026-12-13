@@ -147,6 +147,8 @@ import {
 } from "../services/mobileCheck.ts";
 import {
   SPENDING_LIMIT_ERROR_TYPE,
+  agentBudgetUsd,
+  budgetExhaustedMessage,
   checkSpendingLimitForBuild,
   type UsageAlertChecker,
 } from "../services/metering.ts";
@@ -645,12 +647,14 @@ export const agentOptions = (
   cwd: string,
   env: Record<string, string>,
   model: string,
-  claudeBin?: string
+  claudeBin?: string,
+  maxBudgetUsd?: number
 ): Options => ({
   cwd,
   env,
   model,
   pathToClaudeCodeExecutable: claudeBin,
+  ...(maxBudgetUsd !== undefined && { maxBudgetUsd }),
   settingSources: ["project"],
   settings: {
     claudeMdExcludes: [join(homedir(), ".claude", "**")],
@@ -821,14 +825,28 @@ export const createActivities = (
     return found;
   };
 
+  type RunBudget = {
+    readonly monthlyLimitUsd: number | null;
+    readonly maxBudgetUsd: number | undefined;
+  };
+
   // Stops a build cleanly between model steps or fix-up rounds when the business's hard monthly
-  // spending limit is reached (#83). buildWorkflow recognizes SPENDING_LIMIT_ERROR_TYPE and marks
-  // the build canceled without touching live apps.
-  const assertWithinSpendingLimit = async (buildId: number, project: Project): Promise<void> => {
+  // spending limit is reached (#83), and returns the remaining budget to pass as `maxBudgetUsd`
+  // (#196) so a runaway run stops cleanly before exceeding the business's limit. buildWorkflow
+  // recognizes SPENDING_LIMIT_ERROR_TYPE and marks the build canceled without touching live apps.
+  const assertWithinSpendingLimit = async (
+    buildId: number,
+    project: Project
+  ): Promise<RunBudget> => {
     const limit = await checkSpendingLimitForBuild(db, project.tenantId);
-    if (!limit.blocked || !limit.limitReason) return;
-    await event(buildId, "warning", limit.limitReason);
-    throw ApplicationFailure.nonRetryable(limit.limitReason, SPENDING_LIMIT_ERROR_TYPE);
+    if (limit.blocked && limit.limitReason) {
+      await event(buildId, "warning", limit.limitReason);
+      throw ApplicationFailure.nonRetryable(limit.limitReason, SPENDING_LIMIT_ERROR_TYPE);
+    }
+    return {
+      monthlyLimitUsd: limit.monthlyLimitUsd,
+      maxBudgetUsd: agentBudgetUsd(limit.usedUsd, limit.monthlyLimitUsd),
+    };
   };
 
   const notifyUsageAlerts = async (tenantId: number): Promise<void> => {
@@ -1963,6 +1981,8 @@ export const createActivities = (
     extras: {
       readonly attachments?: readonly PodAttachment[];
       readonly session?: PodSession;
+      readonly maxBudgetUsd?: number;
+      readonly monthlyLimitUsd?: number | null;
     } = {}
   ): Promise<string> => {
     const name = runName("agent", buildId, round);
@@ -1977,7 +1997,12 @@ export const createActivities = (
             "agent",
             buildId,
             round,
-            { SCHMEIDE_MODEL: model },
+            {
+              SCHMEIDE_MODEL: model,
+              ...(extras.maxBudgetUsd !== undefined && {
+                SCHMEIDE_MAX_BUDGET_USD: String(extras.maxBudgetUsd),
+              }),
+            },
             {
               prompt,
               ...(extras.attachments &&
@@ -1990,32 +2015,55 @@ export const createActivities = (
           if (started === "adopted")
             await event(buildId, "agent", "Following the agent that was already running");
           let session: string | undefined;
+          let resultError: ApplicationFailure | undefined;
           let tail = "";
           const adopted = started === "adopted";
-          const exit = await followRun(runner.kube, name, "agent", {
-            signal,
-            resumeAt: adopted ? resumeAt : undefined,
-            pollMs: runner.pollMs,
-            onWaiting: (why) =>
-              event(buildId, "step", `Waiting for the cluster to start the agent (${why})`),
-            onPosition: (at) => {
-              position = at;
-              context.heartbeat(at);
-            },
-            onLine: async (text, replayed) => {
-              // A dead follower already turned it into events and usage, or threw on it.
-              if (replayed) return;
-              const message = jsonLine(text);
-              if (message?.type === "schmeide" && typeof message.pushed === "string") {
-                await event(buildId, "agent", `Pushed ${message.pushed.slice(0, 12)} to staging`);
-              } else if (message) {
-                session = (await take(message as SDKMessage, WORK_DIR, adopted)) ?? session;
-              } else {
-                await log(buildId, text);
-                tail = `${tail}${text}\n`.slice(-2000);
-              }
-            },
-          });
+          let exit: number;
+          try {
+            exit = await followRun(runner.kube, name, "agent", {
+              signal,
+              resumeAt: adopted ? resumeAt : undefined,
+              pollMs: runner.pollMs,
+              onWaiting: (why) =>
+                event(buildId, "step", `Waiting for the cluster to start the agent (${why})`),
+              onPosition: (at) => {
+                position = at;
+                context.heartbeat(at);
+              },
+              onLine: async (text, replayed) => {
+                const message = jsonLine(text);
+                // A dead follower already turned it into events and usage, or threw on it.
+                if (replayed) {
+                  if (message?.type === "result" && message.subtype === "error_max_budget_usd") {
+                    resultError = ApplicationFailure.nonRetryable(
+                      budgetExhaustedMessage(extras.monthlyLimitUsd),
+                      SPENDING_LIMIT_ERROR_TYPE
+                    );
+                  }
+                  return;
+                }
+                if (message?.type === "schmeide" && typeof message.pushed === "string") {
+                  await event(buildId, "agent", `Pushed ${message.pushed.slice(0, 12)} to staging`);
+                } else if (message) {
+                  try {
+                    session = (await take(message as SDKMessage, WORK_DIR, adopted)) ?? session;
+                  } catch (error) {
+                    // Wait for the pod to finish uploading its session and pushing partial work
+                    // before surfacing the result error and deleting the Job.
+                    if (error instanceof ApplicationFailure) resultError = error;
+                    else throw error;
+                  }
+                } else {
+                  await log(buildId, text);
+                  tail = `${tail}${text}\n`.slice(-2000);
+                }
+              },
+            });
+          } catch (error) {
+            if (resultError !== undefined && !signal.aborted) throw resultError;
+            throw error;
+          }
+          if (resultError !== undefined) throw resultError;
           if (exit !== 0)
             throw ApplicationFailure.nonRetryable(`The agent's pod failed (exit ${exit}): ${tail}`);
           // When blob session storage is configured, fall back to the pre-assigned session id if
@@ -2268,6 +2316,7 @@ export const createActivities = (
       readonly cwd: string;
       readonly schema: Readonly<Record<string, unknown>>;
       readonly options: Options;
+      readonly budget?: RunBudget;
     }
   ): Promise<unknown> => {
     try {
@@ -2286,7 +2335,8 @@ export const createActivities = (
               ask.cwd,
               agentEnv(project),
               pickModel(config.agentModels, ask.kind).model,
-              config.claudeBin
+              config.claudeBin,
+              ask.budget?.maxBudgetUsd
             ),
             settingSources: [],
             persistSession: false,
@@ -2298,6 +2348,11 @@ export const createActivities = (
           if (message.type !== "result") continue;
           await recordUsage(db, runUsage(message, project.id, buildId, ask.kind));
           await notifyUsageAlerts(project.tenantId);
+          if (message.subtype === "error_max_budget_usd" && buildId !== null) {
+            const reason = budgetExhaustedMessage(ask.budget?.monthlyLimitUsd);
+            await event(buildId, "warning", reason);
+            throw ApplicationFailure.nonRetryable(reason, SPENDING_LIMIT_ERROR_TYPE);
+          }
           if (message.subtype !== "success" || message.is_error) {
             await note(buildId, `The ${ask.kind} run failed: ${message.subtype}`);
             return undefined;
@@ -2308,12 +2363,19 @@ export const createActivities = (
       });
     } catch (error) {
       if (Context.current().cancellationSignal.aborted) throw error;
+      if (error instanceof ApplicationFailure && error.type === SPENDING_LIMIT_ERROR_TYPE) {
+        throw error;
+      }
       await note(buildId, `The ${ask.kind} run failed: ${String(error)}`);
       return undefined;
     }
   };
 
-  const runLead = async (project: Project, buildId: number): Promise<Lead | undefined> =>
+  const runLead = async (
+    project: Project,
+    buildId: number,
+    budget?: RunBudget
+  ): Promise<Lead | undefined> =>
     parseLead(
       await designRun(project, buildId, {
         kind: "design",
@@ -2321,6 +2383,7 @@ export const createActivities = (
         cwd: config.dataDir,
         schema: LEAD_JSON_SCHEMA,
         options: { tools: [], maxTurns: 3 },
+        budget,
       })
     );
 
@@ -2343,7 +2406,8 @@ export const createActivities = (
     project: Project,
     spec: string,
     changes: readonly string[],
-    buildId: number | null
+    buildId: number | null,
+    budget?: RunBudget
   ): Promise<AcceptancePlan | undefined> => {
     const written = parseWritten(
       await designRun(project, buildId, {
@@ -2352,6 +2416,7 @@ export const createActivities = (
         cwd: config.dataDir,
         schema: WRITTEN_JSON_SCHEMA,
         options: writerOptions(),
+        budget,
       })
     );
     return written && planFrom(written, buildId ?? SPEC_BUILD);
@@ -2962,7 +3027,7 @@ export const createActivities = (
     async planDesign(buildId: number): Promise<{ readonly base: string } | null> {
       if (!config.designTeam) return null;
       const { build, project } = await stepOfBuild(buildId);
-      await assertWithinSpendingLimit(buildId, project);
+      const budget = await assertWithinSpendingLimit(buildId, project);
       const kept = await briefOf(project.id);
       if (kept) {
         await event(buildId, "step", `Design: keeping the ${briefName(kept)} look chosen before`);
@@ -2971,7 +3036,7 @@ export const createActivities = (
       if (build.kind !== "initial") return null;
       await event(buildId, "step", "The design lead is choosing the app's look");
       const avoid = await tenantDesignPoints(project.tenantId, project.id);
-      const brief = designBrief(await runLead(project, buildId), project.brandColors, {
+      const brief = designBrief(await runLead(project, buildId, budget), project.brandColors, {
         avoid,
         seed: project.id,
       });
@@ -3006,7 +3071,7 @@ export const createActivities = (
     async planAcceptance(buildId: number): Promise<void> {
       if (!config.acceptance) return;
       const { build, project } = await stepOfBuild(buildId);
-      await assertWithinSpendingLimit(buildId, project);
+      const budget = await assertWithinSpendingLimit(buildId, project);
       const spec = project.spec ?? "";
       const kept = await acceptanceOf(project.id);
       const save = async (plan: AcceptancePlan) => {
@@ -3032,6 +3097,7 @@ export const createActivities = (
             cwd: config.dataDir,
             schema: CHANGED_JSON_SCHEMA,
             options: writerOptions(),
+            budget,
           })
         );
         if (!changed) return unusable();
@@ -3056,7 +3122,7 @@ export const createActivities = (
               build.request,
             ]
           : [];
-      const plan = await writeChecks(project, spec, changes, buildId);
+      const plan = await writeChecks(project, spec, changes, buildId, budget);
       if (!plan) return unusable();
       return save(plan);
     },
@@ -3074,7 +3140,7 @@ export const createActivities = (
       const passed = { ok: true, output: "" };
       const { buildId } = input;
       const { build, project } = await stepOfBuild(buildId);
-      await assertWithinSpendingLimit(buildId, project);
+      const budget = await assertWithinSpendingLimit(buildId, project);
       const brief = await briefOf(project.id);
       if (!brief) return passed;
       if (build.kind !== "initial" && !touchesInterface(await changedSince(project, input.base))) {
@@ -3105,6 +3171,7 @@ export const createActivities = (
                 maxTurns: 40,
                 ...(pictures.length > 0 && { additionalDirectories: [outDir] }),
               },
+              budget,
             })
           );
         } finally {
@@ -3166,7 +3233,7 @@ export const createActivities = (
       acceptance?: string;
     }): Promise<string> {
       const { build, project } = await stepOfBuild(input.buildId);
-      await assertWithinSpendingLimit(input.buildId, project);
+      const budget = await assertWithinSpendingLimit(input.buildId, project);
       const retried = Context.current().info.attempt > 1;
       const runKind: RoutedKind = build.kind === "initial" ? "initial" : "change";
       const brief = config.designTeam ? await briefOf(project.id) : undefined;
@@ -3286,6 +3353,12 @@ export const createActivities = (
             );
           }
           const summary = `Agent finished: ${message.subtype}, ${message.num_turns} turns, $${message.total_cost_usd.toFixed(2)}`;
+          if (message.subtype === "error_max_budget_usd") {
+            await event(input.buildId, "agent", summary);
+            const reason = budgetExhaustedMessage(budget.monthlyLimitUsd);
+            await event(input.buildId, "warning", reason);
+            throw ApplicationFailure.nonRetryable(reason, SPENDING_LIMIT_ERROR_TYPE);
+          }
           await event(input.buildId, message.is_error ? "error" : "agent", summary);
           if (message.subtype !== "success" || message.is_error) {
             throw ApplicationFailure.nonRetryable(summary);
@@ -3307,6 +3380,8 @@ export const createActivities = (
           {
             attachments: podAttachments?.manifest,
             session: podSession,
+            maxBudgetUsd: budget.maxBudgetUsd,
+            monthlyLimitUsd: budget.monthlyLimitUsd,
           }
         );
         await removePodReferenceCopies(config.runner, project, input.buildId, attachments);
@@ -3318,7 +3393,13 @@ export const createActivities = (
         for await (const message of query({
           prompt,
           options: {
-            ...agentOptions(workspaceOf(project), agentEnv(project), model, config.claudeBin),
+            ...agentOptions(
+              workspaceOf(project),
+              agentEnv(project),
+              model,
+              config.claudeBin,
+              budget.maxBudgetUsd
+            ),
             tools: AGENT_TOOLS,
             allowedTools: AGENT_ALLOWED_TOOLS,
             plugins: [{ type: "local", path: config.builderPlugin }],
@@ -3463,7 +3544,7 @@ export const createActivities = (
       const passed = { ok: true, output: "" };
       const { buildId } = input;
       const { project } = await stepOfBuild(buildId);
-      await assertWithinSpendingLimit(buildId, project);
+      const budget = await assertWithinSpendingLimit(buildId, project);
       const plan = await checksFor(project.id);
       if (!plan) return passed;
       const { openBrowser } = config;
@@ -3516,6 +3597,7 @@ export const createActivities = (
                 ...testerOptions(browser),
                 maxTurns: testerTurns(feature.checks.length),
               },
+              budget,
             });
             if (journeys)
               followed.push({ feature, steps: browser.steps(), marker: testerCode(marker) });

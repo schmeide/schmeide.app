@@ -15,7 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { CancelledFailure } from "@temporalio/common";
+import { ApplicationFailure, CancelledFailure } from "@temporalio/common";
 import { MockActivityEnvironment } from "@temporalio/testing";
 import { asc, eq } from "drizzle-orm";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -64,6 +64,7 @@ import { DEFAULT_STYLE } from "../../services/designStyles.ts";
 import { JPEG, PNG, WEBP } from "../../services/__tests__/fileFixtures.ts";
 import { createLocalFileStore } from "../../services/fileStore.ts";
 import { createProject, transcriptsDir, transition } from "../../services/projects.ts";
+import { SPENDING_LIMIT_ERROR_TYPE, setTenantSpendingLimits } from "../../services/metering.ts";
 import {
   AGENT_ALLOWED_TOOLS,
   BUILDER_PLUGIN,
@@ -3291,5 +3292,121 @@ describe("the image build's budget", () => {
     expect(minutes).toBe(60);
     // The clone, two rollouts, and two health checks need what remains.
     expect(minutes * 60 - RUN_TIMEOUT_SECONDS).toBeGreaterThanOrEqual(30 * 60);
+  });
+});
+
+describe("agent budget caps (#196)", () => {
+  const tenantBuild = async (monthlyLimitUsd: number | null, priorSpendUsd = 0) => {
+    const [tenant] = await db
+      .insert(tenants)
+      .values({ slug: `b-${randomUUID()}`, name: "Budgeted" })
+      .returning();
+    if (monthlyLimitUsd !== null) {
+      await setTenantSpendingLimits(db, tenant.id, {
+        monthlyLimitUsd,
+        confirmAboveUsd: null,
+      });
+    }
+    const project = await createProject(db, { name: `b ${randomUUID()}`, tenantId: tenant.id });
+    await transition(db, project.id, ["draft"], {
+      status: "building",
+      spec: "## Features\n- notes",
+    });
+    if (priorSpendUsd > 0) {
+      await db.insert(builds).values({
+        projectId: project.id,
+        kind: "initial",
+        request: "prior",
+        status: "passed",
+        startedAt: new Date(),
+        finishedAt: new Date(),
+        charged: true,
+        chargedUsd: priorSpendUsd,
+      });
+    }
+    const [build] = await db
+      .insert(builds)
+      .values({ projectId: project.id, kind: "initial", request: "spec", status: "running" })
+      .returning();
+    return { tenant, project, build };
+  };
+
+  it("passes remaining monthly spending limit as maxBudgetUsd and omits it when unlimited", async () => {
+    const { config } = setup();
+    const calls: { prompt: string; options: Options }[] = [];
+    const activities = createActivities(deps, config, fakeQuery(calls));
+    const env = new MockActivityEnvironment();
+
+    const limited = await tenantBuild(10, 3.25);
+    await env.run(activities.prepareWorkspace, limited.build.id);
+    await env.run(activities.runAgent, { buildId: limited.build.id, round: 0 });
+    expect(calls[0].options.maxBudgetUsd).toBe(6.75);
+
+    const unlimited = await tenantBuild(null);
+    await env.run(activities.prepareWorkspace, unlimited.build.id);
+    await env.run(activities.runAgent, { buildId: unlimited.build.id, round: 0 });
+    expect("maxBudgetUsd" in calls[1].options).toBe(false);
+  });
+
+  it("records a warning event and throws SpendingLimitReached when the SDK returns error_max_budget_usd", async () => {
+    const { config } = setup();
+    const calls: { prompt: string; options: Options }[] = [];
+    const budgetExhaustedQuery: Query = ((params: { prompt: string; options: Options }) => {
+      calls.push(params);
+      return (async function* (): AsyncGenerator<SDKMessage> {
+        yield { type: "system", subtype: "init", model: "claude-test" } as SDKMessage;
+        yield {
+          type: "result",
+          subtype: "error_max_budget_usd",
+          is_error: false,
+          duration_ms: 8_000,
+          num_turns: 4,
+          total_cost_usd: 4.5,
+          session_id: "session-cap",
+          permission_denials: [],
+          modelUsage: {
+            "claude-test": {
+              inputTokens: 100,
+              outputTokens: 200,
+              cacheReadInputTokens: 0,
+              cacheCreationInputTokens: 0,
+              costUSD: 4.5,
+            },
+          },
+        } as unknown as SDKMessage;
+      })();
+    }) as unknown as Query;
+
+    const activities = createActivities(deps, config, budgetExhaustedQuery);
+    const env = new MockActivityEnvironment();
+    const { build } = await tenantBuild(10, 5.5);
+    await env.run(activities.prepareWorkspace, build.id);
+
+    const caught = await env
+      .run(activities.runAgent, { buildId: build.id, round: 0 })
+      .catch((error: unknown) => error);
+
+    expect(calls[0].options.maxBudgetUsd).toBe(4.5);
+    expect(caught).toBeInstanceOf(ApplicationFailure);
+    expect((caught as ApplicationFailure).type).toBe(SPENDING_LIMIT_ERROR_TYPE);
+    expect((caught as ApplicationFailure).nonRetryable).toBe(true);
+
+    const events = await listEvents(db, build.id, 0);
+    expect(events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "agent",
+          message: "Agent finished: error_max_budget_usd, 4 turns, $4.50",
+        }),
+        expect.objectContaining({
+          kind: "warning",
+          message: expect.stringContaining("Reached your monthly spending limit ($10.00)"),
+        }),
+      ])
+    );
+    expect(events.some((entry) => entry.kind === "error")).toBe(false);
+    expect(await db.select().from(usage).where(eq(usage.buildId, build.id))).toEqual([
+      expect.objectContaining({ runKind: "initial", costUsd: 4.5 }),
+    ]);
   });
 });
