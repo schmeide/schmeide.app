@@ -32,8 +32,16 @@ import {
   scanStoredFiles,
   type FileScanner,
 } from "./services/fileScan.ts";
+import {
+  createBlobClient,
+  createBlobLogStore,
+  createBlobSessionStore,
+  createLocalLogStore,
+  describeStorage,
+  storageFromEnv,
+} from "./services/blobStore.ts";
 import { createFileReader } from "./services/fileReader.ts";
-import { createLocalFileStore } from "./services/fileStore.ts";
+import { createBlobFileStore, createLocalFileStore } from "./services/fileStore.ts";
 import { createInterviewer, createReadBackWriter } from "./services/interviewer.ts";
 import { failOrphanedBuilds } from "./services/projects.ts";
 import { createResourceReader } from "./services/resources.ts";
@@ -195,6 +203,27 @@ const emailConfig = (() => {
     process.exit(1);
   }
 })();
+const storageConfig = (() => {
+  try {
+    return storageFromEnv(env);
+  } catch (error) {
+    console.error((error as Error).message);
+    process.exit(1);
+  }
+})();
+const blobClient = storageConfig ? createBlobClient(storageConfig) : undefined;
+const fileStore =
+  blobClient && storageConfig
+    ? createBlobFileStore(blobClient, storageConfig.containers.files)
+    : createLocalFileStore(config.dataDir);
+const logStore =
+  blobClient && storageConfig
+    ? createBlobLogStore(blobClient, storageConfig.containers.logs)
+    : createLocalLogStore(config.dataDir);
+const sessionStore =
+  blobClient && storageConfig
+    ? createBlobSessionStore(blobClient, storageConfig.containers.sessions)
+    : undefined;
 const publicUrl = authConfig?.publicUrl ?? publicUrlFromEnv(env);
 
 const db = createDb(databaseUrl);
@@ -212,7 +241,14 @@ const client = new Client({ connection });
 const deps = { db, workflows: client.workflow, taskQueue, buildsOff } as const;
 
 const startWorker = async () => {
-  const problems = runner ? await checkRunner(runner) : [];
+  const problems = runner ? [...(await checkRunner(runner))] : [];
+  if (blobClient) {
+    await blobClient.check().catch((error: unknown) => {
+      problems.push(
+        `Cannot reach Blob Storage (${String(error)}). Check SCHMEIDE_STORAGE_ACCOUNT / SCHMEIDE_BLOB_ENDPOINT and that the workload identity holds Storage Blob Data Contributor on the storage account.`
+      );
+    });
+  }
   if (problems.length > 0) {
     console.error(`SCHMEIDE_RUNNER=kubernetes cannot build yet:\n- ${problems.join("\n- ")}`);
     process.exit(1);
@@ -226,12 +262,14 @@ const startWorker = async () => {
       {
         ...config,
         runner,
+        logs: logStore,
+        sessions: sessionStore,
         photograph,
         openBrowser: openChromium,
         notifyBuild: emailService.notifyBuild(publicUrl),
       },
       undefined,
-      undefined,
+      fileStore,
       createSummaries(db, createSummarizer({ ...config, model: config.summaryModel }))
     ),
   });
@@ -239,7 +277,13 @@ const startWorker = async () => {
   if (runner) console.log(`Swept ${await sweepLeftoverRuns(db, runner)} leftover build Jobs.`);
   // On the worker, which keeps the build logs: at start and each day after (services/retention.ts).
   const sweep = () =>
-    sweepExpired(db, config.dataDir).then(
+    sweepExpired(
+      db,
+      config.dataDir,
+      undefined,
+      undefined,
+      sessionStore ? { logs: logStore, sessions: sessionStore } : undefined
+    ).then(
       (removed) => console.log(`Retention sweep removed ${JSON.stringify(removed)}.`),
       (error: unknown) => console.error("Retention sweep failed:", error)
     );
@@ -250,7 +294,6 @@ const startWorker = async () => {
 
 const startApi = (authConfig: AuthConfig) => {
   const providers = enabledProviders(authConfig);
-  const fileStore = createLocalFileStore(config.dataDir);
   const app = buildApp(
     {
       ...deps,
@@ -328,6 +371,7 @@ if (runner)
   console.log(
     `Runner kubernetes: the agent and the checks run as Jobs in ${runner.kube.namespace} from ${runner.image}; code lives on Forgejo.${runner.untrustedRuntimeClass ? ` Untrusted pool runtime: ${runner.untrustedRuntimeClass}.` : ""}${runner.hosting.frameAncestors ? ` Frame ancestors: ${runner.hosting.frameAncestors}.` : ""}`
   );
+console.log(`Storage: ${describeStorage(storageConfig)}.`);
 console.log(`Email delivery: ${describeEmailTransport(emailConfig)}.`);
 // Loopback unless told otherwise: a hosted server sits behind a proxy that ends https.
 const host = env.SCHMEIDE_HOST ?? "127.0.0.1";

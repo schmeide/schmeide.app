@@ -14,6 +14,7 @@ import {
   verifications,
   websiteReads,
 } from "../db/schema.ts";
+import type { LogStore, SessionStore } from "./blobStore.ts";
 import { copyOf } from "./resources.ts";
 import { claudeDir, removePath, transcriptsDir } from "./projects.ts";
 
@@ -54,12 +55,18 @@ const pruneEntries = async (
   return paths.length;
 };
 
+export type BlobRetentionStores = {
+  readonly logs?: LogStore;
+  readonly sessions?: SessionStore;
+};
+
 // Deletes everything past its period and records how many of each kind it removed in the audit log.
 export const sweepExpired = async (
   db: Db,
   dataDir: string,
   now: Date = new Date(),
-  claude: string = claudeDir()
+  claude: string = claudeDir(),
+  blob?: BlobRetentionStores
 ): Promise<Record<RetentionKind, number>> => {
   const cutoff = (kind: RetentionKind) =>
     new Date(now.getTime() - (RETENTION.find((entry) => entry.kind === kind)?.days ?? 0) * DAY);
@@ -70,12 +77,34 @@ export const sweepExpired = async (
   const buildIds = new Set(
     (await db.select({ id: builds.id }).from(builds)).map((build) => String(build.id))
   );
-  const slugs = new Set(
-    (await db.select({ slug: projects.slug }).from(projects)).map((p) => p.slug)
-  );
+  const projectRows = await db.select({ id: projects.id, slug: projects.slug }).from(projects);
+  const slugs = new Set(projectRows.map((p) => p.slug));
+  const projectIds = new Set(projectRows.map((p) => p.id));
   const buildFile = (name: string, written: Date) => {
     const id = /^build-(\d+)(\.log)?$/.exec(name)?.[1];
     return id !== undefined && (!buildIds.has(id) || written < cutoff("build_logs"));
+  };
+  const pruneBlobLogs = async (): Promise<number> => {
+    if (!blob?.logs?.list) return 0;
+    const entries = await blob.logs.list();
+    const doomed = entries.filter(
+      (entry) =>
+        !buildIds.has(String(entry.buildId)) ||
+        (entry.lastModified !== undefined && entry.lastModified < cutoff("build_logs"))
+    );
+    await Promise.all(doomed.map((entry) => blob.logs!.remove(entry.buildId)));
+    return doomed.length;
+  };
+  const pruneBlobSessions = async (): Promise<number> => {
+    if (!blob?.sessions?.list || !blob.sessions.remove) return 0;
+    const entries = await blob.sessions.list();
+    const doomed = entries.filter(
+      (entry) =>
+        !projectIds.has(entry.projectId) ||
+        (entry.lastModified !== undefined && entry.lastModified < cutoff("agent_sessions"))
+    );
+    await Promise.all(doomed.map((entry) => blob.sessions!.remove!(entry.name)));
+    return doomed.length;
   };
   // Claude Code names a run's transcripts folder after its working dir (transcriptsDir): the
   // builder's are the staging copies, and a slug is only letters, digits and dashes.
@@ -86,7 +115,8 @@ export const sweepExpired = async (
   const removed: Record<RetentionKind, number> = {
     build_logs:
       (await pruneEntries(join(dataDir, "logs"), buildFile)) +
-      (await pruneEntries(join(dataDir, "attachments"), buildFile)),
+      (await pruneEntries(join(dataDir, "attachments"), buildFile)) +
+      (await pruneBlobLogs()),
     agent_sessions:
       (await pruneEntries(
         transcriptsRoot,
@@ -102,7 +132,8 @@ export const sweepExpired = async (
             )
           )
         )
-      ).reduce((sum, count) => sum + count, 0),
+      ).reduce((sum, count) => sum + count, 0) +
+      (await pruneBlobSessions()),
     website_reads: await rows(
       db
         .delete(websiteReads)

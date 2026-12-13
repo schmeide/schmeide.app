@@ -35,8 +35,9 @@ export const RUNS_SELECTOR = LABELS.build;
 
 // Matches workflows.ts: runAgent's startToCloseTimeout is 90 minutes, runChecks' 30. The journeys
 // run inside checkAcceptance's 90, twice at most, beside the testers.
+export const AGENT_DEADLINE_SECONDS = 5400;
 const DEADLINE_SECONDS: Readonly<Record<RunKind, number>> = {
-  agent: 5400,
+  agent: AGENT_DEADLINE_SECONDS,
   checks: 1800,
   journeys: 1200,
   "new-journeys": 1200,
@@ -52,7 +53,20 @@ export const TEST_DATABASE_URL = "postgres://postgres:postgres@localhost:5432/ap
 const HOME = "/home/build";
 // Where a pod clones the project; the agent works here.
 export const WORK_DIR = "/work/app";
-const RUN_SECRET_DIR = "/run/schmeide";
+export const RUN_SECRET_DIR = "/run/schmeide";
+// Where the agent pod downloads read-only attachments from short-lived SAS URLs (#195).
+export const POD_ATTACHMENTS_DIR = "/tmp/schmeide-attachments";
+
+export type PodAttachment = {
+  readonly name: string;
+  readonly url: string;
+};
+
+export type PodSession = {
+  readonly sessionId: string;
+  readonly url: string;
+  readonly resume: boolean;
+};
 
 export type RunJob = {
   readonly kind: RunKind;
