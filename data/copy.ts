@@ -746,6 +746,33 @@ export const copy = {
   list: {
     title: "Your apps",
     newApp: "New app",
+    builtAppsLabel: "Built apps",
+    notBuiltTitle: "Not built yet",
+    continueApp: "Continue",
+    openApp: "Open your app",
+    addressLabel: "Address",
+    lastChangeLabel: "Last change",
+    noChangesYet: "No changes yet.",
+    monthCostLabel: "This month",
+    monthTotal: {
+      label: "This month's total",
+      breakdown: (building: string, hosting: string) => `${building} building, ${hosting} hosting`,
+      link: "See usage",
+    },
+    attention: {
+      title: "Needs attention",
+      failedBuildSummary: (app: string) => `${app}: the latest build failed.`,
+      failedBuildAction: "Open the app to see what went wrong and try again.",
+      openFailedApp: (app: string) => `Open ${app}`,
+      atLimitSummary: (limit: string) => `You reached your ${limit} monthly spending limit.`,
+      atLimitAction:
+        "New changes wait until next month or until a business owner raises the limit. Your live apps stay online.",
+      nearLimitSummary: (used: string, limit: string) =>
+        `You have used ${used} of your ${limit} monthly spending limit.`,
+      nearLimitAction: (left: string) =>
+        `${left} is left before new changes wait. Review your usage or adjust your limit.`,
+      reviewUsage: "Review usage and limits",
+    },
   },
   start: {
     title: "What do you need?",

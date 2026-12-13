@@ -64,7 +64,12 @@ import {
 import { assertActive, businessSuspended } from "./businesses.ts";
 import { BUILDS_OFF, ConflictError, NotFoundError } from "./errors.ts";
 import { estimateChangeRequest, estimateInitialBuild, type BuildEstimate } from "./estimate.ts";
-import { checkSpendingLimitForBuild, customerPriceFor, runningBuildCost } from "./metering.ts";
+import {
+  checkSpendingLimitForBuild,
+  customerPriceFor,
+  projectMonthCosts,
+  runningBuildCost,
+} from "./metering.ts";
 import { copyOf } from "./resources.ts";
 import { parseSpecSections, type SpecSections } from "./spec.ts";
 import {
@@ -229,6 +234,12 @@ export const createProject = async (db: Db, input: NewProject, attempts = 5): Pr
 export type ListedProject = Project & {
   // The latest build that ran, so a canceled one is not shown as a failure. Null before any build.
   readonly latestBuildStatus: Build["status"] | null;
+  // The latest build that changed the app (`change`, `initial`, or `site`), for the dashboard card.
+  // For an `initial` build, `lastChangeRequest` is null because the stored request is the full spec.
+  readonly lastChangeRequest: string | null;
+  readonly lastChangeAt: Date | null;
+  // This UTC month's customer cost for this app: building spend plus hosting when live.
+  readonly monthCostUsd: number;
 };
 
 export const listProjects = async (db: Db, tenantId: number): Promise<readonly ListedProject[]> => {
@@ -242,13 +253,55 @@ export const listProjects = async (db: Db, tenantId: number): Promise<readonly L
     .where(ne(builds.status, "queued"))
     .orderBy(builds.projectId, desc(builds.id))
     .as("last_build");
+  const lastChange = db
+    .selectDistinctOn([builds.projectId], {
+      projectId: builds.projectId,
+      kind: builds.kind,
+      request: builds.request,
+      startedAt: builds.startedAt,
+      finishedAt: builds.finishedAt,
+    })
+    .from(builds)
+    .where(and(ne(builds.status, "queued"), inArray(builds.kind, ["initial", "change", "site"])))
+    .orderBy(builds.projectId, desc(builds.id))
+    .as("last_change");
   const rows = await db
-    .select({ project: projects, latestBuildStatus: last.status })
+    .select({
+      project: projects,
+      latestBuildStatus: last.status,
+      lastChangeKind: lastChange.kind,
+      lastChangeRequest: lastChange.request,
+      lastChangeStartedAt: lastChange.startedAt,
+      lastChangeFinishedAt: lastChange.finishedAt,
+    })
     .from(projects)
     .leftJoin(last, eq(last.projectId, projects.id))
+    .leftJoin(lastChange, eq(lastChange.projectId, projects.id))
     .where(eq(projects.tenantId, tenantId))
     .orderBy(desc(projects.id));
-  return rows.map(({ project, latestBuildStatus }) => ({ ...project, latestBuildStatus }));
+  if (rows.length === 0) return [];
+  const monthCosts = await projectMonthCosts(
+    db,
+    tenantId,
+    rows.map(({ project }) => project)
+  );
+  return rows.map(
+    ({
+      project,
+      latestBuildStatus,
+      lastChangeKind,
+      lastChangeRequest,
+      lastChangeStartedAt,
+      lastChangeFinishedAt,
+    }) => ({
+      ...project,
+      latestBuildStatus,
+      lastChangeRequest:
+        lastChangeKind === null || lastChangeKind === "initial" ? null : lastChangeRequest,
+      lastChangeAt: lastChangeFinishedAt ?? lastChangeStartedAt ?? null,
+      monthCostUsd: monthCosts.get(project.id) ?? 0,
+    })
+  );
 };
 
 export const findProject = async (db: Db, id: number): Promise<Project> => {
