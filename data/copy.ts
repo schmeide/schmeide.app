@@ -1146,6 +1146,9 @@ export const copy = {
     keepDecideHint: "Schmeide works out what to keep and marks it in your plan.",
     fixLabel: "What gets in your way?",
     fixMissing: "Write a sentence about what gets in your way today.",
+    rebuildOption: "I have screenshots of a system I own — walk through them",
+    rebuildHint:
+      "Upload screenshots of the screens you use and any exported data, then choose what to keep or leave behind.",
     builtHere: "Changing an app you built here? Open it from",
     builtHereLink: "your apps",
   },
@@ -2727,6 +2730,92 @@ export const copy = {
       websiteUnreachable: "We couldn't reach that address. Check it and try again.",
       websiteNothingFound:
         "We didn't find anything on that page to add to your plan. You can carry on without it.",
+    },
+  },
+  // Guided screenshot walk-through for rebuilding a system the user owns (#72).
+  rebuild: {
+    openWalkthrough: "Rebuild from screenshots",
+    backToInterview: "Back to interview questions",
+    title: "Rebuild a system you own",
+    expectations:
+      "Schmeide does not read or run your old system's code. Your new app will do the same jobs, though it will not look identical.",
+    ownershipHeading: "Confirm this system is yours",
+    ownershipCheckbox: "This system is mine, or I have the right to rebuild it.",
+    ownershipHelp:
+      "Your information is yours. A system built for your business is usually yours. A product you pay a monthly fee for is not — for those, Schmeide builds your own app with the same kinds of features instead of copying it.",
+    ownershipConfirmed: "Confirmed: you have the right to rebuild this system.",
+    ownershipConfirming: "Recording your confirmation…",
+    ownershipLockedNote:
+      "Tick the box above to confirm this system is yours before uploading screenshots.",
+    screensHeading: "Show us each screen you use",
+    screensIntro:
+      "Upload one or many screenshots of your current system. For each screen, say what you do there and whether you still need it.",
+    screensDropHint: "Drop screenshots here, or choose images from your device",
+    screensChoose: "Choose screenshots",
+    screensAccepted: "PNG, JPEG, or WebP screenshots up to 5 MB each.",
+    screensEmpty: "No screens added yet. Upload screenshots of the screens you use today.",
+    screenNameLabel: "Screen name",
+    screenRemove: "Remove",
+    screenRemoveName: (name: string) => `Remove ${name}`,
+    screenUploading: "Uploading screenshot…",
+    screenReading: "Reading this screen…",
+    screenUnreadable:
+      "We couldn't read this screen — you can still describe what you do here or remove it.",
+    screenExtractedTitle: "What we read from this screen",
+    whatYouDoLabel: "What do you do here?",
+    whatYouDoPlaceholder: "For example: Look up a customer and create a new job",
+    whatYouDoMissing: "Describe what you do on this screen, or mark it to leave behind.",
+    stillNeedLegend: "Do you still need it?",
+    decisions: {
+      keep: "Yes, keep it",
+      differently: "It should work differently",
+      leave_behind: "No, leave it behind",
+    },
+    changeNoteLabel: "How should it work differently?",
+    changeNotePlaceholder: "For example: Let staff update jobs from their phone",
+    changeNoteMissing: "Add a short note on how this screen should work differently.",
+    exportHeading: "Bring your information",
+    exportOptional: "Optional",
+    exportIntro:
+      "Upload a CSV or Excel (XLSX) export from your old system. Schmeide reads the columns into “What it keeps” and keeps the export with your project, ready to import after the build.",
+    exportChoose: "Choose CSV or Excel export",
+    exportAccepted: "CSV or Excel (XLSX) files up to 10 MB.",
+    exportUploading: "Uploading export…",
+    exportReading: "Reading your export…",
+    exportUnreadable:
+      "We couldn't read this export — you can try saving it again or carry on without it.",
+    exportKeptNote:
+      "Your export is kept with this project, ready to import once your new app is built.",
+    exportFieldsLegend: "What we found in your export",
+    exportFieldsHint: "Untick anything you want to leave behind.",
+    exportRemove: "Remove export",
+    leftBehindHeading: "Left behind",
+    leftBehindIntro:
+      "Everything you marked to leave behind stays listed here so nothing is dropped silently.",
+    leftBehindScreensTitle: "Screens left behind",
+    leftBehindFieldsTitle: "Information left behind",
+    bringBack: "Bring back",
+    bringBackName: (label: string) => `Bring back ${label}`,
+    allLeftBehind:
+      "Everything you added is marked 'no longer needed' — bring back at least one screen or add what you want to keep before updating your plan.",
+    addToPlan: "Add to my plan",
+    addingToPlan: "Adding to your plan…",
+    nothingToAdd: "Add at least one screen or export field to keep before updating your plan.",
+    fixMissingFields: "Fill in the missing answers highlighted above before adding to your plan.",
+    addedSummary: (screens: number, fields: number) => {
+      const parts = [
+        ...(screens > 0 ? [screens === 1 ? "1 screen" : `${screens} screens`] : []),
+        ...(fields > 0 ? [fields === 1 ? "1 field" : `${fields} fields`] : []),
+      ];
+      return parts.length > 0
+        ? `Added ${andList(parts)} to your plan.`
+        : "Added your updates to your plan.";
+    },
+    errors: {
+      emptyExport: "This export file is empty. Choose another CSV or Excel file.",
+      unsupportedExport: "Send a CSV or Excel (XLSX) file of at most 10 MB.",
+      tooLargeExport: "This export is too large. Send a CSV or Excel (XLSX) file of at most 10 MB.",
+      uploadFailed: "We couldn't upload this file right now. Try again in a moment.",
     },
   },
 } as const;

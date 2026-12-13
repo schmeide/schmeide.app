@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { copy } from "../../data/copy";
+import { clearPendingRebuildMode, consumePendingRebuildMode } from "../../utils/rebuildWalkthrough";
 import { clearPendingInputs, consumePendingInputs } from "../../utils/uploads";
 import { TodayPage } from "../TodayPage";
 import { aProject, aQuestion, anInterview, renderWithApi, type Handlers } from "./fakeApi";
@@ -26,6 +27,7 @@ describe("TodayPage", () => {
   beforeEach(() => {
     window.history.replaceState(null, "", "/new/existing");
     clearPendingInputs(12);
+    clearPendingRebuildMode();
   });
 
   it("is the second way in, and asks what the person uses today", () => {
@@ -145,5 +147,19 @@ describe("TodayPage", () => {
     const pending = consumePendingInputs(12);
     expect(pending?.website).toBe("https://salon.example");
     expect(pending?.files).toHaveLength(1);
+  });
+
+  it("sets pending rebuild mode when the person chooses to walk through screenshots of a system they own", async () => {
+    renderWithApi(<TodayPage />, server());
+
+    await tick(today.uses.software.label);
+    await userEvent.type(fix(), "Old software only works on one office computer");
+    const rebuildBox = screen.getByRole("checkbox", { name: today.rebuildOption });
+    await userEvent.click(rebuildBox);
+    expect(screen.getByText(today.rebuildHint)).toBeVisible();
+    await submit();
+
+    await waitFor(() => expect(window.location.pathname).toBe("/projects/12"));
+    expect(consumePendingRebuildMode()).toBe(true);
   });
 });
