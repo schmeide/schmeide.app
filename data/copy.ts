@@ -608,6 +608,23 @@ export const copy = {
       connectFailed:
         "That sign-in method was not connected. Use an account with the same email address as this one, then try again.",
     },
+    emails: {
+      title: "Emails",
+      legend: "Optional emails",
+      loading: "Loading email settings…",
+      saving: "Saving…",
+      saved: "Saved.",
+      alwaysNote: "Billing and security emails are always sent and cannot be turned off.",
+      labels: {
+        appReady: "Email me when a build finishes",
+        buildFailed: "Email me when a build fails",
+        changeFinished: "Email me when a change finishes",
+        checkWaiting: "Email me when a Check is waiting",
+        usage50: "Email me when usage reaches 50%",
+        usage80: "Email me when usage reaches 80%",
+        domainConnected: "Email me when a domain connects",
+      },
+    },
     devices: {
       title: "Where you are signed in",
       named: (browser: string, os: string) => `${browser} on ${os}`,

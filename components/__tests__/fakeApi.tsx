@@ -5,6 +5,7 @@ import { render } from "@testing-library/react";
 import type { ReactNode } from "react";
 
 import { SessionProvider } from "../SessionProvider";
+import { emailTemplates } from "../../data/emails.ts";
 import type { AppRouter } from "../../server/src/router.ts";
 import type {
   Build,
@@ -12,6 +13,7 @@ import type {
   BuildSummary,
   BusinessDetails,
   Design,
+  EmailPreference,
   Interview,
   Invitation,
   Member,
@@ -26,6 +28,7 @@ import type {
   VersionFeature,
 } from "../../trpc";
 import { TRPCProvider } from "../../trpc";
+import { emailIds } from "../../utils/emails.ts";
 import type { Provider, Session } from "../../utils/session";
 
 type Input = Readonly<Record<string, unknown>>;
@@ -92,6 +95,36 @@ const defaultSupportHandlers: Handlers = {
   "support.recordUnbuildable": () => ({ id: 1, createdAt: at }),
 };
 
+export const defaultEmailPreferences = (
+  overrides: Readonly<Record<string, boolean>> = {}
+): readonly EmailPreference[] =>
+  emailIds.flatMap((id): readonly EmailPreference[] => {
+    const template = emailTemplates[id];
+    if (template.delivery.kind !== "optional") return [];
+    const { defaultEnabled } = template.delivery;
+    return [
+      {
+        id,
+        group: template.group,
+        name: template.name,
+        enabled: overrides[id] ?? defaultEnabled,
+        defaultEnabled,
+      },
+    ];
+  });
+
+const defaultAccountEmailHandlers = (): Handlers => {
+  let overrides: Readonly<Record<string, boolean>> = {};
+  return {
+    "account.getEmailPreferences": () => ({ preferences: defaultEmailPreferences(overrides) }),
+    "account.setEmailPreferences": (input) => {
+      const next = (input.preferences ?? {}) as Readonly<Record<string, boolean>>;
+      overrides = { ...overrides, ...next };
+      return { preferences: defaultEmailPreferences(overrides) };
+    },
+  };
+};
+
 // `session` is who is signed in; left out, it is an owner with one business. "server" asks the
 // handlers instead (`session.get`), as the real app does.
 export const renderWithApi = (
@@ -102,7 +135,9 @@ export const renderWithApi = (
   const calls: Call[] = [];
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const trpcClient = createTRPCClient<AppRouter>({
-    links: [fakeLink({ ...defaultSupportHandlers, ...handlers }, calls)],
+    links: [
+      fakeLink({ ...defaultSupportHandlers, ...defaultAccountEmailHandlers(), ...handlers }, calls),
+    ],
   });
   render(
     <QueryClientProvider client={queryClient}>

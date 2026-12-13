@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { copy } from "../data/copy";
 import { useTRPC, useTRPCClient, type Account } from "../trpc";
 import { DeleteAccount } from "./DeleteAccount";
+import { EmailPreferences } from "./EmailPreferences";
 import { ErrorNote } from "./ErrorNote";
 import { useSession } from "./SessionProvider";
 import { SignedInDevices } from "./SignedInDevices";
@@ -12,8 +13,9 @@ import { SignInMethods } from "./SignInMethods";
 import styles from "./Account.module.css";
 import stepStyles from "./Step.module.css";
 
-// The signed-in person's own account: their name, how and where they sign in, a copy of their
-// details, and deleting it all. Each section is a card of its own.
+// The signed-in person's own account: their name, how they sign in, which emails they get, where
+// they are signed in, a copy of their details, and deleting it all. Each section is a card of its
+// own.
 export function AccountPage() {
   const trpc = useTRPC();
   const account = useQuery(trpc.account.get.queryOptions());
@@ -27,6 +29,7 @@ export function AccountPage() {
         <div className={styles.page}>
           <Profile account={account.data} />
           <SignInMethods account={account.data} />
+          <EmailPreferences />
           <SignedInDevices account={account.data} />
           <Details />
           <DeleteAccount account={account.data} />

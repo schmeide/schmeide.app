@@ -25,6 +25,7 @@ export type Design = Outputs["design"]["get"];
 export type PlanItem = Interview["items"][number];
 export type Question = Interview["questions"][number];
 export type Account = Outputs["account"]["get"];
+export type EmailPreference = Outputs["account"]["getEmailPreferences"]["preferences"][number];
 export type Answer = NonNullable<Question["answer"]>;
 export type AuditEntry = Outputs["admin"]["audit"]["list"]["entries"][number];
 export type ReviewItem = Outputs["admin"]["review"]["list"]["entries"][number];
