@@ -163,15 +163,17 @@ describe("cloud orphan reconciliation and admin API", () => {
       readonly identifier: string;
       readonly seenCount: number;
     }[];
-    expect(listedOrphans.map((o) => `${o.kind}:${o.identifier}`).sort()).toEqual([
-      `acr_repo:apps/t${ghostTenantId}/ghost-app/web`,
-      `app_database:app_${ghostProjectId}`,
-      `file_prefix:files/${ghostTenantId}/${ghostProjectId}`,
-      `forgejo_repo:t${ghostTenantId}/ghost-app`,
-      `kube_app:tenant-${ghostTenantId}/app-${ghostProjectId}-staging`,
-      `kube_app:tenant-${owner.tenantId}/app-${ghostProjectId}`,
-      `kube_namespace:tenant-${ghostTenantId}`,
-    ]);
+    expect(listedOrphans.map((o) => `${o.kind}:${o.identifier}`).sort()).toEqual(
+      [
+        `acr_repo:apps/t${ghostTenantId}/ghost-app/web`,
+        `app_database:app_${ghostProjectId}`,
+        `file_prefix:files/${ghostTenantId}/${ghostProjectId}`,
+        `forgejo_repo:t${ghostTenantId}/ghost-app`,
+        `kube_app:tenant-${ghostTenantId}/app-${ghostProjectId}-staging`,
+        `kube_app:tenant-${owner.tenantId}/app-${ghostProjectId}`,
+        `kube_namespace:tenant-${ghostTenantId}`,
+      ].sort()
+    );
     // All kinds default to deleteEnabled = false.
     expect(
       (listed1.data.config as readonly { readonly deleteEnabled: boolean }[]).every(
