@@ -1346,6 +1346,7 @@ describe("ProjectPage designer", () => {
       copy.project.address.title,
       copy.project.access.title,
       copy.project.copies.title,
+      copy.project.headsUps.confirmations.title,
       copy.project.offline.title,
       copy.project.deleteTitle,
     ]);

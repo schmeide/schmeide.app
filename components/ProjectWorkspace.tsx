@@ -19,6 +19,7 @@ import { AccessStep } from "./AccessStep";
 import { AddressStep } from "./AddressStep";
 import { AppInformationView } from "./AppInformationView";
 import { AppUsersView } from "./AppUsersView";
+import { ConfirmationsStep } from "./ConfirmationsStep";
 import { CopiesStep } from "./CopiesStep";
 import { canDelete, DeleteProject } from "./DeleteProject";
 import { Designer } from "./Designer";
@@ -277,6 +278,7 @@ export function ProjectWorkspace({
           <AddressStep project={project} />
           <AccessStep project={project} />
           <CopiesStep project={project} />
+          <ConfirmationsStep project={project} />
           {!takenOffline && <MovingOverRestore projectId={project.id} />}
           {!takenOffline && (
             <TemplateUpdateStep

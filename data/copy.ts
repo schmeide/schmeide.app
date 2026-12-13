@@ -1580,6 +1580,39 @@ export const copy = {
       blockedNote: "Edit your plan to remove the items above before approving and building.",
       reviewNote: "Once the review is complete, you can come back here to approve and build.",
     },
+    headsUps: {
+      levels: {
+        note: "Note",
+        check: "Check",
+        cant_build: "Can't build",
+      },
+      beforeApproveTitle: "Legal and compliance heads-ups",
+      planGeneralTitle: "Heads-ups for this app",
+      readResultsTitle: "Heads-ups for what we read",
+      changeTitle: "Heads-ups for this change",
+      alternativesHeading: "What you could do instead",
+      confirmed: "Confirmed",
+      confirmedOn: (date: string) => `Confirmed on ${date}`,
+      confirming: "Recording confirmation…",
+      needsReview:
+        "Schmeide couldn't finish checking this automatically. It needs a quick review before it can continue.",
+      unconfirmedApproveHint: "Tick the checks above before you start the build.",
+      cantBuildApproveHint:
+        "Edit your plan to remove or change the items Schmeide can't build before starting the build.",
+      cantBuildChangeHint:
+        "Adjust your change request or pick one of the alternatives above before sending.",
+      unconfirmedChangeHint: "Tick the check above before sending this change.",
+      disclaimer: "This is general information, not legal advice.",
+      acceptableUseLink: "Acceptable use",
+      confirmations: {
+        title: "Confirmations",
+        intro:
+          "Checks you confirmed for this app. Each record keeps the wording and rule version you ticked.",
+        empty: "No confirmations recorded for this app.",
+        ruleVersion: (version: string) => `Rules ${version}`,
+        confirmedOn: (date: string) => `Confirmed on ${date}`,
+      },
+    },
     // The acceptance checks under each feature of the spec (#357).
     specChecks: {
       intro:
