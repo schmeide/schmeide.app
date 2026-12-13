@@ -30,9 +30,10 @@ import {
   copyUrl,
   databaseName,
   databaseSecret,
+  formatRolloutFailure,
   imageRepos,
+  inspectRolloutFailure,
   objectPath,
-  rolloutProblem,
   tenantNamespace,
   tenantObjects,
   type AppCopy,
@@ -1295,7 +1296,7 @@ export const createActivities = (
       return await start(commit);
     } catch (cause) {
       if (running === null || running === commit) throw cause;
-      const failed = `Version could not start: ${reason(cause)}.`;
+      const failed = `Version could not start: ${reason(cause).replace(/\.$/, "")}.`;
       await event(buildId, "deploy", `Putting your live app back on ${running.slice(0, 12)}`);
       try {
         await start(assertCommit(running));
@@ -1693,7 +1694,7 @@ export const createActivities = (
   };
 
   // Waits until every replica of the Deployment at `path` runs its newest spec.
-  const rolledOut = (cluster: Cluster, path: string, name: string) =>
+  const rolledOut = (cluster: Cluster, path: string, app: AppCopy, buildId: number) =>
     withHeartbeat(async (signal) => {
       const deadline = Date.now() + (config.runner?.rolloutMs ?? 300_000);
       for (;;) {
@@ -1710,12 +1711,29 @@ export const createActivities = (
           return;
         if (signal.aborted) throw new Error("deploy canceled");
         if (Date.now() > deadline) {
-          const problem = rolloutProblem(deployment);
-          throw ApplicationFailure.nonRetryable(
-            problem
-              ? `${name} did not roll out within 5 minutes: ${problem}`
-              : `${name} did not roll out within 5 minutes; see its pods in ${path.split("/")[5]}`
-          );
+          const name = appName(app.projectId, app.copy);
+          const namespace = tenantNamespace(app.tenantId);
+          const diagnostics = await inspectRolloutFailure(cluster, app, deployment, {
+            signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+          });
+          const report = formatRolloutFailure(diagnostics, { name, namespace });
+          Context.current().log.error("App rollout failed", {
+            buildId,
+            projectId: app.projectId,
+            tenantId: app.tenantId,
+            copy: app.copy,
+            commit: app.commit,
+            deployment: name,
+            namespace,
+            deploymentProblem: diagnostics.deploymentProblem,
+            podProblem: diagnostics.podProblem,
+            logContainer: diagnostics.logContainer,
+            logTail: diagnostics.logTail,
+            podAccessDenied: diagnostics.podAccessDenied,
+            logAccessDenied: diagnostics.logAccessDenied,
+          });
+          await event(buildId, "deploy", report.admin);
+          throw ApplicationFailure.nonRetryable(report.customer);
         }
         await new Promise((resolve) => setTimeout(resolve, config.runner?.pollMs ?? 2000));
       }
@@ -1761,14 +1779,27 @@ export const createActivities = (
       await applyAll(cluster, [secretWith(password), ...appObjects(app)]);
       const { deployment } = copyPaths(project, copy);
       // A staging copy that did not roll out stops, so its crash-looping surge pod does not hold
-      // the tenant's quota. Production keeps running what it ran.
-      await rolledOut(cluster, deployment, appName(project.id, copy)).catch(
-        async (error: unknown) => {
-          if (copy === "staging" && error instanceof ApplicationFailure)
-            await cluster.scale(deployment, 0);
-          throw error;
+      // the tenant's quota. Production re-applies its previous live commit so its Deployment never
+      // stays pointed at a broken image.
+      await rolledOut(cluster, deployment, app, buildId).catch(async (error: unknown) => {
+        if (!(error instanceof ApplicationFailure)) throw error;
+        if (copy === "staging") {
+          await cluster.scale(deployment, 0);
+        } else if (project.productionCommit && project.productionCommit !== commit) {
+          const previous = project.productionCommit;
+          await event(buildId, "deploy", `Restoring live app to ${previous.slice(0, 12)}`);
+          try {
+            await applyAll(cluster, appObjects({ ...app, commit: previous }));
+          } catch (restoreError) {
+            await event(
+              buildId,
+              "warning",
+              `Could not restore live app to ${previous.slice(0, 12)}: ${reasonOf(restoreError)}`
+            );
+          }
         }
-      );
+        throw error;
+      });
       const url = copyUrl(app);
       await event(buildId, "deploy", `Waiting for ${url} to answer`);
       await answers(url, 5, { frameAncestors, enforce: true });
