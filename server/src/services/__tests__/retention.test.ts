@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { desc, eq, inArray } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { createDb } from "../../db/client.ts";
-import { adminActions, sessions, users, websiteReads } from "../../db/schema.ts";
+import { adminActions, projectQuestions, sessions, users, websiteReads } from "../../db/schema.ts";
 import { DEMO_TENANT_ID } from "../../__tests__/testAuth.ts";
 import {
   approveSpec,
@@ -45,6 +45,7 @@ describe("RETENTION", () => {
       expect.arrayContaining([
         "build_logs",
         "agent_sessions",
+        "project_questions",
         "website_reads",
         "sign_ins",
         "usage",
@@ -105,6 +106,30 @@ describe("sweepExpired", () => {
       )
       .returning();
 
+    const questions = await db
+      .insert(projectQuestions)
+      .values([
+        {
+          projectId: project.id,
+          tenantId: DEMO_TENANT_ID,
+          userId: user.id,
+          question: "Old question?",
+          answer: "Old answer.",
+          couldAnswer: true,
+          createdAt: past("project_questions"),
+        },
+        {
+          projectId: project.id,
+          tenantId: DEMO_TENANT_ID,
+          userId: user.id,
+          question: "Recent question?",
+          answer: "Recent answer.",
+          couldAnswer: true,
+          createdAt: short("project_questions"),
+        },
+      ])
+      .returning();
+
     const removed = await sweepExpired(db, dataDir, now, claude);
 
     expect(await readdir(join(dataDir, "logs"))).toEqual([`build-${young.id}.log`]);
@@ -136,8 +161,22 @@ describe("sweepExpired", () => {
           )
       ).map((row) => row.id)
     ).toEqual([signIns[1].id]);
+    expect(
+      (
+        await db
+          .select({ id: projectQuestions.id })
+          .from(projectQuestions)
+          .where(
+            inArray(
+              projectQuestions.id,
+              questions.map((row) => row.id)
+            )
+          )
+      ).map((row) => row.id)
+    ).toEqual([questions[1].id]);
     expect(removed.build_logs).toBeGreaterThanOrEqual(2);
     expect(removed.agent_sessions).toBeGreaterThanOrEqual(1);
+    expect(removed.project_questions).toBeGreaterThanOrEqual(1);
     expect(removed.website_reads).toBeGreaterThanOrEqual(1);
     expect(removed.sign_ins).toBeGreaterThanOrEqual(1);
 

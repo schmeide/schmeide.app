@@ -8,6 +8,7 @@ import { SessionProvider } from "../SessionProvider";
 import { emailTemplates } from "../../data/emails.ts";
 import type { AppRouter } from "../../server/src/router.ts";
 import type {
+  AskList,
   Build,
   BuildEstimate,
   BuildEvent,
@@ -103,6 +104,21 @@ const defaultSupportHandlers: Handlers = {
     costHighUsd: 0.55,
     sampleSize: 0,
     basis: "baseline" as const,
+  }),
+  "ask.list": () => ({
+    questions: [],
+    examples: [],
+    dailyLimit: 50,
+    usedToday: 0,
+  }),
+  "ask.question": (input) => ({
+    id: 1,
+    projectId: Number(input.id ?? 7),
+    question: String(input.text ?? ""),
+    answer: "Here is how your app handles that.",
+    couldAnswer: true,
+    suggestedChange: null,
+    createdAt: at,
   }),
 };
 
@@ -377,6 +393,7 @@ export const projectServer = (state: {
   specSections?: SpecSections | null;
   estimate?: BuildEstimate | null;
   supportNotice?: SupportNotice;
+  ask?: Partial<AskList>;
 }): Handlers => ({
   "support.notice": () => state.supportNotice ?? null,
   "support.sendHelp": () => ({ id: 1, createdAt: at }),
@@ -430,6 +447,13 @@ export const projectServer = (state: {
     nextCursor: null,
   }),
   "builds.picture": (input) => state.pictures?.[Number(input.buildId)] ?? null,
+  "ask.list": () => ({
+    questions: [],
+    examples: [],
+    dailyLimit: 50,
+    usedToday: 0,
+    ...state.ask,
+  }),
 });
 
 // The server's side of sign-in: `session.get` answers whoever `state.session` says, and the

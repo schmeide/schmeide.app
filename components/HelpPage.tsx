@@ -45,7 +45,7 @@ export function HelpPage() {
     prefill.projectId !== null ? String(prefill.projectId) : ""
   );
   const [subject, setSubject] = useState(() => prefill.subject);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(() => prefill.message);
   const [missingContact, setMissingContact] = useState({ subject: false, message: false });
   const [contactSent, setContactSent] = useState(false);
 
@@ -57,6 +57,7 @@ export function HelpPage() {
     setLastSearch(search);
     setProjectId(prefill.projectId !== null ? String(prefill.projectId) : "");
     setSubject(prefill.subject);
+    setMessage(prefill.message);
     setMissingContact({ subject: false, message: false });
     setContactSent(false);
   }

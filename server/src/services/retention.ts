@@ -8,6 +8,7 @@ import type { Db } from "../db/client.ts";
 import {
   adminActions,
   builds,
+  projectQuestions,
   projects,
   sessions,
   usage,
@@ -22,6 +23,8 @@ export const RETENTION = [
   // Every raw agent message, request and upload text of a live project's build, by its last write.
   { kind: "build_logs", days: 90 },
   { kind: "agent_sessions", days: 90 },
+  // Questions asked about an app (#339) and their answers.
+  { kind: "project_questions", days: 90 },
   // The hourly read limit only needs the last hour (services/website.ts).
   { kind: "website_reads", days: 1 },
   // Sign-in sessions and provider sign-ins in progress, counted from when they expired.
@@ -134,6 +137,12 @@ export const sweepExpired = async (
         )
       ).reduce((sum, count) => sum + count, 0) +
       (await pruneBlobSessions()),
+    project_questions: await rows(
+      db
+        .delete(projectQuestions)
+        .where(lt(projectQuestions.createdAt, cutoff("project_questions")))
+        .returning({ id: projectQuestions.id })
+    ),
     website_reads: await rows(
       db
         .delete(websiteReads)

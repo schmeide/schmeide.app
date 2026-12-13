@@ -100,29 +100,38 @@ export const pathTo = (name: RouteName, params: RouteParams = {}): string =>
 
 // The longest help subject the server accepts (HELP_SUBJECT_MAX in server/src/db/schema.ts).
 export const HELP_SUBJECT_MAX = 200;
+// Cap pre-filled help message in query strings so links stay short and safe.
+export const HELP_MESSAGE_PREFILL_MAX = 1500;
 
-// Builds a `/help` link with optional pre-filled app and subject query parameters.
+// Builds a `/help` link with optional pre-filled app, subject, and message query parameters.
 export const helpPath = (
-  options: { readonly projectId?: number; readonly subject?: string } = {}
+  options: {
+    readonly projectId?: number;
+    readonly subject?: string;
+    readonly message?: string;
+  } = {}
 ): string => {
   const params = new URLSearchParams();
   if (options.projectId !== undefined) params.set("project", String(options.projectId));
   const subject = options.subject?.trim();
   if (subject) params.set("subject", subject.slice(0, HELP_SUBJECT_MAX));
+  const message = options.message?.trim();
+  if (message) params.set("message", message.slice(0, HELP_MESSAGE_PREFILL_MAX));
   const query = params.toString();
   return query ? `${pathTo("help")}?${query}` : pathTo("help");
 };
 
-// Reads pre-filled app and subject from `/help` query parameters, ignoring invalid values.
+// Reads pre-filled app, subject, and message from `/help` query parameters, ignoring invalid values.
 export const helpPrefillFrom = (
   search: string
-): { readonly projectId: number | null; readonly subject: string } => {
+): { readonly projectId: number | null; readonly subject: string; readonly message: string } => {
   const params = new URLSearchParams(search);
   const rawProject = params.get("project");
   const projectId =
     rawProject && ID.test(rawProject) && Number(rawProject) > 0 ? Number(rawProject) : null;
   const subject = (params.get("subject") ?? "").trim().slice(0, HELP_SUBJECT_MAX);
-  return { projectId, subject };
+  const message = (params.get("message") ?? "").trim().slice(0, HELP_MESSAGE_PREFILL_MAX);
+  return { projectId, subject, message };
 };
 
 // A path on this site, or null. Rejects another origin and a protocol-relative path (`//evil`).

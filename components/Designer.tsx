@@ -6,6 +6,7 @@ import { navigate } from "../utils/navigation";
 import { pathTo } from "../utils/routes";
 import { appName } from "../utils/appName";
 import { AppFrame } from "./AppFrame";
+import { AskPanel } from "./AskPanel";
 import { BuildHistory } from "./BuildHistory";
 import { BuildStep, requestText, useBuildSummaries } from "./BuildStep";
 import { ChangeForm } from "./ChangeForm";
@@ -254,6 +255,7 @@ export function Designer({
             />
             {noChanges && <p className={stepStyles.muted}>{copy.project.designer.noChanges}</p>}
           </section>
+          {project.spec && <AskPanel project={project} onSuggestChange={askForFix} />}
           {latestBuild && !progress && (
             <BuildStep
               key={latestBuild.id}

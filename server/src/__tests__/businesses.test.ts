@@ -142,6 +142,8 @@ const everyCall = (id: number, buildId: number): Readonly<Record<string, unknown
   "builds.removeQueued": { buildId },
   "builds.picture": { buildId, width: "desktop" },
   "builds.acceptance": { buildId },
+  "ask.list": { id },
+  "ask.question": { id, text: "How do I use this app?" },
   "support.notice": undefined,
   "support.sendHelp": { subject: "Help", message: "Something broke", projectId: id },
   "support.recordUnbuildable": { description: "A native iOS game", source: "start" },

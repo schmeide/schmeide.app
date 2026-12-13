@@ -7,6 +7,7 @@ export type ApiProblem =
   | "forbidden"
   | "conflict"
   | "badRequest"
+  | "tooMany"
   | "unavailable"
   | "suspended"
   | "other";
@@ -22,6 +23,7 @@ export const classifyError = (error: unknown): ApiProblem => {
   if (code === "FORBIDDEN") return "forbidden";
   if (code === "CONFLICT") return "conflict";
   if (code === "BAD_REQUEST") return "badRequest";
+  if (code === "TOO_MANY_REQUESTS") return "tooMany";
   // The server answered, but something it relies on (the model) did not.
   if (code === "SERVICE_UNAVAILABLE") return "unavailable";
   // The business is suspended (server/src/router.ts `callerOf`).

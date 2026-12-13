@@ -1,0 +1,141 @@
+.limit {
+  margin-bottom: var(--space-m);
+}
+
+.limit p {
+  margin: 0;
+}
+
+.limit p + p {
+  margin-top: var(--space-s);
+}
+
+.remaining {
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+
+.thinking {
+  margin: var(--space-xs) 0 0;
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+
+.examples {
+  margin-top: var(--space-m);
+}
+
+.examplesTitle {
+  margin: 0 0 var(--space-s);
+  color: var(--color-muted);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+.exampleList {
+  display: grid;
+  gap: var(--space-s);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.example {
+  justify-content: flex-start;
+  width: 100%;
+  padding: var(--space-s) var(--space-m);
+  background: var(--color-inset);
+  border-color: var(--color-border);
+  font-size: var(--text-small);
+  font-weight: 500;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.list {
+  display: grid;
+  gap: var(--space-m);
+  margin: var(--space-m) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  min-width: 0;
+}
+
+.entry {
+  display: grid;
+  gap: var(--space-s);
+  padding: var(--space-m);
+  background: var(--color-inset);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-input);
+  overflow-wrap: anywhere;
+}
+
+.questionBlock,
+.answerBlock {
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.answerBlock {
+  padding-top: var(--space-s);
+  border-top: 1px solid var(--color-border);
+}
+
+.label {
+  color: var(--color-muted);
+  font-size: var(--text-label);
+  font-weight: 700;
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.questionText {
+  margin: 0;
+  font-weight: 600;
+}
+
+.answerText {
+  margin: 0;
+}
+
+.callout,
+.suggestion {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-s);
+  margin-top: var(--space-xs);
+  padding: var(--space-s) var(--space-m);
+  border-radius: var(--radius-input);
+}
+
+.callout {
+  background: var(--color-warning-bg);
+  box-shadow: inset 4px 0 0 var(--color-warning);
+}
+
+.callout p {
+  margin: 0;
+  font-size: var(--text-small);
+}
+
+.suggestion {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+}
+
+.suggestHeading {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+.suggestText {
+  margin: 0;
+  font-size: var(--text-small);
+}

@@ -8,7 +8,7 @@ import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { Client, Connection } from "@temporalio/client";
 import { NativeConnection, Worker } from "@temporalio/worker";
-import { describeRouting, routingFromEnv } from "./agentModel.ts";
+import { describeRouting, pickModel, routingFromEnv } from "./agentModel.ts";
 import { buildApp } from "./app.ts";
 import { createDb } from "./db/client.ts";
 import {
@@ -43,6 +43,7 @@ import {
 import { createFileReader } from "./services/fileReader.ts";
 import { createBlobFileStore, createLocalFileStore } from "./services/fileStore.ts";
 import { createForgejo } from "./services/forgejo.ts";
+import { createAsker } from "./services/ask.ts";
 import { createInterviewer, createReadBackWriter } from "./services/interviewer.ts";
 import { failOrphanedBuilds } from "./services/projects.ts";
 import { createResourceReader } from "./services/resources.ts";
@@ -309,6 +310,7 @@ const startApi = (authConfig: AuthConfig) => {
       ...deps,
       interviewer: createInterviewer({ ...config, model: config.interviewModel }),
       readBackWriter: createReadBackWriter({ ...config, model: config.interviewModel }),
+      asker: createAsker({ ...config, model: pickModel(config.agentModels, "ask").model }),
       siteFetcher: createSiteFetcher(),
       reader: createFileReader({ ...config, model: config.interviewModel }),
       files: fileStore,

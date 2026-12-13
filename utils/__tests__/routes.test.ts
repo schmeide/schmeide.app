@@ -347,25 +347,30 @@ describe("an approval link", () => {
 });
 
 describe("help links and prefill", () => {
-  it("builds /help with optional project and subject query parameters", () => {
+  it("builds /help with optional project, subject, and message query parameters", () => {
     expect(helpPath()).toBe("/help");
     expect(helpPath({ projectId: 7 })).toBe("/help?project=7");
     expect(helpPath({ projectId: 7, subject: "Help with Invoices build" })).toBe(
       "/help?project=7&subject=Help+with+Invoices+build"
     );
-    expect(helpPath({ subject: "   " })).toBe("/help");
+    expect(helpPath({ projectId: 7, subject: "Question", message: "Details here" })).toBe(
+      "/help?project=7&subject=Question&message=Details+here"
+    );
+    expect(helpPath({ subject: "   ", message: "   " })).toBe("/help");
   });
 
-  it("parses valid project id and subject from search and ignores junk", () => {
-    expect(helpPrefillFrom("?project=7&subject=Help+with+Invoices+build")).toEqual({
+  it("parses valid project id, subject, and message from search and ignores junk", () => {
+    expect(helpPrefillFrom("?project=7&subject=Help+with+Invoices+build&message=Hi")).toEqual({
       projectId: 7,
       subject: "Help with Invoices build",
+      message: "Hi",
     });
     expect(helpPrefillFrom("?project=abc&subject=%20Test%20")).toEqual({
       projectId: null,
       subject: "Test",
+      message: "",
     });
-    expect(helpPrefillFrom("?project=0")).toEqual({ projectId: null, subject: "" });
-    expect(helpPrefillFrom("")).toEqual({ projectId: null, subject: "" });
+    expect(helpPrefillFrom("?project=0")).toEqual({ projectId: null, subject: "", message: "" });
+    expect(helpPrefillFrom("")).toEqual({ projectId: null, subject: "", message: "" });
   });
 });
