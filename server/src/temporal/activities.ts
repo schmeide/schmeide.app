@@ -106,6 +106,7 @@ import { BUSINESS_SUSPENDED } from "../services/errors.ts";
 import type { Acr } from "../services/acr.ts";
 import { contextTarFlags, taskYaml } from "../services/acr.ts";
 import { appDatabaseUrl, copyPassword, type AppDatabases } from "../services/appDatabases.ts";
+import { collectAllLiveAppStats, ensureProjectStatsSecret } from "../services/appStats.ts";
 import { createLocalLogStore, type LogStore, type SessionStore } from "../services/blobStore.ts";
 import { createLocalFileStore, type FileStore } from "../services/fileStore.ts";
 import { deployKeyPair, orgOf, type Forgejo } from "../services/forgejo.ts";
@@ -1980,6 +1981,8 @@ export const createActivities = (
     withHeartbeat(async () => {
       const { cluster, databases } = runner.hosting;
       const frameAncestors = runner.hosting.frameAncestors ?? DEFAULT_FRAME_ANCESTORS;
+      const statsSecret =
+        copy === "production" ? await ensureProjectStatsSecret(db, project.id) : undefined;
       const app: AppCopy = {
         tenantId: project.tenantId,
         projectId: project.id,
@@ -1991,6 +1994,7 @@ export const createActivities = (
         commit,
         untrustedRuntimeClass: runner.untrustedRuntimeClass,
         frameAncestors,
+        ...(statsSecret && { statsSecret }),
       };
       await event(buildId, "deploy", `Starting ${COPY_NAMES[copy]} at ${commit.slice(0, 12)}`);
       await applyAll(cluster, tenantObjects(project.tenantId));
@@ -4163,6 +4167,13 @@ export const createActivities = (
         files: store,
       });
       return reconcileOrphans(db, inventory);
+    },
+
+    async collectAppStats() {
+      return collectAllLiveAppStats(db, {
+        fetchFn: config.fetch,
+        kubernetes: Boolean(config.runner),
+      });
     },
   };
 };

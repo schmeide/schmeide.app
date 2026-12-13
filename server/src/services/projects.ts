@@ -23,6 +23,7 @@ import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import {
   agentRuns,
+  appStats,
   buildEvents,
   buildFiles,
   builds,
@@ -39,6 +40,7 @@ import {
   projectMovingOver,
   projectQuestions,
   projects,
+  projectStatsState,
   usage,
   users,
   type Build,
@@ -1647,6 +1649,8 @@ export const deleteProjectRows = (db: Db, id: number): Promise<void> =>
     await tx.delete(projectAcceptance).where(eq(projectAcceptance.projectId, id));
     await tx.delete(projectMovingOver).where(eq(projectMovingOver.projectId, id));
     await tx.delete(projectQuestions).where(eq(projectQuestions.projectId, id));
+    await tx.delete(appStats).where(eq(appStats.projectId, id));
+    await tx.delete(projectStatsState).where(eq(projectStatsState.projectId, id));
     await tx.delete(planItems).where(eq(planItems.projectId, id));
     await tx.delete(interviewQuestions).where(eq(interviewQuestions.projectId, id));
     await tx.delete(interviews).where(eq(interviews.projectId, id));

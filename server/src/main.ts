@@ -44,6 +44,7 @@ import { createFileReader } from "./services/fileReader.ts";
 import { createBlobFileStore, createLocalFileStore } from "./services/fileStore.ts";
 import { createForgejo } from "./services/forgejo.ts";
 import { createAsker } from "./services/ask.ts";
+import { ensureAppStatsSchedule } from "./services/appStats.ts";
 import { createInterviewer, createReadBackWriter } from "./services/interviewer.ts";
 import { createUsageAlertChecker } from "./services/metering.ts";
 import { createCloudInventory, ensureOrphanReconcileSchedule } from "./services/orphans.ts";
@@ -290,6 +291,15 @@ const startWorker = async () => {
     );
     if (status) console.log(`Orphan reconcile schedule: ${status}.`);
   }
+  if (!buildsOff) {
+    const statsStatus = await ensureAppStatsSchedule(client.schedule, taskQueue).catch(
+      (error: unknown) => {
+        console.error("Failed to register app stats schedule:", error);
+        return undefined;
+      }
+    );
+    if (statsStatus) console.log(`App stats schedule: ${statsStatus}.`);
+  }
   // On the worker, which keeps the build logs: at start and each day after (services/retention.ts).
   const sweep = () =>
     sweepExpired(
@@ -344,6 +354,7 @@ const startApi = (authConfig: AuthConfig) => {
       buildsAdminsOnly: builds === "admins",
       notifyHelpMessage: logHelpMessage,
       latestTemplateSha: createTemplateShaResolver(config.template, { cwd: config.dataDir }),
+      statsKubernetes: parseRunner(env.SCHMEIDE_RUNNER) === "kubernetes",
     },
     {
       logger: true,

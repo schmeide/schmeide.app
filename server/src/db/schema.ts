@@ -20,6 +20,7 @@ import {
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
 import { z } from "zod";
 import { VERDICTS, type AcceptancePlan } from "../services/acceptance.ts";
+import type { AppStatsDayData } from "../services/appStats.ts";
 import { DESIGN_CHOOSERS, type DesignBrief } from "../services/designBrief.ts";
 import type { BuildEstimate } from "../services/estimate.ts";
 import type { PendingAnswerChange } from "../services/interviewReconcile.ts";
@@ -1323,3 +1324,41 @@ export const setMovingOverDismissedSchema = z.object({
 });
 
 export type ProjectMovingOverRow = typeof projectMovingOver.$inferSelect;
+
+// Daily aggregate user stats collected from each live app's /api/_schmeide/stats endpoint (#350).
+// Kept with the project and deleted when the project is deleted.
+export const APP_STATS_STATUSES = ["unknown", "available", "unsupported", "error"] as const;
+export type AppStatsStatus = (typeof APP_STATS_STATUSES)[number];
+
+export const appStats = pgTable(
+  "app_stats",
+  {
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    // UTC calendar day in YYYY-MM-DD format.
+    day: text("day").notNull(),
+    data: jsonb("data").$type<AppStatsDayData>().notNull(),
+    fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.projectId, table.day] })]
+);
+
+// Per-project secret and collection status for /api/_schmeide/stats (#350).
+// `statsSecret` is provisioned into the app's Kubernetes Secret and never returned to clients.
+export const projectStatsState = pgTable("project_stats_state", {
+  projectId: integer("project_id")
+    .primaryKey()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  statsSecret: text("stats_secret").notNull(),
+  status: text("status").$type<AppStatsStatus>().notNull().default("unknown"),
+  lastRefreshedAt: timestamp("last_refreshed_at", { withTimezone: true }),
+  lastError: text("last_error"),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+});
+
+export type AppStatsRow = typeof appStats.$inferSelect;
+export type ProjectStatsStateRow = typeof projectStatsState.$inferSelect;

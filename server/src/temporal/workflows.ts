@@ -78,7 +78,7 @@ const { shouldRunInterfacePass, checkInterfacePassSkills } = proxyActivities<Act
   heartbeatTimeout: "1 minute",
   retry: { maximumAttempts: 3 },
 });
-const { reconcileOrphans } = proxyActivities<Activities>({
+const { reconcileOrphans, collectAppStats } = proxyActivities<Activities>({
   startToCloseTimeout: "15 minutes",
   retry: { maximumAttempts: 2 },
 });
@@ -282,4 +282,8 @@ export async function deleteWorkflow(projectId: number): Promise<void> {
 
 export async function reconcileOrphansWorkflow(): Promise<void> {
   await reconcileOrphans();
+}
+
+export async function collectAppStatsWorkflow(): Promise<void> {
+  await collectAppStats();
 }

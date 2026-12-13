@@ -5,6 +5,7 @@ import {
   appObjects,
   appPodSelector,
   copyHost,
+  copyServiceUrl,
   databaseName,
   databaseSecret,
   formatRolloutFailure,
@@ -13,6 +14,7 @@ import {
   objectPath,
   podProblem,
   rolloutProblem,
+  STATS_SECRET_ENV,
   tenantNamespace,
   tenantObjects,
   type AppCopy,
@@ -303,6 +305,43 @@ describe("appObjects", () => {
       metadata: { name: "app-7-staging", namespace: "tenant-3" },
       stringData: { DATABASE_URL: "postgres://app_7_staging:pw@db.example:5432/app_7_staging" },
     });
+  });
+
+  it("provisions SCHMEIDE_STATS_SECRET beside DATABASE_URL and injects it only into api when set", () => {
+    const prodApp: AppCopy = { ...app, copy: "production", statsSecret: "secret-hex-value" };
+    const secret = databaseSecret(prodApp, "postgres://app_7:pw@db.example:5432/app_7") as {
+      stringData: Record<string, string>;
+    };
+    expect(secret.stringData).toEqual({
+      DATABASE_URL: "postgres://app_7:pw@db.example:5432/app_7",
+      [STATS_SECRET_ENV]: "secret-hex-value",
+    });
+
+    const prodDeployment = byKind(appObjects(prodApp)).Deployment as DeploymentShape;
+    const prodPod = prodDeployment.spec.template.spec;
+    const webContainer = prodPod.containers.find((container) => container.name === "web");
+    const apiContainer = prodPod.containers.find((container) => container.name === "api");
+    const migrateContainer = prodPod.initContainers.find(
+      (container) => container.name === "migrate"
+    );
+
+    expect(apiContainer?.env).toContainEqual({
+      name: STATS_SECRET_ENV,
+      valueFrom: { secretKeyRef: { name: "app-7", key: STATS_SECRET_ENV } },
+    });
+    expect(webContainer?.env?.some((entry) => entry.name === STATS_SECRET_ENV)).toBe(false);
+    expect(migrateContainer?.env?.some((entry) => entry.name === STATS_SECRET_ENV)).toBe(false);
+
+    // Without statsSecret, api env does not reference SCHMEIDE_STATS_SECRET.
+    const defaultApi = pod.containers.find((container) => container.name === "api");
+    expect(defaultApi?.env?.some((entry) => entry.name === STATS_SECRET_ENV)).toBe(false);
+  });
+
+  it("builds internal cluster service URLs on WEB_PORT for each copy", () => {
+    expect(copyServiceUrl(3, 7, "production")).toBe("http://app-7.tenant-3.svc.cluster.local:8080");
+    expect(copyServiceUrl(3, 7, "staging")).toBe(
+      "http://app-7-staging.tenant-3.svc.cluster.local:8080"
+    );
   });
 });
 
