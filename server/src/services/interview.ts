@@ -45,6 +45,7 @@ import {
   renderSpecMarkdown,
   type PlanItemSpecChange,
 } from "./spec.ts";
+import { recomputeProjectTier } from "./tiers.ts";
 
 // After this many questions the interview ends whatever the model says, so it cannot run on. The
 // person picks the depth: a quick sketch of about five minutes, or the thorough interview of about
@@ -199,7 +200,11 @@ export type Interviewer = (input: {
   readonly reconcile?: ReconcileContext;
 }) => Promise<{ readonly turn: Turn; readonly usage: RunUsage | null }>;
 
-export type InterviewDeps = { readonly db: Db; readonly interviewer: Interviewer };
+export type InterviewDeps = {
+  readonly db: Db;
+  readonly interviewer: Interviewer;
+  readonly dataDir?: string;
+};
 
 export type SectionStatus = "not_started" | "sketched" | "ready";
 
@@ -363,7 +368,8 @@ const applyTurn = async (
   projectId: number,
   turn: Turn,
   source: PlanItem["source"],
-  afterNote = false
+  afterNote = false,
+  dataDir?: string
 ): Promise<void> => {
   const changed = await applyPlanChanges(tx, projectId, turn, source);
   const asked = await questionsAsked(tx, projectId);
@@ -390,7 +396,10 @@ const applyTurn = async (
     .insert(interviews)
     .values({ projectId, ...state })
     .onConflictDoUpdate({ target: interviews.projectId, set: state });
-  if (changed) await planChanged(tx, projectId);
+  if (changed) {
+    await planChanged(tx, projectId);
+    await recomputeProjectTier(tx, projectId, { dataDir });
+  }
 };
 
 export const lockProject = (tx: Db, id: number) =>
@@ -424,7 +433,7 @@ export const setInterviewDepth = async (
 // Asks the first question, or the next one after a turn that failed. Does nothing while a question
 // is waiting or once the interview has finished. A depth given here is set first.
 export const startInterview = async (
-  { db, interviewer }: InterviewDeps,
+  { db, interviewer, dataDir }: InterviewDeps,
   id: number,
   depth?: InterviewDepth
 ): Promise<Interview> => {
@@ -448,7 +457,7 @@ export const startInterview = async (
       .select({ id: interviewQuestions.id })
       .from(interviewQuestions)
       .where(and(eq(interviewQuestions.projectId, id), isNull(interviewQuestions.answer)));
-    if (!open) await applyTurn(tx, id, turn, "schmeide");
+    if (!open) await applyTurn(tx, id, turn, "schmeide", false, dataDir);
   });
   return getInterview(db, id);
 };
@@ -485,6 +494,7 @@ export const restartInterview = async (
       .where(eq(interviews.projectId, input.id));
     await tx.delete(readBacks).where(eq(readBacks.projectId, input.id));
     await tx.delete(planItems).where(eq(planItems.projectId, input.id));
+    await recomputeProjectTier(tx, input.id, { dataDir: deps.dataDir });
   });
   return startInterview(deps, input.id);
 };
@@ -509,7 +519,7 @@ const fits = (question: Question, answer: Answer): boolean => {
 // (by `store`) with its turn in one step, so a failed model call stores nothing and the same words
 // can be sent again.
 const takeTurn = async (
-  { db, interviewer }: InterviewDeps,
+  { db, interviewer, dataDir }: InterviewDeps,
   project: Project,
   interview: Interview,
   entry: TrailEntry,
@@ -530,7 +540,7 @@ const takeTurn = async (
     const tx = transaction as unknown as Db;
     await lockProject(tx, project.id);
     await store(tx);
-    await applyTurn(tx, project.id, turn, source, afterNote);
+    await applyTurn(tx, project.id, turn, source, afterNote, dataDir);
   });
   return getInterview(db, project.id);
 };
@@ -761,7 +771,8 @@ export const previewAnswerChange = async (
 // CONFLICT if the preview went stale because the plan or trail changed after it was made.
 export const applyAnswerChange = async (
   db: Db,
-  input: { readonly id: number; readonly changeId: string }
+  input: { readonly id: number; readonly changeId: string },
+  options?: { readonly dataDir?: string }
 ): Promise<Interview> => {
   await db.transaction(async (transaction) => {
     const tx = transaction as unknown as Db;
@@ -822,7 +833,10 @@ export const applyAnswerChange = async (
       .set({ covered, finished, pendingChange: null })
       .where(eq(interviews.projectId, input.id));
 
-    if (changed) await planChanged(tx, input.id);
+    if (changed) {
+      await planChanged(tx, input.id);
+      await recomputeProjectTier(tx, input.id, { dataDir: options?.dataDir });
+    }
   });
 
   return getInterview(db, input.id);
@@ -837,7 +851,8 @@ export const addPlanItem = (
     readonly section: PlanSection;
     readonly text: string;
     readonly phase?: PlanItem["phase"];
-  }
+  },
+  options?: { readonly dataDir?: string }
 ): Promise<PlanItem> =>
   db.transaction(async (transaction) => {
     const tx = transaction as unknown as Db;
@@ -853,6 +868,10 @@ export const addPlanItem = (
       })
       .returning();
     await syncSpecForPlanItem(tx, project, { kind: "add", item });
+    await recomputeProjectTier(tx, input.id, {
+      dataDir: options?.dataDir,
+      tenantId: project.tenantId,
+    });
     return item;
   });
 
@@ -864,7 +883,8 @@ export const updatePlanItem = (
     readonly section?: PlanSection;
     readonly text?: string;
     readonly phase?: PlanItem["phase"];
-  }
+  },
+  options?: { readonly dataDir?: string }
 ): Promise<PlanItem> =>
   db.transaction(async (transaction) => {
     const tx = transaction as unknown as Db;
@@ -885,12 +905,17 @@ export const updatePlanItem = (
       .where(and(eq(planItems.id, input.itemId), eq(planItems.projectId, input.id)))
       .returning();
     await syncSpecForPlanItem(tx, project, { kind: "update", before, after: item });
+    await recomputeProjectTier(tx, input.id, {
+      dataDir: options?.dataDir,
+      tenantId: project.tenantId,
+    });
     return item;
   });
 
 export const removePlanItem = (
   db: Db,
-  input: { readonly id: number; readonly itemId: number }
+  input: { readonly id: number; readonly itemId: number },
+  options?: { readonly dataDir?: string }
 ): Promise<PlanItem> =>
   db.transaction(async (transaction) => {
     const tx = transaction as unknown as Db;
@@ -901,6 +926,10 @@ export const removePlanItem = (
       .returning();
     if (!item) throw new NotFoundError(`Plan item ${input.itemId} not found`);
     await syncSpecForPlanItem(tx, project, { kind: "remove", item });
+    await recomputeProjectTier(tx, input.id, {
+      dataDir: options?.dataDir,
+      tenantId: project.tenantId,
+    });
     return item;
   });
 

@@ -50,6 +50,7 @@ import {
   setMovingOverDismissedSchema,
   setMovingOverStepSchema,
   setOrphanDeleteEnabledSchema,
+  setProjectTierSchema,
   setSpendingLimitsSchema,
   setSupportNoticeSchema,
   signInMethodIdSchema,
@@ -249,6 +250,7 @@ import {
   type MockupGenerator,
 } from "./services/mockups.ts";
 import { listProjectsBehindTemplate, upgradeAllBehindTemplate } from "./services/templateSweep.ts";
+import { getProjectTier, setProjectTierByAdmin } from "./services/tiers.ts";
 import { readWebsite, type WebsiteDeps } from "./services/website.ts";
 import {
   approveSpec,
@@ -703,6 +705,14 @@ export const appRouter = t.router({
       resources: admin
         .input(projectIdsSchema)
         .query(({ ctx, input }) => hostedResources(ctx, input.ids)),
+      setTier: adminMutation("project.setTier")
+        .input(setProjectTierSchema)
+        .mutation(({ ctx, input }) =>
+          setProjectTierByAdmin(ctx.db, ctx.audit, ctx.dataDir, {
+            ...input,
+            adminId: ctx.person.id,
+          })
+        ),
     }),
     // Apps behind schmeide/template, and sweeping upgrades across them (#206).
     templates: t.router({
@@ -945,11 +955,16 @@ export const appRouter = t.router({
         canUpdateTemplate: allowed,
       });
     }),
+    tier: onProject(projectIdSchema).query(({ ctx, input }) =>
+      getProjectTier(ctx.db, input.id, { dataDir: ctx.dataDir, tenantId: ctx.tenantId })
+    ),
     create: signedIn
       .input(newProjectSchema)
-      .mutation(({ ctx, input }) => createProject(ctx.db, { ...input, tenantId: ctx.tenantId })),
+      .mutation(({ ctx, input }) =>
+        createProject(ctx.db, { ...input, tenantId: ctx.tenantId, dataDir: ctx.dataDir })
+      ),
     setFeatures: onProject(setFeaturesSchema).mutation(({ ctx, input }) =>
-      setFeatures(ctx.db, input)
+      setFeatures(ctx.db, input, { dataDir: ctx.dataDir })
     ),
     generateSpec: onProject(projectIdSchema).mutation(({ ctx, input }) =>
       generateSpec(ctx, input.id)
@@ -1140,16 +1155,18 @@ export const appRouter = t.router({
       previewAnswerChange(ctx, input)
     ),
     applyChange: onProject(applyAnswerChangeSchema).mutation(({ ctx, input }) =>
-      applyAnswerChange(ctx.db, input)
+      applyAnswerChange(ctx.db, input, { dataDir: ctx.dataDir })
     ),
     // Something the person adds outside the current question; it changes the plan, not the answers.
     addNote: onProject(addNoteSchema).mutation(({ ctx, input }) => addNote(ctx, input)),
-    addItem: onProject(newPlanItemSchema).mutation(({ ctx, input }) => addPlanItem(ctx.db, input)),
+    addItem: onProject(newPlanItemSchema).mutation(({ ctx, input }) =>
+      addPlanItem(ctx.db, input, { dataDir: ctx.dataDir })
+    ),
     updateItem: onProject(editPlanItemSchema).mutation(({ ctx, input }) =>
-      updatePlanItem(ctx.db, input)
+      updatePlanItem(ctx.db, input, { dataDir: ctx.dataDir })
     ),
     removeItem: onProject(planItemIdSchema).mutation(({ ctx, input }) =>
-      removePlanItem(ctx.db, input)
+      removePlanItem(ctx.db, input, { dataDir: ctx.dataDir })
     ),
   }),
   // What was understood, said back before the spec is written; see services/readBack.ts.

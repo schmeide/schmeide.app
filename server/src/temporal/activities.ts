@@ -195,6 +195,7 @@ import {
 import { COPIES, copyOf, webPortOf, type Copy } from "../services/resources.ts";
 import { broughtBackNote, readGitDiff } from "../services/versionBranch.ts";
 import { writePrivacy } from "../services/privacyNotice.ts";
+import { getProjectTier, recomputeProjectTier } from "../services/tiers.ts";
 import { UNTRUSTED_MATERIAL_RULES, fenceUntrustedMaterial } from "../services/promptFencing.ts";
 import { sniffType } from "../services/fileTypes.ts";
 import {
@@ -1720,6 +1721,7 @@ export const createActivities = (
       .select({ name: tenants.name })
       .from(tenants)
       .where(eq(tenants.id, project.tenantId));
+    const tierInfo = await getProjectTier(db, project.id);
     // Contact, retention (#56) and region (#260) are not recorded yet; the page says so.
     await writePrivacy(workspace, {
       business: tenant?.name ?? "",
@@ -1727,6 +1729,7 @@ export const createActivities = (
       contact: null,
       retention: null,
       region: null,
+      forceNotice: tierInfo.tier === "guardrails",
     });
     await mustRun(
       project,
@@ -3114,6 +3117,10 @@ export const createActivities = (
           spec,
           specSections: sections,
           specError: null,
+        });
+        await recomputeProjectTier(db, projectId, {
+          dataDir: config.dataDir,
+          tenantId: project.tenantId,
         });
       } catch (error) {
         await transition(db, projectId, ["spec_generating"], {

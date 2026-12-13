@@ -100,6 +100,7 @@ export function ProjectPage({ id, view = "overview" }: Props) {
     specSections,
     specError,
     estimate,
+    tier,
     templateUpdateAvailable,
   } = query.data;
   const buildCostUsd = typeof latestBuildCostUsd === "number" ? latestBuildCostUsd : null;
@@ -161,6 +162,7 @@ export function ProjectPage({ id, view = "overview" }: Props) {
           specSections={specSections ?? project.specSections ?? null}
           specFailed={specError ?? project.specError}
           estimate={estimate ?? null}
+          tier={tier ?? null}
           request={request}
           onRequestChange={setRequest}
           onStop={onStop}

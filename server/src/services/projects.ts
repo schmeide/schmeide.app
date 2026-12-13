@@ -47,6 +47,7 @@ import {
   projectQuestions,
   projects,
   projectStatsState,
+  projectTiers,
   usage,
   users,
   type Build,
@@ -104,6 +105,12 @@ import {
 import { parseSpecSections, type SpecSections } from "./spec.ts";
 import { isTemplateBehind, isValidSha } from "./templateUpdate.ts";
 import {
+  formatTierRefusalMessage,
+  getProjectTier,
+  recomputeProjectTier,
+  type ProjectTierInfo,
+} from "./tiers.ts";
+import {
   changesOnBranch,
   commitLineOf,
   leftOutByPromote,
@@ -121,6 +128,8 @@ export type Deps = {
   readonly taskQueue: string;
   // SCHMEIDE_BUILDS=off: nothing builds, deploys, or stops (assertBuildsOn).
   readonly buildsOff?: boolean;
+  // Review queue directory for recording tier changes and flagged requests (#263).
+  readonly dataDir?: string;
 };
 
 const assertBuildsOn = ({ buildsOff }: Pick<Deps, "buildsOff">): void => {
@@ -230,6 +239,7 @@ export type NewProject = {
   readonly name?: string;
   readonly need?: string;
   readonly today?: Today;
+  readonly dataDir?: string;
 };
 
 // Slug and port are picked by read-then-insert; a concurrent create can take them first, so a
@@ -261,6 +271,10 @@ export const createProject = async (db: Db, input: NewProject, attempts = 5): Pr
           }))
         );
       }
+      await recomputeProjectTier(tx, project.id, {
+        dataDir: input.dataDir,
+        tenantId: project.tenantId,
+      });
       return project;
     });
   } catch (error) {
@@ -540,6 +554,8 @@ export const getProject = async (
   // Production ingress traffic summary from app_traffic_daily (#334).
   lastVisitAt: Date | null;
   visitsLast30Days: number;
+  // Project classification tier and causes (#263).
+  tier: ProjectTierInfo;
 }> => {
   const project = await findProject(db, id);
   const [latestBuild] = await db
@@ -628,7 +644,10 @@ export const getProject = async (
     hasApp &&
     project.status !== "taken_offline" &&
     isTemplateBehind(project.templateSha, latestTemplateSha);
-  const traffic = await getProjectTrafficSummary(db, id);
+  const [traffic, tier] = await Promise.all([
+    getProjectTrafficSummary(db, id),
+    getProjectTier(db, id),
+  ]);
   return {
     project,
     latestBuild: latestBuild ?? null,
@@ -651,6 +670,7 @@ export const getProject = async (
     templateUpdateAvailable,
     lastVisitAt: traffic.lastVisitAt,
     visitsLast30Days: traffic.visitsLast30Days,
+    tier,
   };
 };
 
@@ -674,19 +694,26 @@ export const transition = async (
   );
 };
 
-export const setFeatures = (
+export const setFeatures = async (
   db: Db,
-  input: { readonly id: number; readonly features: string }
-): Promise<Project> =>
-  transition(db, input.id, ["draft", "spec_ready"], {
+  input: { readonly id: number; readonly features: string },
+  options?: { readonly dataDir?: string }
+): Promise<Project> => {
+  const project = await transition(db, input.id, ["draft", "spec_ready"], {
     status: "draft",
     features: input.features,
     spec: null,
     specSections: null,
   });
+  await recomputeProjectTier(db, project.id, {
+    dataDir: options?.dataDir,
+    tenantId: project.tenantId,
+  });
+  return project;
+};
 
 export const generateSpec = async (
-  { db, workflows, taskQueue }: Deps,
+  { db, workflows, taskQueue, dataDir }: Deps,
   id: number
 ): Promise<Project> => {
   const current = await findProject(db, id);
@@ -704,6 +731,10 @@ export const generateSpec = async (
     const project = await transition(tx as unknown as Db, id, ["draft", "spec_ready"], {
       status: "spec_generating",
       specError: null,
+    });
+    await recomputeProjectTier(tx as unknown as Db, id, {
+      dataDir,
+      tenantId: project.tenantId,
     });
     await workflows.start<typeof specWorkflow>("specWorkflow", {
       taskQueue,
@@ -787,6 +818,15 @@ export const approveSpec = (deps: Deps, id: number, byUserId?: string) =>
   deps.db.transaction(async (raw) => {
     const tx = raw as unknown as Db;
     const project = await lockProject(tx, id);
+    if (project.status === "spec_ready") {
+      const tierInfo = await recomputeProjectTier(tx, id, {
+        dataDir: deps.dataDir,
+        tenantId: project.tenantId,
+      });
+      if (tierInfo.tier === "cant_build" || tierInfo.tier === "needs_review") {
+        throw new ForbiddenError(formatTierRefusalMessage(tierInfo));
+      }
+    }
     const limit = await checkSpendingLimitForBuild(tx, project.tenantId);
     if (limit.blocked && limit.limitReason) {
       throw new ConflictError(limit.limitReason);
@@ -1691,6 +1731,7 @@ export const deleteProjectRows = (db: Db, id: number): Promise<void> =>
     await tx.delete(appStats).where(eq(appStats.projectId, id));
     await tx.delete(appTrafficDaily).where(eq(appTrafficDaily.projectId, id));
     await tx.delete(projectStatsState).where(eq(projectStatsState.projectId, id));
+    await tx.delete(projectTiers).where(eq(projectTiers.projectId, id));
     await tx.delete(planItems).where(eq(planItems.projectId, id));
     await tx.delete(interviewQuestions).where(eq(interviewQuestions.projectId, id));
     await tx.delete(interviews).where(eq(interviews.projectId, id));

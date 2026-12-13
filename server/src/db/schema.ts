@@ -25,6 +25,7 @@ import { DESIGN_CHOOSERS, type DesignBrief } from "../services/designBrief.ts";
 import type { BuildEstimate } from "../services/estimate.ts";
 import type { PendingAnswerChange } from "../services/interviewReconcile.ts";
 import type { SpecSections } from "../services/spec.ts";
+import { PROJECT_TIERS, type ProjectTier, type TierCause } from "../services/tierRules.ts";
 
 // Tables are the single source: validation and API types derive from them.
 
@@ -1699,3 +1700,33 @@ export const userActivity = pgTable("user_activity", {
 
 export type AppTrafficDailyRow = typeof appTrafficDaily.$inferSelect;
 export type UserActivityRow = typeof userActivity.$inferSelect;
+
+// Classification tier for each project (#263): build, guardrails, cant_build, or needs_review,
+// stored with the rule version that set it, the causes that triggered it, spreadsheet column names
+// checked for "what it keeps", and any explicit admin override. Deleted with the project.
+export const projectTiers = pgTable("project_tiers", {
+  projectId: integer("project_id")
+    .primaryKey()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  tier: text("tier").$type<ProjectTier>().notNull().default("build"),
+  ruleVersion: text("rule_version").notNull(),
+  causes: jsonb("causes").$type<readonly TierCause[]>().notNull().default([]),
+  spreadsheetColumns: jsonb("spreadsheet_columns")
+    .$type<Readonly<Record<string, readonly string[]>>>()
+    .notNull()
+    .default({}),
+  overriddenBy: text("overridden_by"),
+  overrideReason: text("override_reason"),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+});
+
+export const setProjectTierSchema = z.object({
+  projectId,
+  tier: z.enum(PROJECT_TIERS),
+  reason: z.string().trim().min(1).max(500),
+});
+
+export type ProjectTierRow = typeof projectTiers.$inferSelect;

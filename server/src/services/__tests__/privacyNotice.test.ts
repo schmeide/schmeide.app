@@ -241,7 +241,7 @@ describe("writePrivacy", () => {
     }
   });
 
-  it("gives an app without tables only the report link", async () => {
+  it("gives an app without tables only the report link, unless forceNotice is set for guardrails", async () => {
     const dir = await app({});
     try {
       await writePrivacy(dir, facts);
@@ -249,6 +249,13 @@ describe("writePrivacy", () => {
       expect(html).toContain("schmeide.app/report");
       expect(html).not.toContain(PRIVACY_FILE);
       await expect(readFile(join(dir, "frontend", "public", PRIVACY_FILE))).rejects.toThrow();
+
+      await writePrivacy(dir, { ...facts, forceNotice: true });
+      const withNoticeHtml = await readFile(join(dir, "frontend", "index.html"), "utf8");
+      expect(withNoticeHtml).toContain(PRIVACY_FILE);
+      const page = await readFile(join(dir, "frontend", "public", PRIVACY_FILE), "utf8");
+      expect(page).toContain(`<h1>${PRIVACY_COPY.title}</h1>`);
+      expect(await prettierPasses(page)).toBe(true);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

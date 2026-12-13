@@ -6,6 +6,7 @@ import {
   useTRPC,
   type BuildEstimate,
   type Project,
+  type ProjectTierInfo,
   type SpecSections,
 } from "../trpc";
 import { formatEstimate } from "../utils/estimate";
@@ -14,6 +15,7 @@ import { LookStep } from "./LookStep";
 import { MockupsStep } from "./MockupsStep";
 import { useSession } from "./SessionProvider";
 import { hasSpecSections, Spec } from "./Spec";
+import { TierSummary } from "./TierSummary";
 import { Working } from "./Working";
 
 import specStyles from "./Spec.module.css";
@@ -24,6 +26,7 @@ type Props = {
   readonly specSections?: SpecSections | null;
   readonly specError?: Project["specError"];
   readonly estimate?: BuildEstimate | null;
+  readonly tier?: ProjectTierInfo | null;
   readonly onChangeFeatures: () => void;
   readonly onFixItem?: (planItemId: number) => void;
 };
@@ -34,6 +37,7 @@ export function SpecStep({
   specSections,
   specError,
   estimate = null,
+  tier = null,
   onChangeFeatures,
   onFixItem,
 }: Props) {
@@ -57,6 +61,7 @@ export function SpecStep({
     trpc.projects.generateSpec.mutationOptions({ onSettled: () => refresh() })
   );
   const busy = approve.isPending || retry.isPending;
+  const blockedByTier = tier?.tier === "cant_build" || tier?.tier === "needs_review";
 
   return (
     <section aria-labelledby="spec" className={styles.step}>
@@ -119,14 +124,22 @@ export function SpecStep({
               <p className={specStyles.estimateNote}>{copy.project.estimate.overrunNote}</p>
             </section>
           )}
+          {tier && <TierSummary tier={tier} onFixItem={onFixItem} fixDisabled={busy} />}
+          {blockedByTier && (
+            <p className={styles.muted}>
+              {tier.tier === "cant_build"
+                ? copy.project.tier.blockedNote
+                : copy.project.tier.reviewNote}
+            </p>
+          )}
           {!session.canBuild && <p>{copy.project.buildsOff}</p>}
           <div className={styles.actions}>
             {session.canBuild && (
               <button
                 type="button"
-                data-variant="primary"
+                data-variant={blockedByTier ? undefined : "primary"}
                 onClick={() => approve.mutate({ id: project.id })}
-                disabled={busy}
+                disabled={busy || blockedByTier}
               >
                 {approve.isPending ? (
                   <Working>{copy.project.approving}</Working>
@@ -138,7 +151,12 @@ export function SpecStep({
             <button type="button" onClick={() => window.print()}>
               {copy.project.printSpec}
             </button>
-            <button type="button" onClick={onChangeFeatures} disabled={busy}>
+            <button
+              type="button"
+              data-variant={blockedByTier ? "primary" : undefined}
+              onClick={onChangeFeatures}
+              disabled={busy}
+            >
               {copy.project.changeFeatures}
             </button>
           </div>

@@ -98,6 +98,7 @@ const everyCall = (id: number, buildId: number): Readonly<Record<string, unknown
   "projects.securityNotices": undefined,
   "projects.create": { name: `walk ${randomUUID()}` },
   "projects.get": { id },
+  "projects.tier": { id },
   "projects.setFeatures": { id, features: "Take over" },
   "projects.generateSpec": { id },
   "projects.approveSpec": { id },

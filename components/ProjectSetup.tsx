@@ -8,6 +8,7 @@ import {
   type Build,
   type BuildEstimate,
   type Project,
+  type ProjectTierInfo,
   type SpecSections,
 } from "../trpc";
 import { appName } from "../utils/appName";
@@ -29,6 +30,7 @@ type Props = {
   readonly specSections: SpecSections | null;
   readonly specFailed: Project["specError"];
   readonly estimate: BuildEstimate | null;
+  readonly tier?: ProjectTierInfo | null;
   readonly request: string;
   readonly onRequestChange: (request: string) => void;
   readonly onStop: () => void;
@@ -42,6 +44,7 @@ export function ProjectSetup({
   specSections,
   specFailed,
   estimate,
+  tier,
   request,
   onRequestChange,
   onStop,
@@ -112,6 +115,7 @@ export function ProjectSetup({
           specSections={specSections}
           specError={specFailed}
           estimate={estimate}
+          tier={tier}
           onChangeFeatures={() => {
             setFocusPlanItemId(null);
             setEditing(true);

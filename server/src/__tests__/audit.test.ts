@@ -183,6 +183,11 @@ const walkInputs = async (): Promise<Readonly<Record<string, unknown>>> => {
     "admin.incidents.notify": { id: existingIncident.id },
     "admin.orphans.setDeleteEnabled": { kind: "kube_app", enabled: true },
     "admin.orphans.scan": undefined,
+    "admin.projects.setTier": {
+      projectId: incidentProject.id,
+      tier: "guardrails",
+      reason,
+    },
     "admin.templates.upgradeAll": undefined,
   };
 };

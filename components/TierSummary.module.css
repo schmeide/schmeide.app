@@ -1,0 +1,134 @@
+.box {
+  margin-top: var(--space-m);
+  padding: var(--space-m) var(--space-gutter);
+  background: var(--color-inset);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-input);
+  overflow-wrap: anywhere;
+}
+
+.box[data-tier="guardrails"] {
+  background: var(--color-surface);
+  border-color: var(--color-field-border);
+}
+
+.box[data-tier="cant_build"] {
+  background: var(--color-danger-bg);
+  border-color: var(--color-danger);
+}
+
+.box[data-tier="needs_review"] {
+  background: var(--color-warning-bg);
+  border-color: var(--color-warning);
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-s);
+  margin-bottom: var(--space-xs);
+}
+
+.header h3 {
+  margin: 0;
+}
+
+.badge {
+  display: inline-block;
+  padding: var(--space-xs) 0.625rem;
+  border-radius: var(--radius-badge);
+  font-size: var(--text-label);
+  font-weight: 700;
+  background: var(--color-surface);
+  color: var(--color-fg);
+}
+
+.box[data-tier="build"] .badge {
+  color: var(--color-success);
+}
+
+.box[data-tier="guardrails"] .badge {
+  background: var(--color-inset);
+  color: var(--color-fg);
+}
+
+.box[data-tier="cant_build"] .badge {
+  background: var(--color-inset);
+  color: var(--color-danger);
+}
+
+.box[data-tier="needs_review"] .badge {
+  background: var(--color-inset);
+  color: var(--color-warning);
+}
+
+.summary {
+  margin: 0;
+}
+
+.subheading {
+  margin: var(--space-m) 0 var(--space-xs);
+  font-size: var(--text-small);
+  font-weight: 700;
+}
+
+.list {
+  display: grid;
+  gap: var(--space-s);
+  margin: 0;
+  padding-inline-start: var(--space-gutter);
+  font-size: var(--text-small);
+}
+
+.causeRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: var(--space-m);
+  row-gap: var(--space-xs);
+}
+
+.causeBody {
+  display: grid;
+  gap: var(--space-xs);
+}
+
+.causeLabel {
+  font-weight: 600;
+}
+
+.causeMeta {
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.causeExplanation {
+  margin: 0;
+}
+
+.fix {
+  composes: mark from "./Step.module.css";
+}
+
+@media (max-width: 640px) {
+  .causeRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fix {
+    justify-self: start;
+    margin-inline-start: calc(-1 * var(--space-s));
+  }
+}
+
+@media print {
+  .box {
+    background: transparent;
+    break-inside: avoid;
+  }
+
+  .fix {
+    display: none;
+  }
+}
