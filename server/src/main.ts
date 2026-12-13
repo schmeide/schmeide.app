@@ -16,8 +16,15 @@ import {
   createAuth,
   enabledProviders,
   isLocal,
+  publicUrlFromEnv,
   type AuthConfig,
 } from "./services/auth.ts";
+import {
+  createMailSender,
+  createPlatformEmailService,
+  describeEmailTransport,
+  emailConfigFromEnv,
+} from "./services/email.ts";
 import { claudeEnv } from "./services/claudeEnv.ts";
 import {
   createFileScanner,
@@ -180,7 +187,18 @@ const scanner: FileScanner = (() => {
   }
 })();
 
+const emailConfig = (() => {
+  try {
+    return emailConfigFromEnv(env, config.dataDir);
+  } catch (error) {
+    console.error((error as Error).message);
+    process.exit(1);
+  }
+})();
+const publicUrl = authConfig?.publicUrl ?? publicUrlFromEnv(env);
+
 const db = createDb(databaseUrl);
+const emailService = createPlatformEmailService(db, createMailSender(emailConfig));
 const connection = await Connection.connect({ address: temporalAddress }).catch(
   (error: unknown) => {
     console.error(
@@ -205,7 +223,13 @@ const startWorker = async () => {
     workflowsPath: new URL("./temporal/workflows.ts", import.meta.url).pathname,
     activities: createActivities(
       deps,
-      { ...config, runner, photograph, openBrowser: openChromium },
+      {
+        ...config,
+        runner,
+        photograph,
+        openBrowser: openChromium,
+        notifyBuild: emailService.notifyBuild(publicUrl),
+      },
       undefined,
       undefined,
       createSummaries(db, createSummarizer({ ...config, model: config.summaryModel }))
@@ -304,6 +328,7 @@ if (runner)
   console.log(
     `Runner kubernetes: the agent and the checks run as Jobs in ${runner.kube.namespace} from ${runner.image}; code lives on Forgejo.${runner.untrustedRuntimeClass ? ` Untrusted pool runtime: ${runner.untrustedRuntimeClass}.` : ""}`
   );
+console.log(`Email delivery: ${describeEmailTransport(emailConfig)}.`);
 // Loopback unless told otherwise: a hosted server sits behind a proxy that ends https.
 const host = env.SCHMEIDE_HOST ?? "127.0.0.1";
 await app?.listen({ host, port });
