@@ -7,6 +7,7 @@ import type { AppContext } from "../router.ts";
 import {
   DUPLICATE_APP_INVITE_MESSAGE,
   ensureProjectAccess,
+  type AppInviteEntry,
   type ProjectAccessInfo,
 } from "../services/appAccess.ts";
 import { createPlatformEmailService, type MailMessage } from "../services/email.ts";
@@ -50,6 +51,27 @@ const userIdOf = async (email: string): Promise<string> => {
   return row.id;
 };
 
+// `callApi` returns the raw superjson `json` payload without deserializing Dates.
+type SerializedAppInviteEntry = Omit<
+  AppInviteEntry,
+  "invitedAt" | "resentAt" | "acceptedAt" | "lastSignInAt"
+> & {
+  readonly invitedAt: string;
+  readonly resentAt: string | null;
+  readonly acceptedAt: string | null;
+  readonly lastSignInAt: string | null;
+};
+
+type SerializedProjectAccessInfo = Omit<ProjectAccessInfo, "modeChangedAt" | "invites"> & {
+  readonly modeChangedAt: string | null;
+  readonly invites: readonly SerializedAppInviteEntry[];
+};
+
+const expectIsoTimestamp = (value: string | null) => {
+  expect(typeof value).toBe("string");
+  expect(Number.isNaN(Date.parse(value ?? ""))).toBe(false);
+};
+
 describe("app access and invites API", () => {
   it("defaults to invited mode, lists user kinds, and never exposes authSecret", async () => {
     const owner = await aSignedInPerson(app, deps, { name: "Ada Lovelace" });
@@ -82,7 +104,7 @@ describe("app access and invites API", () => {
 
     const response = await callApi(app, "projects.access", { id: project.id }, owner.cookie);
     expect(response.status).toBe(200);
-    const data = response.data as ProjectAccessInfo;
+    const data = response.data as SerializedProjectAccessInfo;
     expect(data).toEqual({
       mode: "invited",
       modeChangedBy: null,
@@ -107,10 +129,10 @@ describe("app access and invites API", () => {
       owner.cookie
     );
     expect(opened.status).toBe(200);
-    const openedData = opened.data as ProjectAccessInfo;
+    const openedData = opened.data as SerializedProjectAccessInfo;
     expect(openedData.mode).toBe("anyone");
     expect(openedData.modeChangedBy).toBe(ownerId);
-    expect(openedData.modeChangedAt).toBeInstanceOf(Date);
+    expectIsoTimestamp(openedData.modeChangedAt);
     expect(JSON.stringify(opened.data)).not.toContain(provisioned.authSecret);
 
     const locked = await callApi(
@@ -120,10 +142,10 @@ describe("app access and invites API", () => {
       owner.cookie
     );
     expect(locked.status).toBe(200);
-    const lockedData = locked.data as ProjectAccessInfo;
+    const lockedData = locked.data as SerializedProjectAccessInfo;
     expect(lockedData.mode).toBe("invited");
     expect(lockedData.modeChangedBy).toBe(ownerId);
-    expect(lockedData.modeChangedAt).toBeInstanceOf(Date);
+    expectIsoTimestamp(lockedData.modeChangedAt);
 
     const [row] = await db
       .select()
@@ -148,7 +170,7 @@ describe("app access and invites API", () => {
       owner.cookie
     );
     expect(invited.status).toBe(200);
-    const invitedData = invited.data as ProjectAccessInfo;
+    const invitedData = invited.data as SerializedProjectAccessInfo;
     expect(invitedData.invites).toHaveLength(1);
     expect(invitedData.invites[0]).toMatchObject({
       email: "sam@bakery.example",
@@ -157,7 +179,7 @@ describe("app access and invites API", () => {
       acceptedAt: null,
       lastSignInAt: null,
     });
-    expect(invitedData.invites[0].invitedAt).toBeInstanceOf(Date);
+    expectIsoTimestamp(invitedData.invites[0].invitedAt);
 
     expect(sentMessages).toHaveLength(1);
     expect(sentMessages[0].to).toBe("sam@bakery.example");
@@ -185,8 +207,8 @@ describe("app access and invites API", () => {
       owner.cookie
     );
     expect(resent.status).toBe(200);
-    const resentData = resent.data as ProjectAccessInfo;
-    expect(resentData.invites[0].resentAt).toBeInstanceOf(Date);
+    const resentData = resent.data as SerializedProjectAccessInfo;
+    expectIsoTimestamp(resentData.invites[0].resentAt);
     expect(sentMessages).toHaveLength(2);
     expect(sentMessages[1].to).toBe("sam@bakery.example");
 
@@ -198,7 +220,9 @@ describe("app access and invites API", () => {
       owner.cookie
     );
     expect(second.status).toBe(200);
-    expect((second.data as ProjectAccessInfo).invites.map((row) => [row.email, row.kind])).toEqual([
+    expect(
+      (second.data as SerializedProjectAccessInfo).invites.map((row) => [row.email, row.kind])
+    ).toEqual([
       ["sam@bakery.example", "Staff"],
       ["client@example.com", "member"],
     ]);
@@ -211,7 +235,7 @@ describe("app access and invites API", () => {
       owner.cookie
     );
     expect(removed.status).toBe(200);
-    expect((removed.data as ProjectAccessInfo).invites.map((row) => row.email)).toEqual([
+    expect((removed.data as SerializedProjectAccessInfo).invites.map((row) => row.email)).toEqual([
       "client@example.com",
     ]);
 
@@ -242,7 +266,7 @@ describe("app access and invites API", () => {
       { id: project.id, email: "staff@ada.example", kind: "Staff" },
       ada.cookie
     );
-    const inviteId = (invited.data as ProjectAccessInfo).invites[0].id;
+    const inviteId = (invited.data as SerializedProjectAccessInfo).invites[0].id;
 
     // Cross-tenant caller cannot read or mutate access or invites.
     for (const [path, input] of [
