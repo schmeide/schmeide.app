@@ -218,4 +218,9 @@ describe("BuildStep for a first build", () => {
     expect(screen.queryByRole("list", { name: copy.project.phasesLabel })).toBeNull();
     expect(screen.queryByText(copy.project.canLeave)).toBeNull();
   });
+
+  it("shows a branch build's request or falls back to the default branch label", () => {
+    renderBuild({ kind: "branch", request: "" });
+    expect(screen.getByText(copy.project.release.branchRequest)).toBeInTheDocument();
+  });
 });

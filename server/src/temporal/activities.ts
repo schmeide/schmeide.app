@@ -153,6 +153,7 @@ import {
   type Deps,
 } from "../services/projects.ts";
 import { COPIES, copyOf, webPortOf, type Copy } from "../services/resources.ts";
+import { broughtBackNote, readGitDiff } from "../services/versionBranch.ts";
 import { writePrivacy } from "../services/privacyNotice.ts";
 import { ICON_FILE, iconType, withSite } from "../services/site.ts";
 import type { Summaries } from "../services/summaries.ts";
@@ -1572,8 +1573,8 @@ export const createActivities = (
     return { deployment, service, ingress, secret: objectPath(databaseSecret(app, "")) };
   };
 
-  // Pushes `commit`, which staging holds, to `branch`: a fast-forward of main on a promote, or a
-  // forced return of staging on a discard.
+  // Pushes `commit` to `branch`: a fast-forward of main on a promote, or a forced move of staging
+  // on a discard or branch. Fetches pinned version refs first if `commit` is on another branch.
   const pushCommit = (
     runner: KubeRunner,
     project: Project,
@@ -1582,16 +1583,26 @@ export const createActivities = (
     branch: "main" | "staging",
     force: boolean
   ) =>
-    onClone(runner, project, buildId, (dir, env) =>
-      mustRun(
+    onClone(runner, project, buildId, async (dir, env) => {
+      const has = await run("git", ["cat-file", "-e", `${commit}^{commit}`], { cwd: dir, env });
+      if (has.code !== 0)
+        await mustRun(
+          project,
+          "git",
+          ["fetch", "-q", "origin", "refs/schmeide/versions/*:refs/schmeide/versions/*"],
+          dir,
+          buildId,
+          env
+        );
+      await mustRun(
         project,
         "git",
         ["push", "-q", ...(force ? ["--force"] : []), "origin", `${commit}:refs/heads/${branch}`],
         dir,
         buildId,
         env
-      )
-    );
+      );
+    });
 
   // Which tar this machine has decides the context's flags; it is asked once.
   let tarFlags: readonly string[] | undefined;
@@ -2614,6 +2625,57 @@ export const createActivities = (
     await pinVersion(project, buildId, build.commit, version);
   };
 
+  // Reads `git diff <parent> <commit>` (capped at 200 KB) for a brought-back version (#231).
+  const readReferenceDiff = async (
+    project: Project,
+    buildId: number,
+    fromVersion: number
+  ): Promise<string | null> => {
+    const [source] = await db
+      .select({ commit: builds.commit, baseCommit: builds.baseCommit })
+      .from(builds)
+      .where(and(eq(builds.projectId, project.id), eq(builds.version, fromVersion)))
+      .limit(1);
+    if (!source?.commit || !isCommit(source.commit)) return null;
+    const sourceCommit = source.commit;
+    const diffIn = async (dir: string, env: Record<string, string>): Promise<string | null> => {
+      let parent = source.baseCommit && isCommit(source.baseCommit) ? source.baseCommit : null;
+      if (!parent) {
+        const resolved = await run("git", ["rev-parse", "--verify", "-q", `${sourceCommit}^`], {
+          cwd: dir,
+          env,
+        });
+        const candidate = resolved.output.trim();
+        if (resolved.code === 0 && isCommit(candidate)) parent = candidate;
+      }
+      if (!parent) return null;
+      return readGitDiff(dir, parent, sourceCommit, env);
+    };
+    if (config.runner) {
+      let diff: string | null = null;
+      await onClone(config.runner, project, buildId, async (dir, env) => {
+        const has = await run("git", ["cat-file", "-e", `${sourceCommit}^{commit}`], {
+          cwd: dir,
+          env,
+        });
+        if (has.code !== 0)
+          await run(
+            "git",
+            ["fetch", "-q", "origin", "refs/schmeide/versions/*:refs/schmeide/versions/*"],
+            {
+              cwd: dir,
+              env,
+            }
+          );
+        diff = await diffIn(dir, env);
+      });
+      return diff;
+    }
+    const dir = workspaceOf(project);
+    if (!(await exists(join(dir, ".git")))) return null;
+    return diffIn(dir, appEnv(project, config.dataDir));
+  };
+
   return {
     async generateSpec(projectId: number): Promise<void> {
       const project = await findProject(db, projectId);
@@ -2838,7 +2900,12 @@ export const createActivities = (
       const changes =
         build.kind === "change"
           ? [
-              ...(await builtChanges(db, project.id, build.id)).map((change) => change.request),
+              ...(
+                await builtChanges(db, project.id, {
+                  beforeBuildId: build.id,
+                  baseCommit: build.baseCommit ?? project.stagingCommit,
+                })
+              ).map((change) => change.request),
               build.request,
             ]
           : [];
@@ -2956,18 +3023,29 @@ export const createActivities = (
       const brief = config.designTeam ? await briefOf(project.id) : undefined;
       const checks = await checksFor(project.id);
       const attachments = config.runner ? [] : await stageAttachments(project, input.buildId);
-      const task = async () =>
-        buildPrompt(
+      const task = async () => {
+        const prompt = buildPrompt(
           runKind,
           project.spec ?? "",
           build.request,
           runKind === "change"
-            ? (await builtChanges(db, project.id, build.id)).map((change) => change.request)
+            ? (
+                await builtChanges(db, project.id, {
+                  beforeBuildId: build.id,
+                  baseCommit: build.baseCommit ?? project.stagingCommit,
+                })
+              ).map((change) => change.request)
             : [],
           brief && briefPrompt(brief, runKind),
           project.shapes,
           checks && acceptancePrompt(checks)
         );
+        if (runKind === "change" && build.fromVersion !== null) {
+          const diff = await readReferenceDiff(project, input.buildId, build.fromVersion);
+          return `${prompt}${broughtBackNote(build.fromVersion, diff)}`;
+        }
+        return prompt;
+      };
       // The design review's problems, the broken acceptance checks, or the failed checks' output,
       // for a fix round.
       const fix =
@@ -3343,12 +3421,13 @@ export const createActivities = (
     },
 
     // A `promote` build makes production run its commit; a `discard` build returns staging to its
-    // commit, production's, with an empty database; a `rollback` puts an earlier version live.
-    // None runs the builder.
+    // commit, production's, with an empty database; a `rollback` puts an earlier version live; a
+    // `branch` build switches staging to any earlier version, with an empty database. None runs the
+    // builder.
     async release(buildId: number): Promise<void> {
       const { build, project } = await stepOfBuild(buildId);
       const commit = assertCommit(build.commit);
-      // Before a discard moves `main`, so a version's commit stays reachable from its ref.
+      // Before a discard or branch moves `main`, so a version's commit stays reachable from its ref.
       if (!config.runner) {
         const dir = workspaceOf(project);
         if (await exists(join(dir, ".git")))
@@ -3364,12 +3443,12 @@ export const createActivities = (
         await promote(project, commit, buildId);
       } else if (build.kind === "rollback") {
         await rollBack(project, commit, buildId, build.fromCopyId);
-      } else if (build.kind === "discard") {
+      } else if (build.kind === "discard" || build.kind === "branch") {
         await resetStaging(project, commit, buildId);
-        // Recorded as soon as the code is back, so a failure below cannot leave a discarded
+        // Recorded as soon as the code is back, so a failure below cannot leave an older
         // commit on record as staging's, for a promote to put live.
         await db.update(projects).set({ stagingCommit: commit }).where(eq(projects.id, project.id));
-        await markReleased(db, project.id, "discarded");
+        if (build.kind === "discard") await markReleased(db, project.id, "discarded");
         await dropStagingData(project, buildId);
         const url = await up(project, "staging", buildId, commit);
         await db.update(projects).set({ stagingUrl: url }).where(eq(projects.id, project.id));

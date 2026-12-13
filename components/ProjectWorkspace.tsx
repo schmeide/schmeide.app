@@ -1,5 +1,5 @@
 import { copy } from "../data/copy";
-import type { Build, BuiltChange, Project, TimeTotals, Usage } from "../trpc";
+import type { Build, BuiltChange, LeftOutVersion, Project, TimeTotals, Usage } from "../trpc";
 import { pathTo } from "../utils/routes";
 import { canDelete, DeleteProject } from "./DeleteProject";
 import { Designer } from "./Designer";
@@ -28,6 +28,7 @@ type Props = {
   // The version numbers of what is live and what is being worked on.
   readonly liveVersion: number | null;
   readonly workingVersion: number | null;
+  readonly leftOut: readonly LeftOutVersion[];
   readonly request: string;
   readonly onRequestChange: (request: string) => void;
   readonly onStop: () => void;
@@ -48,6 +49,7 @@ export function ProjectWorkspace({
   time,
   liveVersion,
   workingVersion,
+  leftOut,
   request,
   onRequestChange,
   onStop,
@@ -99,6 +101,8 @@ export function ProjectWorkspace({
           usage={usage}
           time={time}
           liveVersion={liveVersion}
+          workingVersion={workingVersion}
+          leftOut={leftOut}
           latestKey={latestKey}
           request={request}
           onRequestChange={onRequestChange}

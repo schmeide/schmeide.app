@@ -302,6 +302,13 @@
       "when": 1797144187937,
       "tag": "0042_email_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797145328526,
+      "tag": "0043_branch_build_kind",
+      "breakpoints": true
     }
   ]
 }

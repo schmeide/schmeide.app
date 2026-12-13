@@ -14,6 +14,7 @@ import type {
   Design,
   Interview,
   Invitation,
+  LeftOutVersion,
   Member,
   PlanItem,
   PlannedFeature,
@@ -160,6 +161,7 @@ export const aBuild = (overrides: Partial<Build> = {}): Build => ({
   release: null,
   additive: null,
   fromCopyId: null,
+  fromVersion: null,
   byUserId: null,
   startedAt: new Date(),
   finishedAt: null,
@@ -305,10 +307,15 @@ export const projectServer = (state: {
   summaries?: BuildSummary[];
   // What builds.list answers: every build that started, newest first, in one page, with the
   // version a release put live and who asked.
-  history?: readonly (Build & { readonly movedTo?: number | null; readonly by?: string | null })[];
+  history?: readonly (Build & {
+    readonly parentVersion?: number | null;
+    readonly movedTo?: number | null;
+    readonly by?: string | null;
+  })[];
   // The version numbers of production's and staging's commits.
   liveVersion?: number | null;
   workingVersion?: number | null;
+  leftOut?: readonly LeftOutVersion[];
   // builds.picture's data URL by build id; none answers null.
   pictures?: Readonly<Record<number, string>>;
   usage?: Usage;
@@ -343,6 +350,7 @@ export const projectServer = (state: {
     time: state.time ?? noTime,
     liveVersion: state.liveVersion ?? null,
     workingVersion: state.workingVersion ?? null,
+    leftOut: state.leftOut ?? [],
   }),
   "builds.events": (input) =>
     (state.events ?? []).filter((event) => event.id > Number(input.afterId)),
@@ -352,6 +360,7 @@ export const projectServer = (state: {
   "builds.acceptance": (input) => state.results?.[Number(input.buildId)] ?? [],
   "builds.list": () => ({
     builds: (state.history ?? []).map((build) => ({
+      parentVersion: null,
       movedTo: null,
       by: null,
       ...build,

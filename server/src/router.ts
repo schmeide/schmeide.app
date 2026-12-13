@@ -165,6 +165,7 @@ import { getDesign, pickLook, pickLookSchema } from "./services/designs.ts";
 import { readWebsite, type WebsiteDeps } from "./services/website.ts";
 import {
   approveSpec,
+  bringBackVersion,
   buildWaitingChanges,
   createProject,
   deleteProject,
@@ -184,6 +185,8 @@ import {
   setSite,
   startProject,
   stopProject,
+  versionTargetSchema,
+  workFromVersion,
   type Deps,
 } from "./services/projects.ts";
 import {
@@ -755,6 +758,14 @@ export const appRouter = t.router({
     // Production runs an earlier version, with today's information or a copy's (#228).
     rollBack: building(rollBackSchema).mutation(({ ctx, input }) =>
       rollBackProduction(ctx, { ...input, byUserId: ctx.person.id })
+    ),
+    // Staging switches to work from any earlier version, with an empty database (#231).
+    workFrom: building(versionTargetSchema).mutation(({ ctx, input }) =>
+      workFromVersion(ctx, { ...input, byUserId: ctx.person.id })
+    ),
+    // Queues a change build from a version not on the current branch, with its diff as reference (#231).
+    bringBack: building(versionTargetSchema).mutation(({ ctx, input }) =>
+      bringBackVersion(ctx, { ...input, byUserId: ctx.person.id })
     ),
     // After a failed or canceled build; CONFLICT while one runs.
     buildWaiting: building(projectIdSchema).mutation(({ ctx, input }) =>

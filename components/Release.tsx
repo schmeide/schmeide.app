@@ -2,7 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { copy } from "../data/copy";
-import { useRefreshProjects, useTRPC, type Project } from "../trpc";
+import { useRefreshProjects, useTRPC, type LeftOutVersion, type Project } from "../trpc";
 import { ErrorNote } from "./ErrorNote";
 import { Working } from "./Working";
 
@@ -15,11 +15,22 @@ type Props = {
   // The features not working yet in the version being worked on (#357), which putting it live
   // names first.
   readonly notWorking?: readonly string[];
+  // Live versions that putting a branched staging copy live would leave out (#231).
+  readonly leftOut?: readonly LeftOutVersion[];
+  readonly liveVersion?: number | null;
+  readonly workingVersion?: number | null;
 };
 
 // Says how the version being worked on differs from the live app, and puts it live or throws its
 // changes away. Neither while a change is built; throwing away asks first.
-export function Release({ project, unreleased, notWorking = [] }: Props) {
+export function Release({
+  project,
+  unreleased,
+  notWorking = [],
+  leftOut = [],
+  liveVersion = null,
+  workingVersion = null,
+}: Props) {
   const trpc = useTRPC();
   const refresh = useRefreshProjects();
   const [confirming, setConfirming] = useState(false);
@@ -41,6 +52,18 @@ export function Release({ project, unreleased, notWorking = [] }: Props) {
   const offline = project.previewUrl === null;
   const canPromote = idle && project.stagingCommit !== null && (unreleased > 0 || offline);
   const canDiscard = idle && unreleased > 0 && project.productionCommit !== null;
+  const needsPromoteConfirm = notWorking.length > 0 || leftOut.length > 0;
+  const leftOutItems = leftOut.map((item) =>
+    copy.project.release.leftOutItem(
+      item.version,
+      item.kind === "site" ? copy.project.siteChangeRequest : item.request
+    )
+  );
+  const workingOnEarlier =
+    unreleased === 0 &&
+    workingVersion !== null &&
+    liveVersion !== null &&
+    workingVersion !== liveVersion;
 
   return (
     <>
@@ -48,7 +71,11 @@ export function Release({ project, unreleased, notWorking = [] }: Props) {
         <p>
           {copy.project.release.showing}{" "}
           <strong>
-            {unreleased > 0 ? copy.project.release.ahead(unreleased) : copy.project.release.same}
+            {unreleased > 0
+              ? copy.project.release.ahead(unreleased)
+              : workingOnEarlier
+                ? copy.project.release.workingFromEarlier(workingVersion, liveVersion)
+                : copy.project.release.same}
           </strong>
         </p>
       )}
@@ -60,9 +87,7 @@ export function Release({ project, unreleased, notWorking = [] }: Props) {
               <button
                 type="button"
                 onClick={() =>
-                  notWorking.length > 0
-                    ? setConfirmingLive(true)
-                    : promote.mutate({ id: project.id })
+                  needsPromoteConfirm ? setConfirmingLive(true) : promote.mutate({ id: project.id })
                 }
                 disabled={pending}
               >
@@ -88,7 +113,17 @@ export function Release({ project, unreleased, notWorking = [] }: Props) {
       )}
       {canPromote && confirmingLive && (
         <div role="group" aria-labelledby="live-confirm" className={stepStyles.warning}>
-          <p id="live-confirm">{copy.project.release.notWorking(notWorking)}</p>
+          {notWorking.length > 0 && (
+            <p id="live-confirm">{copy.project.release.notWorking(notWorking)}</p>
+          )}
+          {leftOutItems.length > 0 && (
+            <p id={notWorking.length === 0 ? "live-confirm" : undefined}>
+              {copy.project.release.leavesOut(leftOutItems)}
+            </p>
+          )}
+          {notWorking.length === 0 && leftOutItems.length > 0 && (
+            <p>{copy.project.release.leavesOutAsk}</p>
+          )}
           <div className={stepStyles.actions}>
             <button
               type="button"

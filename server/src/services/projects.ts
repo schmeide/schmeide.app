@@ -63,6 +63,14 @@ import {
 import { assertActive, businessSuspended } from "./businesses.ts";
 import { BUILDS_OFF, ConflictError, NotFoundError } from "./errors.ts";
 import { copyOf } from "./resources.ts";
+import {
+  changesOnBranch,
+  commitLineOf,
+  leftOutByPromote,
+  validateBringBack,
+  validateWorkFrom,
+  type LeftOutVersion,
+} from "./versionBranch.ts";
 
 export const FIRST_WEB_PORT = 8100;
 export const FIRST_TEST_DB_PORT = 5600;
@@ -284,7 +292,10 @@ export const markReleased = async (
   await db.update(builds).set({ release }).where(onStagingOnly(projectId));
 };
 
-type NumberedVersion = Pick<Build, "version" | "commit" | "baseCommit" | "additive" | "kind">;
+type NumberedVersion = Pick<
+  Build,
+  "version" | "commit" | "baseCommit" | "additive" | "kind" | "request"
+>;
 
 const numberedVersions = (db: Db, projectId: number): Promise<readonly NumberedVersion[]> =>
   db
@@ -294,57 +305,69 @@ const numberedVersions = (db: Db, projectId: number): Promise<readonly NumberedV
       baseCommit: builds.baseCommit,
       additive: builds.additive,
       kind: builds.kind,
+      request: builds.request,
     })
     .from(builds)
     .where(and(eq(builds.projectId, projectId), isNotNull(builds.version)))
     .orderBy(asc(builds.version));
 
-// The commits `commit` was built on, itself included, through each version's base commit (#226).
-const lineOf = (versions: readonly NumberedVersion[], commit: string | null): Set<string> => {
-  const line = new Set<string>();
-  const next = commit === null ? [] : [commit];
-  for (let at = next.pop(); at !== undefined; at = next.pop()) {
-    if (line.has(at)) continue;
-    line.add(at);
-    for (const version of versions)
-      if (version.commit === at && version.baseCommit) next.push(version.baseCommit);
-  }
-  return line;
-};
+const lineOf = (versions: readonly NumberedVersion[], commit: string | null): Set<string> =>
+  commitLineOf(versions, commit);
 
 // How many versions staging has that production does not: those on staging's line that are not
 // on production's. Live is production's commit, not the `release` flags, which a roll back leaves
 // as history. Staging on a commit with no number (an app from before versions) counts the flags.
-const unreleasedCount = async (db: Db, projectId: number): Promise<number> => {
-  const { stagingCommit, productionCommit } = await findProject(db, projectId);
-  const versions = await numberedVersions(db, projectId);
-  if (!versions.some(({ commit }) => commit === stagingCommit))
-    return (await db.select({ count: count() }).from(builds).where(onStagingOnly(projectId)))[0]
-      .count;
-  const live = lineOf(versions, productionCommit);
-  const ahead = [...lineOf(versions, stagingCommit)].filter((commit) => !live.has(commit));
-  return versions.filter(({ commit }) => commit !== null && ahead.includes(commit)).length;
-};
-
-// Changes built and not thrown away, oldest first.
-export const builtChanges = (
+const unreleasedCount = async (
   db: Db,
   projectId: number,
-  beforeBuildId?: number
-): Promise<readonly BuiltChange[]> =>
-  db
-    .select({ id: builds.id, request: builds.request, finishedAt: builds.finishedAt })
+  versions?: readonly NumberedVersion[],
+  project?: Pick<Project, "stagingCommit" | "productionCommit">
+): Promise<number> => {
+  const { stagingCommit, productionCommit } = project ?? (await findProject(db, projectId));
+  const list = versions ?? (await numberedVersions(db, projectId));
+  if (!list.some(({ commit }) => commit === stagingCommit))
+    return (await db.select({ count: count() }).from(builds).where(onStagingOnly(projectId)))[0]
+      .count;
+  const live = lineOf(list, productionCommit);
+  const ahead = [...lineOf(list, stagingCommit)].filter((commit) => !live.has(commit));
+  return list.filter(({ commit }) => commit !== null && ahead.includes(commit)).length;
+};
+
+// Changes built on the branch ending at `baseCommit` (defaults to staging's commit), oldest first.
+// Walks `base_commit` ancestors so changes on other branches are omitted (#231), with a legacy
+// fallback when commits are absent.
+export const builtChanges = async (
+  db: Db,
+  projectId: number,
+  options?: number | { readonly beforeBuildId?: number; readonly baseCommit?: string | null }
+): Promise<readonly BuiltChange[]> => {
+  const beforeBuildId = typeof options === "number" ? options : options?.beforeBuildId;
+  const headCommit =
+    typeof options === "object" && options.baseCommit !== undefined
+      ? options.baseCommit
+      : (await findProject(db, projectId)).stagingCommit;
+  const rows = await db
+    .select({
+      id: builds.id,
+      kind: builds.kind,
+      request: builds.request,
+      finishedAt: builds.finishedAt,
+      commit: builds.commit,
+      baseCommit: builds.baseCommit,
+      release: builds.release,
+    })
     .from(builds)
     .where(
       and(
         eq(builds.projectId, projectId),
-        eq(builds.kind, "change"),
+        inArray(builds.kind, ["initial", "change", "site"]),
         eq(builds.status, "passed"),
-        or(isNull(builds.release), eq(builds.release, "promoted")),
         beforeBuildId === undefined ? undefined : lt(builds.id, beforeBuildId)
       )
     )
     .orderBy(asc(builds.id));
+  return changesOnBranch(rows, headCommit, beforeBuildId);
+};
 
 // The version number of `commit` in the project, or null when it has none (an app live before
 // versions existed).
@@ -386,6 +409,8 @@ export const getProject = async (
   // numbered (an app live before versions existed).
   liveVersion: number | null;
   workingVersion: number | null;
+  // Live versions that putting the version being worked on live would leave out (#231).
+  leftOut: readonly LeftOutVersion[];
 }> => {
   const project = await findProject(db, id);
   const [latestBuild] = await db
@@ -434,20 +459,23 @@ export const getProject = async (
   const [by] = latestBuild?.byUserId
     ? await db.select({ name: users.name }).from(users).where(eq(users.id, latestBuild.byUserId))
     : [];
-  const versionOf = (commit: string | null) => versionOfCommit(db, id, commit);
+  const versions = await numberedVersions(db, id);
+  const versionOf = (commit: string | null) =>
+    commit === null ? null : (versions.find((row) => row.commit === commit)?.version ?? null);
   return {
     project,
     latestBuild: latestBuild ?? null,
     latestBuildBy: by?.name ?? null,
     queued,
-    changes: await builtChanges(db, id),
+    changes: await builtChanges(db, id, { baseCommit: project.stagingCommit }),
     hasIcon: Boolean(icon),
     hasBeenLive: Boolean(passed),
-    unreleased: await unreleasedCount(db, id),
+    unreleased: await unreleasedCount(db, id, versions, project),
     usage: totals,
     time: { ...building, ...builder, builderUnrecorded: Boolean(unrecorded) },
-    liveVersion: await versionOf(project.productionCommit),
-    workingVersion: await versionOf(project.stagingCommit),
+    liveVersion: versionOf(project.productionCommit),
+    workingVersion: versionOf(project.stagingCommit),
+    leftOut: leftOutByPromote(versions, project.productionCommit, project.stagingCommit),
   };
 };
 
@@ -558,7 +586,10 @@ const startBuild = async (
   from: readonly Status[],
   kind: Build["kind"],
   request: (project: Project) => string,
-  values: Pick<typeof builds.$inferInsert, "commit" | "byUserId" | "fromCopyId"> = {}
+  values: Pick<
+    typeof builds.$inferInsert,
+    "commit" | "byUserId" | "fromCopyId" | "fromVersion"
+  > = {}
 ): Promise<{ project: Project; build: Build }> => {
   // ponytail: builds of different projects run side by side on one worker; a task queue per tenant in production
   const project = await transition(tx, id, from, { status: "building" });
@@ -591,18 +622,20 @@ const startOrQueue = async (
   project: Project,
   kind: Build["kind"],
   request: string,
-  byUserId: string | null = null
+  byUserId: string | null = null,
+  fromVersion: number | null = null
 ): Promise<{ project: Project; build: Build }> => {
   assertBuildsOn(deps);
   if (project.status === "building" || (await hasRunningBuild(tx, project.id))) {
     const [build] = await tx
       .insert(builds)
-      .values({ projectId: project.id, kind, request, status: "queued", byUserId })
+      .values({ projectId: project.id, kind, request, status: "queued", byUserId, fromVersion })
       .returning();
     return { project, build };
   }
   return startBuild(deps, tx, project.id, ["live", "failed", "stopped"], kind, () => request, {
     byUserId,
+    fromVersion,
   });
 };
 
@@ -879,6 +912,72 @@ export const rollBackProduction = (
         fromCopyId: input.withInformationFrom ?? null,
       }
     );
+  });
+
+export const versionTargetSchema = z.object({
+  id: z.number().int().positive(),
+  version: z.number().int().positive(),
+});
+
+export const workFromRequest = (version: number): string => `Work from version ${version}`;
+
+// Switches staging to start from any earlier version, with an empty database (#231). Production
+// does not change, and versions on the old line stay pinned by their refs.
+export const workFromVersion = (
+  deps: Deps,
+  input: { readonly id: number; readonly version: number; readonly byUserId: string }
+): Promise<{ project: Project; build: Build }> =>
+  deps.db.transaction(async (raw) => {
+    assertBuildsOn(deps);
+    const tx = raw as unknown as Db;
+    const project = await lockProject(tx, input.id);
+    await assertActive(tx, project.tenantId);
+    const isBuilding = project.status === "building" || (await hasRunningBuild(tx, project.id));
+    const hasQueued =
+      (
+        await tx
+          .select({ id: builds.id })
+          .from(builds)
+          .where(and(eq(builds.projectId, project.id), eq(builds.status, "queued")))
+          .limit(1)
+      ).length > 0;
+    const versions = await numberedVersions(tx, project.id);
+    const { commit } = validateWorkFrom({
+      versions,
+      version: input.version,
+      stagingCommit: project.stagingCommit,
+      isBuilding,
+      hasQueued,
+    });
+    return startBuild(
+      deps,
+      tx,
+      project.id,
+      ["live", "failed", "stopped"],
+      "branch",
+      () => workFromRequest(input.version),
+      { commit, byUserId: input.byUserId }
+    );
+  });
+
+// Queues an ordinary change build from a version not on the current branch (#231). The builder
+// receives that version's request plus a read-only copy of its diff against its own parent.
+export const bringBackVersion = (
+  deps: Deps,
+  input: { readonly id: number; readonly version: number; readonly byUserId: string }
+): Promise<{ project: Project; build: Build }> =>
+  deps.db.transaction(async (raw) => {
+    assertBuildsOn(deps);
+    const tx = raw as unknown as Db;
+    const project = await lockProject(tx, input.id);
+    await assertActive(tx, project.tenantId);
+    const versions = await numberedVersions(tx, project.id);
+    const { request } = validateBringBack({
+      versions,
+      version: input.version,
+      stagingCommit: project.stagingCommit,
+    });
+    return startOrQueue(deps, tx, project, "change", request, input.byUserId, input.version);
   });
 
 // Starts the project's oldest queued change, moving the project out of one of `from`.

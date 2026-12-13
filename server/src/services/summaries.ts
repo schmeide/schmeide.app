@@ -27,6 +27,11 @@ export const RELEASE_SUMMARIES = {
     passed: "Your customers now see an earlier version. The version being worked on is as it was.",
     failed: "Putting an earlier version live did not finish.",
   },
+  branch: {
+    passed:
+      "The version being worked on now starts from that earlier version, with an empty database of its own. Your live app was not touched.",
+    failed: "Switching the version being worked on did not finish.",
+  },
 } as const;
 
 export type Summaries = {
@@ -98,7 +103,12 @@ export const createSummaries = (
     ).reverse();
     if (!final && events.length === 0) return;
     const build = await getBuild(db, buildId);
-    if (build.kind === "promote" || build.kind === "discard" || build.kind === "rollback") {
+    if (
+      build.kind === "promote" ||
+      build.kind === "discard" ||
+      build.kind === "rollback" ||
+      build.kind === "branch"
+    ) {
       // No builder ran, so there is nothing for the model to tell: one fixed account, at the end.
       if (final)
         await db.insert(buildSummaries).values({
