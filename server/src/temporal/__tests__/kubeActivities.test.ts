@@ -859,6 +859,48 @@ describe("kubernetes mode", () => {
     expect(hosting.databases.get(`app_${project.id}_staging`)).toBe(password);
   });
 
+  it("schedules build Jobs and deployed app copies on the untrusted Kata pool when configured", async () => {
+    const { project, build } = await newBuild();
+    const agentName = `agent-${build.id}-0`;
+    const { config, runner, kube, forgejo, hosting, root } = setup({
+      [agentName]: { lines: agentLines("a".repeat(40)), exit: 0 },
+    });
+    const isolated: Config = {
+      ...config,
+      runner: { ...runner, untrustedRuntimeClass: "kata-mshv-vm-isolation" },
+    };
+    const activities = createActivities(deps, isolated);
+    const env = new MockActivityEnvironment();
+    await env.run(activities.prepareWorkspace, build.id);
+    await env.run(activities.runAgent, { buildId: build.id, round: 0 });
+    const repo = forgejo.bare(`t${project.tenantId}`, project.slug);
+    builderCommit(root, repo);
+    await env.run(activities.deploy, build.id);
+
+    const expectedPlacement = {
+      runtimeClassName: "kata-mshv-vm-isolation",
+      nodeSelector: { "schmeide.app/untrusted": "true" },
+      tolerations: [
+        {
+          key: "schmeide.app/untrusted",
+          operator: "Equal",
+          value: "true",
+          effect: "NoSchedule",
+        },
+      ],
+    };
+    expect(kube.madeJobs.get(agentName)).toMatchObject({
+      spec: { template: { spec: expectedPlacement } },
+    });
+    for (const suffix of ["", "-staging"]) {
+      expect(
+        hosting.objects.get(
+          `/apis/apps/v1/namespaces/tenant-${project.tenantId}/deployments/app-${project.id}${suffix}`
+        )
+      ).toMatchObject({ spec: { template: { spec: expectedPlacement } } });
+    }
+  });
+
   it("gives the role the password of a Secret another attempt made first (#217)", async () => {
     const { config, runner, forgejo, hosting, root } = setup();
     const { project, build } = await newBuild();

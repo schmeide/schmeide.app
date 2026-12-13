@@ -67,6 +67,9 @@ export type RunJob = {
   readonly repo: string;
   // Whether the run's Secret holds Forgejo's host key.
   readonly knownHosts: boolean;
+  // When set (SCHMEIDE_UNTRUSTED_RUNTIME_CLASS, such as kata-mshv-vm-isolation), schedules the pod
+  // on the tainted untrusted pool under this RuntimeClass.
+  readonly untrustedRuntimeClass?: string;
   // Plain values for the run, such as the model or the commit to check. Never a secret.
   readonly env: Readonly<Record<string, string>>;
 };
@@ -188,6 +191,32 @@ export const restricted = {
   capabilities: { drop: ["ALL"] },
 };
 
+// AKS Pod Sandboxing (workloadRuntime: KataVmIsolation) installs this RuntimeClass on the tainted
+// untrusted pool (docs/stage2.md, "Slice 5: the untrusted node pool").
+export const KATA_RUNTIME_CLASS = "kata-mshv-vm-isolation";
+export const UNTRUSTED_NODE_LABEL = "schmeide.app/untrusted";
+
+// Runs a pod on the tainted untrusted node pool under Kata VM isolation when a RuntimeClass is
+// configured: shared by build Jobs and tenant Deployments so agent-written code stays off the
+// platform pool without breaking clusters before the untrusted pool exists.
+export const untrustedPod = (runtimeClass?: string) => {
+  const name = runtimeClass?.trim();
+  return name
+    ? ({
+        runtimeClassName: name,
+        nodeSelector: { [UNTRUSTED_NODE_LABEL]: "true" },
+        tolerations: [
+          {
+            key: UNTRUSTED_NODE_LABEL,
+            operator: "Equal",
+            value: "true",
+            effect: "NoSchedule",
+          },
+        ],
+      } as const)
+    : {};
+};
+
 const emptyDir = (name: string, medium?: "Memory") => ({
   name,
   emptyDir: medium ? { medium, sizeLimit: "1Gi" } : {},
@@ -223,6 +252,7 @@ export const runJob = (run: RunJob): object => {
       template: {
         metadata: { labels },
         spec: {
+          ...untrustedPod(run.untrustedRuntimeClass),
           restartPolicy: "Never",
           automountServiceAccountToken: false,
           enableServiceLinks: false,

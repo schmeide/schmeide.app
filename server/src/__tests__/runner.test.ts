@@ -63,6 +63,19 @@ describe("runnerFromEnv", () => {
       "ssh://git@forgejo-ssh.forgejo.svc.cluster.local/t1/notes.git"
     );
     expect(runner.kube.namespace).toBe("schmeide-builds");
+    expect(runner.untrustedRuntimeClass).toBeUndefined();
+  });
+
+  it("reads SCHMEIDE_UNTRUSTED_RUNTIME_CLASS when set and ignores blank values", () => {
+    expect(
+      runnerFromEnv({ ...cluster, SCHMEIDE_UNTRUSTED_RUNTIME_CLASS: "  " }).untrustedRuntimeClass
+    ).toBeUndefined();
+    expect(
+      runnerFromEnv({
+        ...cluster,
+        SCHMEIDE_UNTRUSTED_RUNTIME_CLASS: " kata-mshv-vm-isolation ",
+      }).untrustedRuntimeClass
+    ).toBe("kata-mshv-vm-isolation");
   });
 });
 

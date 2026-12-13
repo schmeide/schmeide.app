@@ -238,6 +238,9 @@ export type KubeRunner = {
   readonly postgresImage: string;
   // Forgejo's SSH host key as a known_hosts line; without it a pod trusts the first one it sees.
   readonly knownHosts?: string;
+  // SCHMEIDE_UNTRUSTED_RUNTIME_CLASS: when set (such as kata-mshv-vm-isolation), build Jobs and
+  // tenant Deployments run on the tainted untrusted pool under this RuntimeClass.
+  readonly untrustedRuntimeClass?: string;
   // How often to look at a pod that has not started; tests make it short.
   readonly pollMs?: number;
   // How long a copy has to roll out, 5 minutes unless a test makes it short.
@@ -1697,6 +1700,7 @@ export const createActivities = (
         domain: runner.hosting.domain,
         registry: runner.hosting.registry,
         commit,
+        untrustedRuntimeClass: runner.untrustedRuntimeClass,
       };
       await event(buildId, "deploy", `Starting ${COPY_NAMES[copy]} at ${commit.slice(0, 12)}`);
       await applyAll(cluster, tenantObjects(project.tenantId));
@@ -1750,6 +1754,7 @@ export const createActivities = (
       postgresImage: runner.postgresImage,
       repo: runner.forgejo.sshRemote(org, repo),
       knownHosts: Boolean(runner.knownHosts),
+      untrustedRuntimeClass: runner.untrustedRuntimeClass,
       env,
     };
     return startRun(runner.kube, run, async () => {
