@@ -26,7 +26,13 @@ import { AdminProjectsPage } from "../AdminProjectsPage";
 import { AdminReviewPage } from "../AdminReviewPage";
 import { AdminUsagePage } from "../AdminUsagePage";
 import { ViewAsForm } from "../ViewAsForm";
-import { anOrphanList, ApiFailure, renderWithApi, type Call } from "./fakeApi";
+import {
+  anAdminModerationItem,
+  anOrphanList,
+  ApiFailure,
+  renderWithApi,
+  type Call,
+} from "./fakeApi";
 
 const admin: Session = {
   person: { name: "Grace", email: "grace@example.com", role: "admin" },
@@ -351,7 +357,7 @@ describe("AdminBusinessPage", () => {
       copy.business.roles.owner,
     ]);
     const apps = screen.getByRole("table", { name: copy.business.projectsTitle });
-    expect(cellsOf(within(apps).getAllByRole("row")[1])).toEqual([
+    expect(cellsOf(within(apps).getAllByRole("row")[1]).slice(0, 2)).toEqual([
       "Invoices",
       copy.status.live.label,
     ]);
@@ -1386,6 +1392,7 @@ const aReview = (overrides: Partial<ReviewItem>): ReviewItem => ({
   fileType: null,
   address: null,
   replyEmail: null,
+  reportId: null,
   count: null,
   tenantId: 4,
   businessName: "Ada's bakery",
@@ -1662,5 +1669,122 @@ describe("AdminOrphansPage", () => {
 
     await userEvent.click(screen.getByRole("button", { name: copy.orphans.scan }));
     expect(await screen.findByRole("status")).toHaveTextContent(copy.orphans.scanDone(1, 0));
+  });
+});
+
+describe("moderating reported apps on AdminBusinessPage", () => {
+  it("prefills and submits taking an app offline from a review link", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/admin/businesses/4?action=offline&project=7&reportId=12&reason=Copied%20photos"
+    );
+    const calls = renderWithApi(
+      <AdminBusinessPage id={4} />,
+      {
+        "admin.businesses.get": () => aBusinessPage(),
+        "admin.projects.resources": () => [figures()],
+        "admin.usage.summary": noSummary,
+        "admin.moderation.takeOffline": () => ({ ok: true }),
+      },
+      admin
+    );
+
+    const apps = await screen.findByRole("table", { name: copy.business.projectsTitle });
+    const explanation = within(apps).getByLabelText(copy.moderation.admin.explanationLabel);
+    expect(explanation).toHaveValue("Copied photos");
+
+    await userEvent.selectOptions(
+      within(apps).getByLabelText(copy.moderation.admin.reasonLabel),
+      "copies_my_work"
+    );
+    await userEvent.click(
+      within(apps).getByRole("button", { name: copy.moderation.admin.takeOfflineAction })
+    );
+
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        path: "admin.moderation.takeOffline",
+        input: {
+          projectId: 7,
+          reportId: 12,
+          reason: "copies_my_work",
+          explanation: "Copied photos",
+        },
+      })
+    );
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("shows an owner's appeal and lets an admin restore or uphold it", async () => {
+    const calls = renderWithApi(
+      <AdminBusinessPage id={4} />,
+      {
+        "admin.businesses.get": () => ({
+          ...aBusinessPage(),
+          projects: [{ id: 7, name: "Invoices", status: "taken_offline" }],
+        }),
+        "admin.projects.resources": () => [figures()],
+        "admin.usage.summary": noSummary,
+        "admin.moderation.list": () => [
+          anAdminModerationItem({
+            projectId: 7,
+            status: "appealed",
+            appealText: "We own the photos.",
+            canAppeal: false,
+          }),
+        ],
+        "admin.moderation.restore": () => ({ ok: true }),
+        "admin.moderation.upholdAppeal": () => ({ ok: true }),
+      },
+      admin
+    );
+
+    const apps = await screen.findByRole("table", { name: copy.business.projectsTitle });
+    expect(within(apps).getByText(copy.status.taken_offline.label)).toBeInTheDocument();
+    expect(within(apps).getByText(copy.moderation.admin.appealBadge)).toBeInTheDocument();
+    expect(within(apps).getByText(/We own the photos\./)).toBeInTheDocument();
+
+    const restoreSummary = within(apps).getByText(copy.moderation.admin.restore);
+    await userEvent.click(restoreSummary);
+    const restoreDetails = restoreSummary.closest("details");
+    expect(restoreDetails).not.toBeNull();
+    await userEvent.type(
+      within(restoreDetails as HTMLElement).getByLabelText(copy.moderation.admin.outcomeLabel),
+      "Verified ownership."
+    );
+    await userEvent.click(
+      within(restoreDetails as HTMLElement).getByRole("button", {
+        name: copy.moderation.admin.restoreAction,
+      })
+    );
+
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        path: "admin.moderation.restore",
+        input: { projectId: 7, outcome: "Verified ownership." },
+      })
+    );
+
+    const upholdSummary = within(apps).getByText(copy.moderation.admin.upholdAppeal);
+    await userEvent.click(upholdSummary);
+    const upholdDetails = upholdSummary.closest("details");
+    expect(upholdDetails).not.toBeNull();
+    await userEvent.type(
+      within(upholdDetails as HTMLElement).getByLabelText(copy.moderation.admin.outcomeLabel),
+      "Still infringes."
+    );
+    await userEvent.click(
+      within(upholdDetails as HTMLElement).getByRole("button", {
+        name: copy.moderation.admin.upholdAction,
+      })
+    );
+
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        path: "admin.moderation.upholdAppeal",
+        input: { projectId: 7, outcome: "Still infringes." },
+      })
+    );
   });
 });

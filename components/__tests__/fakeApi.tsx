@@ -8,7 +8,9 @@ import { SessionProvider } from "../SessionProvider";
 import { emailTemplates } from "../../data/emails.ts";
 import type { AppRouter } from "../../server/src/router.ts";
 import type {
+  AdminModerationItem,
   AffectedProjectMatch,
+  AnnualReportStats,
   AppAccessMode,
   AppInvite,
   AskList,
@@ -34,6 +36,7 @@ import type {
   ProjectAccess,
   ProjectFile,
   ProjectLook,
+  ProjectModeration,
   ProjectStatsResult,
   Question,
   ReadBack,
@@ -111,6 +114,12 @@ const at = new Date("2026-11-16T10:00:00Z");
 
 const defaultSupportHandlers: Handlers = {
   "support.notice": () => null,
+  "support.reportStats": (): AnnualReportStats => ({
+    year: 2026,
+    received: 0,
+    upheld: 0,
+    appealed: 0,
+  }),
   "support.sendHelp": () => ({ id: 1, createdAt: at }),
   "support.recordUnbuildable": () => ({ id: 1, createdAt: at }),
   "projects.estimateChange": () => ({
@@ -149,6 +158,7 @@ const defaultSupportHandlers: Handlers = {
   "admin.orphans.list": () => anOrphanList(),
   "admin.incidents.list": () => [] as readonly SecurityIncidentEntry[],
   "admin.incidents.previewAffected": () => [] as readonly AffectedProjectMatch[],
+  "admin.moderation.list": () => [] as readonly AdminModerationItem[],
   "admin.templates.behind": () => ({ latestTemplateSha: null, behind: [] }),
   "admin.templates.upgradeAll": () => ({
     latestTemplateSha: "a".repeat(40),
@@ -190,6 +200,15 @@ const defaultSupportHandlers: Handlers = {
     }),
   "projects.resendAppInvite": () => aProjectAccess(),
   "projects.removeAppInvite": () => aProjectAccess(),
+  "projects.moderation": () => null as ProjectModeration,
+  "projects.appealTakedown": (input) =>
+    aProjectModeration({
+      projectId: Number(input.id ?? 7),
+      status: "appealed",
+      appealText: String(input.message ?? ""),
+      appealedAt: at,
+      canAppeal: false,
+    }),
   "files.list": () => [],
   "files.rename": (input) =>
     aFile({
@@ -349,6 +368,39 @@ export const aProjectAccess = (overrides: Partial<ProjectAccess> = {}): ProjectA
   modeChangedAt: null,
   userKinds: [],
   invites: [],
+  ...overrides,
+});
+
+export const aProjectModeration = (
+  overrides: Partial<NonNullable<ProjectModeration>> = {}
+): NonNullable<ProjectModeration> => ({
+  id: 1,
+  projectId: 7,
+  reason: "harmful",
+  explanation: "This app breaks Schmeide's acceptable use rules.",
+  status: "offline",
+  takenOfflineAt: at,
+  appealText: null,
+  appealedAt: null,
+  appealOutcome: null,
+  resolvedAt: null,
+  canAppeal: true,
+  isCopyingDispute: false,
+  ...overrides,
+});
+
+export const anAdminModerationItem = (
+  overrides: Partial<AdminModerationItem> = {}
+): AdminModerationItem => ({
+  ...aProjectModeration(overrides),
+  tenantId: 4,
+  tenantName: "Ada's bakery",
+  projectName: "Invoices",
+  projectStatus: "taken_offline",
+  reportId: null,
+  takenOfflineBy: "admin-1",
+  resolvedBy: null,
+  upheld: true,
   ...overrides,
 });
 
@@ -638,9 +690,11 @@ export const projectServer = (state: {
   access?: ProjectAccess;
   files?: readonly ProjectFile[];
   look?: ProjectLook;
+  moderation?: ProjectModeration;
 }): Handlers => {
   let movingOverState: MovingOverState = state.movingOver ?? aMovingOverState();
   let accessState: ProjectAccess = state.access ?? aProjectAccess();
+  let moderationState: ProjectModeration = state.moderation ?? null;
   let nextInviteId = accessState.invites.reduce((max, invite) => Math.max(max, invite.id), 0) + 1;
   let lookState: ProjectLook =
     state.look ?? aProjectLook({ brandColor: state.project.brandColors[0] ?? null });
@@ -744,6 +798,18 @@ export const projectServer = (state: {
     "projects.movingOver": () => movingOverState,
     "projects.stats": () => state.stats ?? aProjectStats(),
     "projects.access": () => accessState,
+    "projects.moderation": () => moderationState,
+    "projects.appealTakedown": (input) => {
+      const message = String(input.message ?? "").trim();
+      moderationState = aProjectModeration({
+        ...(moderationState ?? { projectId: state.project.id }),
+        status: "appealed",
+        appealText: message,
+        appealedAt: at,
+        canAppeal: false,
+      });
+      return moderationState;
+    },
     "projects.setAccessMode": (input) => {
       accessState = {
         ...accessState,

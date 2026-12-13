@@ -59,6 +59,7 @@ const OPEN = [
   "invites.accept",
   "support.notice",
   "support.reportApp",
+  "support.reportStats",
 ];
 // Every procedure but the admin ones and stopping a view as someone, which admin.test.ts walks on
 // their own.
@@ -125,6 +126,8 @@ const everyCall = (id: number, buildId: number): Readonly<Record<string, unknown
   "projects.inviteAppUser": { id, email: "guest@example.com" },
   "projects.resendAppInvite": { id, inviteId: 1 },
   "projects.removeAppInvite": { id, inviteId: 1 },
+  "projects.moderation": { id },
+  "projects.appealTakedown": { id, message: "Please review this again." },
   "projects.delete": { id },
   "interview.get": { id },
   "interview.start": { id },
@@ -169,6 +172,7 @@ const everyCall = (id: number, buildId: number): Readonly<Record<string, unknown
     details: "Walk check",
     replyEmail: "reporter@example.com",
   },
+  "support.reportStats": {},
 });
 const takesAnId = (input: unknown) => typeof input === "object" && input !== null;
 // The caller's own account: about the person, never a project or build.

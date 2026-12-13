@@ -35,13 +35,24 @@ const actionLinks = (item: ReviewItem): readonly { href: string; label: string }
       label: copy.review.changeTier,
     });
   if (item.tenantId !== null && item.projectId !== null)
-    links.push({
-      href: withReason(pathTo("adminBusiness", { id: item.tenantId }), reason, {
-        action: "offline",
-        project: String(item.projectId),
-      }),
-      label: copy.review.takeOffline,
-    });
+    links.push(
+      item.kind === "appeal"
+        ? {
+            href: withReason(pathTo("adminBusiness", { id: item.tenantId }), reason, {
+              action: "appeal",
+              project: String(item.projectId),
+            }),
+            label: copy.review.reviewAppeal,
+          }
+        : {
+            href: withReason(pathTo("adminBusiness", { id: item.tenantId }), reason, {
+              action: "offline",
+              project: String(item.projectId),
+              ...(item.reportId !== null ? { reportId: String(item.reportId) } : {}),
+            }),
+            label: copy.review.takeOffline,
+          }
+    );
   if (item.tenantId !== null)
     links.push({
       href: withReason(pathTo("adminBusiness", { id: item.tenantId }), reason, {

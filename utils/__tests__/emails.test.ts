@@ -70,6 +70,11 @@ describe("email templates", () => {
       "termsUpdated",
       "accountDeleted",
       "securityIncident",
+      "appTakenOffline",
+      "appealOutcome",
+      "businessRepeatWarning",
+      "businessSuspendedForReports",
+      "reportDecision",
     ]);
   });
 
@@ -91,6 +96,26 @@ describe("email templates", () => {
     expect(emailTemplates.securityIncident.delivery).toEqual({
       kind: "always",
       reason: "security",
+    });
+    expect(emailTemplates.appTakenOffline.delivery).toEqual({
+      kind: "always",
+      reason: "legal",
+    });
+    expect(emailTemplates.appealOutcome.delivery).toEqual({
+      kind: "always",
+      reason: "legal",
+    });
+    expect(emailTemplates.businessRepeatWarning.delivery).toEqual({
+      kind: "always",
+      reason: "legal",
+    });
+    expect(emailTemplates.businessSuspendedForReports.delivery).toEqual({
+      kind: "always",
+      reason: "legal",
+    });
+    expect(emailTemplates.reportDecision.delivery).toEqual({
+      kind: "always",
+      reason: "legal",
     });
   });
 

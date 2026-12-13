@@ -58,6 +58,7 @@ export const projectStatus = pgEnum("project_status", [
   "live",
   "failed",
   "stopped",
+  "taken_offline",
 ]);
 
 // Why the last spec run failed: the server's Claude login, Claude's usage limit, a run that took
@@ -1056,8 +1057,10 @@ export const APP_URL_MAX = 500;
 export const APP_REPORT_DETAILS_MAX = 4000;
 export const APP_REPORT_REASONS = ["copies_my_work", "impersonation", "harmful", "other"] as const;
 export const appReportReason = pgEnum("app_report_reason", APP_REPORT_REASONS);
+export const APP_REPORT_STATUSES = ["open", "upheld", "dismissed", "appealed"] as const;
+export type AppReportStatus = (typeof APP_REPORT_STATUSES)[number];
 
-// Public reports about a hosted app (#68). Deleting a project or business keeps the report.
+// Public reports about a hosted app (#68, #278). Deleting a project or business keeps the report.
 export const appReports = pgTable(
   "app_reports",
   {
@@ -1068,6 +1071,11 @@ export const appReports = pgTable(
     replyEmail: text("reply_email").notNull(),
     projectId: integer("project_id").references(() => projects.id, { onDelete: "set null" }),
     tenantId: integer("tenant_id").references(() => tenants.id, { onDelete: "set null" }),
+    status: text("status").$type<AppReportStatus>().notNull().default("open"),
+    decisionSummary: text("decision_summary"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    appealedAt: timestamp("appealed_at", { withTimezone: true }),
+    reporterNotifiedAt: timestamp("reporter_notified_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index("app_reports_project_created_at_idx").on(table.projectId, table.createdAt)]
@@ -1486,3 +1494,75 @@ export const appInvites = pgTable(
 
 export type ProjectAccessRow = typeof projectAccess.$inferSelect;
 export type AppInviteRow = typeof appInvites.$inferSelect;
+
+// Moderation actions on a reported app (#278): taking an app offline, telling its owner, hearing
+// an appeal, restoring or upholding, and counting repeat upheld reports against the business.
+export const TAKEDOWN_STATUSES = ["offline", "appealed", "upheld", "restored"] as const;
+export type TakedownStatus = (typeof TAKEDOWN_STATUSES)[number];
+export const MODERATION_TEXT_MAX = 4000;
+
+export const appTakedowns = pgTable(
+  "app_takedowns",
+  {
+    id: serial("id").primaryKey(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    tenantId: integer("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    reportId: integer("report_id").references(() => appReports.id, { onDelete: "set null" }),
+    reason: text("reason").$type<AppReportReason>().notNull(),
+    explanation: text("explanation").notNull(),
+    takenOfflineBy: text("taken_offline_by").notNull(),
+    takenOfflineAt: timestamp("taken_offline_at", { withTimezone: true }).notNull().defaultNow(),
+    status: text("status").$type<TakedownStatus>().notNull().default("offline"),
+    appealText: text("appeal_text"),
+    appealedBy: text("appealed_by"),
+    appealedAt: timestamp("appealed_at", { withTimezone: true }),
+    appealOutcome: text("appeal_outcome"),
+    resolvedBy: text("resolved_by"),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    upheld: boolean("upheld").notNull().default(true),
+  },
+  (table) => [
+    index("app_takedowns_project_id_idx").on(table.projectId),
+    index("app_takedowns_tenant_id_idx").on(table.tenantId),
+  ]
+);
+
+export const takeOfflineProjectSchema = z.object({
+  projectId,
+  reportId: z.number().int().positive().optional(),
+  reason: z.enum(APP_REPORT_REASONS),
+  explanation: z.string().trim().min(1).max(MODERATION_TEXT_MAX),
+});
+
+export const restoreProjectSchema = z.object({
+  projectId,
+  outcome: z.string().trim().min(1).max(MODERATION_TEXT_MAX),
+});
+
+export const upholdAppealSchema = z.object({
+  projectId,
+  outcome: z.string().trim().min(1).max(MODERATION_TEXT_MAX),
+});
+
+export const moderationListSchema = z
+  .object({
+    tenantId: createSelectSchema(tenants).shape.id.optional(),
+  })
+  .default({});
+
+export const appealTakedownSchema = z.object({
+  id: projectId,
+  message: z.string().trim().min(1).max(MODERATION_TEXT_MAX),
+});
+
+export const reportStatsSchema = z
+  .object({
+    year: z.number().int().min(2020).max(2100).optional(),
+  })
+  .default({});
+
+export type AppTakedownRow = typeof appTakedowns.$inferSelect;

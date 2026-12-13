@@ -51,7 +51,11 @@ export function ProjectPage({ id, view = "overview" }: Props) {
 
   // A project that has been live stays in its home when a later change fails or it goes offline;
   // one whose first build has not passed yet is still being set up.
-  const inApp = Boolean(query.data?.hasBeenLive) || status === "live" || status === "stopped";
+  const inApp =
+    Boolean(query.data?.hasBeenLive) ||
+    status === "live" ||
+    status === "stopped" ||
+    status === "taken_offline";
 
   // The tab is named after the project once it is known; until then it keeps the route's title.
   const name = query.data && appName(query.data.project);

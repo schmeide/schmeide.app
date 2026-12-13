@@ -1,7 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useId, useState, type FormEvent } from "react";
 
 import { copy } from "../data/copy";
-import { useTRPC, useTRPCClient } from "../trpc";
+import { useTRPC, useTRPCClient, type AdminModerationItem } from "../trpc";
 import {
   describeFigure,
   formatBytes,
@@ -17,9 +18,166 @@ import { useSession } from "./SessionProvider";
 import { UsageSummary } from "./UsageSummary";
 import { ViewAsDisclosure } from "./ViewAsDisclosure";
 
+import errorStyles from "./ErrorNote.module.css";
+import modStyles from "./AdminBusinessPage.module.css";
 import styles from "./AdminTable.module.css";
 
 const day = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
+
+type ReportReason = keyof typeof copy.moderation.reasons;
+
+function TakeOfflineForm({
+  projectId,
+  reportId,
+  defaultExplanation,
+}: {
+  readonly projectId: number;
+  readonly reportId?: number;
+  readonly defaultExplanation?: string;
+}) {
+  const trpc = useTRPC();
+  const client = useTRPCClient();
+  const queryClient = useQueryClient();
+  const fieldId = useId();
+  const [reason, setReason] = useState<ReportReason>("harmful");
+  const [explanation, setExplanation] = useState(defaultExplanation ?? "");
+  const [missing, setMissing] = useState(false);
+
+  const mutation = useMutation({
+    mutationFn: (input: { readonly reason: ReportReason; readonly explanation: string }) =>
+      client.admin.moderation.takeOffline.mutate({
+        projectId,
+        reportId,
+        reason: input.reason,
+        explanation: input.explanation,
+      }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: trpc.admin.pathKey() }),
+  });
+
+  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmed = explanation.trim();
+    if (!trimmed) {
+      setMissing(true);
+      return;
+    }
+    setMissing(false);
+    mutation.mutate({ reason, explanation: trimmed });
+  };
+
+  const text = copy.moderation.admin;
+  return (
+    <form onSubmit={onSubmit} noValidate className={modStyles.moderationForm}>
+      <p className={modStyles.moderationHint}>{text.takeOfflineHint}</p>
+      <label htmlFor={`${fieldId}-reason`}>{text.reasonLabel}</label>
+      <select
+        id={`${fieldId}-reason`}
+        className={modStyles.moderationSelect}
+        value={reason}
+        disabled={mutation.isPending}
+        onChange={(event) => setReason(event.target.value as ReportReason)}
+      >
+        {(Object.entries(copy.moderation.reasons) as readonly [ReportReason, string][]).map(
+          ([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          )
+        )}
+      </select>
+      <label htmlFor={`${fieldId}-explanation`}>{text.explanationLabel}</label>
+      <textarea
+        id={`${fieldId}-explanation`}
+        rows={3}
+        maxLength={4000}
+        value={explanation}
+        disabled={mutation.isPending}
+        aria-invalid={missing || undefined}
+        aria-describedby={missing ? `${fieldId}-error` : undefined}
+        onChange={(event) => {
+          setExplanation(event.target.value);
+          setMissing(false);
+        }}
+      />
+      {missing && (
+        <p id={`${fieldId}-error`} role="alert" className={errorStyles.error}>
+          {text.explanationMissing}
+        </p>
+      )}
+      <button type="submit" data-variant="danger" disabled={mutation.isPending}>
+        {mutation.isPending ? text.working : text.takeOfflineAction}
+      </button>
+      <ErrorNote error={mutation.error} />
+      {mutation.isSuccess && <output className={modStyles.done}>{text.done}</output>}
+    </form>
+  );
+}
+
+function ModerationOutcomeForm({
+  hint,
+  action,
+  run,
+}: {
+  readonly hint: string;
+  readonly action: string;
+  readonly run: (outcome: string) => Promise<unknown>;
+}) {
+  const trpc = useTRPC();
+  const queryClient = useQueryClient();
+  const fieldId = useId();
+  const [outcome, setOutcome] = useState("");
+  const [missing, setMissing] = useState(false);
+
+  const mutation = useMutation({
+    mutationFn: run,
+    onSuccess: () => {
+      setOutcome("");
+      return queryClient.invalidateQueries({ queryKey: trpc.admin.pathKey() });
+    },
+  });
+
+  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmed = outcome.trim();
+    if (!trimmed) {
+      setMissing(true);
+      return;
+    }
+    setMissing(false);
+    mutation.mutate(trimmed);
+  };
+
+  const text = copy.moderation.admin;
+  return (
+    <form onSubmit={onSubmit} noValidate className={modStyles.moderationForm}>
+      <p className={modStyles.moderationHint}>{hint}</p>
+      <label htmlFor={`${fieldId}-outcome`}>{text.outcomeLabel}</label>
+      <textarea
+        id={`${fieldId}-outcome`}
+        rows={3}
+        maxLength={4000}
+        value={outcome}
+        disabled={mutation.isPending}
+        aria-invalid={missing || undefined}
+        aria-describedby={missing ? `${fieldId}-error` : undefined}
+        onChange={(event) => {
+          setOutcome(event.target.value);
+          setMissing(false);
+        }}
+      />
+      {missing && (
+        <p id={`${fieldId}-error`} role="alert" className={errorStyles.error}>
+          {text.outcomeMissing}
+        </p>
+      )}
+      <button type="submit" data-variant="primary" disabled={mutation.isPending}>
+        {mutation.isPending ? text.working : action}
+      </button>
+      <ErrorNote error={mutation.error} />
+      {mutation.isSuccess && <output className={modStyles.done}>{text.done}</output>}
+    </form>
+  );
+}
 
 // One business: its state, who is in it, and what it has made. It is suspended or restored from the
 // header. A member's row offers viewing the app as them (a customer only) and removing them, each
@@ -35,6 +193,7 @@ export function AdminBusinessPage({ id }: { readonly id: number }) {
   );
   // Over all time; the usage page narrows to a period.
   const usage = useQuery(trpc.admin.usage.summary.queryOptions({ tenantId: id }));
+  const moderationList = useQuery(trpc.admin.moderation.list.queryOptions({ tenantId: id }));
 
   if (!query.data)
     return (
@@ -51,6 +210,14 @@ export function AdminBusinessPage({ id }: { readonly id: number }) {
   const carriedReason = carried.get("reason") ?? undefined;
   const carriedAction = carried.get("action");
   const carriedEmail = carried.get("email");
+  const carriedProject = Number(carried.get("project")) || null;
+  const carriedReportId = Number(carried.get("reportId")) || undefined;
+  const takedownByProject = new Map<number, AdminModerationItem>();
+  for (const item of moderationList.data ?? []) {
+    if (!takedownByProject.has(item.projectId)) {
+      takedownByProject.set(item.projectId, item);
+    }
+  }
   // Over more than the hundred apps read at once, the sums are unknown rather than short.
   const totals =
     projects.length === 0 || resources.data
@@ -171,12 +338,76 @@ export function AdminBusinessPage({ id }: { readonly id: number }) {
           <p>{copy.business.noProjects}</p>
         ) : (
           <AdminTable caption={copy.business.projectsTitle} columns={copy.business.projectColumns}>
-            {projects.map((project) => (
-              <tr key={project.id}>
-                <td>{project.name}</td>
-                <td>{copy.status[project.status].label}</td>
-              </tr>
-            ))}
+            {projects.map((project) => {
+              const takedown = takedownByProject.get(project.id);
+              const takenOffline = project.status === "taken_offline";
+              const isCarriedOffline = carriedAction === "offline" && carriedProject === project.id;
+              const isCarriedAppeal = carriedAction === "appeal" && carriedProject === project.id;
+              return (
+                <tr key={project.id}>
+                  <td>{project.name}</td>
+                  <td>
+                    <span>{copy.status[project.status].label}</span>
+                    {takenOffline && takedown?.status === "appealed" && (
+                      <span className={`${styles.stacked} ${modStyles.appealBadge}`}>
+                        {copy.moderation.admin.appealBadge}
+                      </span>
+                    )}
+                  </td>
+                  <td>
+                    <div className={modStyles.actionGroup}>
+                      {!takenOffline ? (
+                        <details open={isCarriedOffline || undefined}>
+                          <summary>{copy.moderation.admin.takeOffline}</summary>
+                          <TakeOfflineForm
+                            projectId={project.id}
+                            reportId={isCarriedOffline ? carriedReportId : undefined}
+                            defaultExplanation={isCarriedOffline ? carriedReason : undefined}
+                          />
+                        </details>
+                      ) : (
+                        <>
+                          {takedown?.appealText && (
+                            <p className={modStyles.appealNote}>
+                              <strong>{copy.moderation.admin.appealLabel}:</strong>{" "}
+                              {takedown.appealText}
+                            </p>
+                          )}
+                          <details open={isCarriedAppeal || undefined}>
+                            <summary>{copy.moderation.admin.restore}</summary>
+                            <ModerationOutcomeForm
+                              hint={copy.moderation.admin.restoreHint}
+                              action={copy.moderation.admin.restoreAction}
+                              run={(outcome) =>
+                                client.admin.moderation.restore.mutate({
+                                  projectId: project.id,
+                                  outcome,
+                                })
+                              }
+                            />
+                          </details>
+                          {takedown?.status === "appealed" && (
+                            <details>
+                              <summary>{copy.moderation.admin.upholdAppeal}</summary>
+                              <ModerationOutcomeForm
+                                hint={copy.moderation.admin.upholdHint}
+                                action={copy.moderation.admin.upholdAction}
+                                run={(outcome) =>
+                                  client.admin.moderation.upholdAppeal.mutate({
+                                    projectId: project.id,
+                                    outcome,
+                                  })
+                                }
+                              />
+                            </details>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
           </AdminTable>
         )}
       </section>

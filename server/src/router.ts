@@ -9,6 +9,7 @@ import {
   adminListSchema,
   ADMIN_ROLE,
   answerQuestionSchema,
+  appealTakedownSchema,
   appReportSchema,
   applyAnswerChangeSchema,
   askQuestionSchema,
@@ -27,6 +28,7 @@ import {
   impersonateSchema,
   incidentSelectionSchema,
   inviteTokenSchema,
+  moderationListSchema,
   newBusinessSchema,
   newPlanItemSchema,
   newProjectSchema,
@@ -42,6 +44,8 @@ import {
   renameAccountSchema,
   renameFileSchema,
   renameProjectSchema,
+  reportStatsSchema,
+  restoreProjectSchema,
   setFeaturesSchema,
   setMovingOverDismissedSchema,
   setMovingOverStepSchema,
@@ -50,8 +54,10 @@ import {
   setSupportNoticeSchema,
   signInMethodIdSchema,
   sessions,
+  takeOfflineProjectSchema,
   tenantIdSchema,
   unbuildableRequestSchema,
+  upholdAppealSchema,
   usageMonthSchema,
   usageQuerySchema,
   users,
@@ -167,6 +173,15 @@ import {
 } from "./services/review.ts";
 import { businessTime, usageSummary } from "./services/usageSummary.ts";
 import { getTenantUsageSummary, setTenantSpendingLimits } from "./services/metering.ts";
+import {
+  getAnnualReportStats,
+  getProjectModeration,
+  listModerationTakedowns,
+  restoreTakenOfflineProject,
+  submitAppeal,
+  takeProjectOffline,
+  upholdAppeal,
+} from "./services/moderation.ts";
 import { getMovingOver, setMovingOverDismissed, setMovingOverStep } from "./services/movingOver.ts";
 import { deleteFile, listFiles, readFileIntoProposals, renameFile } from "./services/files.ts";
 import {
@@ -713,6 +728,27 @@ export const appRouter = t.router({
           setSupportNotice(ctx.db, ctx.audit, ctx.person.id, input.message)
         ),
     }),
+    // Acting on reported apps: taking offline, restoring, and resolving appeals (#278).
+    moderation: t.router({
+      list: admin
+        .input(moderationListSchema)
+        .query(({ ctx, input }) => listModerationTakedowns(ctx.db, input)),
+      takeOffline: adminMutation("moderation.takeOffline")
+        .input(takeOfflineProjectSchema)
+        .mutation(({ ctx, input }) =>
+          takeProjectOffline(ctx.db, ctx.audit, ctx, { ...input, adminId: ctx.person.id })
+        ),
+      restore: adminMutation("moderation.restore")
+        .input(restoreProjectSchema)
+        .mutation(({ ctx, input }) =>
+          restoreTakenOfflineProject(ctx.db, ctx.audit, ctx, { ...input, adminId: ctx.person.id })
+        ),
+      upholdAppeal: adminMutation("moderation.upholdAppeal")
+        .input(upholdAppealSchema)
+        .mutation(({ ctx, input }) =>
+          upholdAppeal(ctx.db, ctx.audit, ctx, { ...input, adminId: ctx.person.id })
+        ),
+    }),
     // Append-only security incident records and owner notifications (#279).
     incidents: t.router({
       list: admin.query(({ ctx }) => listSecurityIncidents(ctx.db)),
@@ -1015,6 +1051,18 @@ export const appRouter = t.router({
     removeAppInvite: onProject(appInviteIdSchema).mutation(({ ctx, input }) =>
       removeAppInvite(ctx.db, { projectId: input.id, inviteId: input.inviteId })
     ),
+    // Moderation status and owner appeals when an app was taken offline by Schmeide (#278).
+    moderation: onProject(projectIdSchema).query(({ ctx, input }) =>
+      getProjectModeration(ctx.db, input.id)
+    ),
+    appealTakedown: onProject(appealTakedownSchema).mutation(({ ctx, input }) =>
+      submitAppeal(ctx.db, ctx, {
+        projectId: input.id,
+        tenantId: ctx.tenantId,
+        userId: ctx.person.id,
+        appealText: input.message,
+      })
+    ),
     delete: onProject(projectIdSchema).mutation(({ ctx, input }) => deleteProject(ctx, input.id)),
   }),
   // The guided questions that build a project's plan; see services/interview.ts.
@@ -1162,6 +1210,9 @@ export const appRouter = t.router({
           { dataDir: ctx.dataDir }
         )
       ),
+    reportStats: open
+      .input(reportStatsSchema)
+      .query(({ ctx, input }) => getAnnualReportStats(ctx.db, input.year)),
   }),
 });
 

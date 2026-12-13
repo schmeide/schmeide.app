@@ -15,6 +15,7 @@ import { MovingOverChecklist, MovingOverRestore } from "./MovingOverChecklist";
 import { NameStep } from "./NameStep";
 import { OfflineStep } from "./OfflineStep";
 import { SiteStep } from "./SiteStep";
+import { TakedownNotice } from "./TakedownNotice";
 import { TemplateUpdateStep } from "./TemplateUpdateStep";
 import { Versions } from "./Versions";
 
@@ -68,6 +69,7 @@ export function ProjectWorkspace({
   onStop,
 }: Props) {
   const designerView = view === "overview" || view === "changes" ? view : null;
+  const takenOffline = project.status === "taken_offline";
   // A finished build changes the versions, so the views that list them start again.
   const latestKey = latestBuild && `${latestBuild.id} ${latestBuild.status}`;
 
@@ -118,13 +120,17 @@ export function ProjectWorkspace({
         </ul>
       </nav>
 
+      <TakedownNotice project={project} />
+
       {designerView && (
         <>
-          <MovingOverChecklist
-            projectId={project.id}
-            appUrl={project.previewUrl ?? project.stagingUrl}
-            appName={appName(project)}
-          />
+          {!takenOffline && (
+            <MovingOverChecklist
+              projectId={project.id}
+              appUrl={project.previewUrl ?? project.stagingUrl}
+              appName={appName(project)}
+            />
+          )}
           <Designer
             view={designerView}
             project={project}
@@ -166,17 +172,19 @@ export function ProjectWorkspace({
         // since an unset title follows the name.
         <div className={styles.settings}>
           <NameStep project={project} />
-          <SiteStep key={project.name} project={project} hasIcon={hasIcon} />
-          <LookStep project={project} mode="live" />
+          {!takenOffline && <SiteStep key={project.name} project={project} hasIcon={hasIcon} />}
+          {!takenOffline && <LookStep project={project} mode="live" />}
           <AddressStep project={project} />
           <CopiesStep project={project} />
-          <MovingOverRestore projectId={project.id} />
-          <TemplateUpdateStep
-            project={project}
-            available={templateUpdateAvailable}
-            latestBuild={latestBuild}
-            queued={queued}
-          />
+          {!takenOffline && <MovingOverRestore projectId={project.id} />}
+          {!takenOffline && (
+            <TemplateUpdateStep
+              project={project}
+              available={templateUpdateAvailable}
+              latestBuild={latestBuild}
+              queued={queued}
+            />
+          )}
           <OfflineStep project={project} onStop={onStop} />
           <section aria-labelledby="delete" className={stepStyles.step}>
             <h2 id="delete">{copy.project.deleteTitle}</h2>
