@@ -170,6 +170,18 @@ export async function specWorkflow(projectId: number): Promise<void> {
   await generateSpec(projectId);
 }
 
+// Matches SPENDING_LIMIT_ERROR_TYPE in services/metering.ts; kept literal so the Temporal
+// workflow bundle stays free of database and Node dependencies.
+const SPENDING_LIMIT_ERROR_TYPE = "SpendingLimitReached";
+
+const isSpendingLimitError = (error: unknown): boolean => {
+  if (!(error instanceof Error)) return false;
+  if (error instanceof ApplicationFailure && error.type === SPENDING_LIMIT_ERROR_TYPE) return true;
+  return (
+    error.cause instanceof ApplicationFailure && error.cause.type === SPENDING_LIMIT_ERROR_TYPE
+  );
+};
+
 // projectId is unused but makes runs easy to find in the Temporal UI. A `site` build only applies
 // the page title and icon and redeploys; `promote`, `discard`, `rollback`, and `branch` only move
 // one copy of the app to a commit. kind is missing for runs started before it existed.
@@ -193,7 +205,10 @@ export async function buildWorkflow(
     await finishBuild(buildId);
   } catch (error) {
     // patched: a build already running when a cancel became its own status replays the old call.
-    if (isCancellation(error) && patched("canceled-build-status")) {
+    if (
+      (isCancellation(error) || isSpendingLimitError(error)) &&
+      patched("canceled-build-status")
+    ) {
       await CancellationScope.nonCancellable(() => finishBuild(buildId, undefined, "canceled"));
     } else {
       const message = isCancellation(error)

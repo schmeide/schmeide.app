@@ -146,6 +146,11 @@ import {
   phonesReport,
 } from "../services/mobileCheck.ts";
 import {
+  SPENDING_LIMIT_ERROR_TYPE,
+  checkSpendingLimitForBuild,
+  type UsageAlertChecker,
+} from "../services/metering.ts";
+import {
   backupsDir,
   builtChanges,
   deleteProjectRows,
@@ -243,6 +248,8 @@ export type Config = {
   readonly runner?: KubeRunner;
   // Sends platform emails when a build passes or fails (#88). Unset skips build emails.
   readonly notifyBuild?: BuildEmailNotifier;
+  // Checks and sends 50%/80%/100% monthly usage alert emails (#83). Unset skips usage alerts.
+  readonly checkUsageAlerts?: UsageAlertChecker;
   // Build log store (services/blobStore.ts). Defaults to local disk under dataDir/logs.
   readonly logs?: LogStore;
   // Agent session transcript store (services/blobStore.ts). When set in Kubernetes mode, pods
@@ -812,6 +819,25 @@ export const createActivities = (
     const found = await projectOfBuild(buildId);
     await refuseIfSuspended(found.project);
     return found;
+  };
+
+  // Stops a build cleanly between model steps or fix-up rounds when the business's hard monthly
+  // spending limit is reached (#83). buildWorkflow recognizes SPENDING_LIMIT_ERROR_TYPE and marks
+  // the build canceled without touching live apps.
+  const assertWithinSpendingLimit = async (buildId: number, project: Project): Promise<void> => {
+    const limit = await checkSpendingLimitForBuild(db, project.tenantId);
+    if (!limit.blocked || !limit.limitReason) return;
+    await event(buildId, "warning", limit.limitReason);
+    throw ApplicationFailure.nonRetryable(limit.limitReason, SPENDING_LIMIT_ERROR_TYPE);
+  };
+
+  const notifyUsageAlerts = async (tenantId: number): Promise<void> => {
+    if (!config.checkUsageAlerts) return;
+    await config
+      .checkUsageAlerts(tenantId)
+      .catch((cause: unknown) =>
+        console.error(`Usage alert check failed for tenant ${tenantId}:`, cause)
+      );
   };
 
   // Heartbeats while `work` runs and reports Temporal cancellation through the signal.
@@ -2271,6 +2297,7 @@ export const createActivities = (
         })) {
           if (message.type !== "result") continue;
           await recordUsage(db, runUsage(message, project.id, buildId, ask.kind));
+          await notifyUsageAlerts(project.tenantId);
           if (message.subtype !== "success" || message.is_error) {
             await note(buildId, `The ${ask.kind} run failed: ${message.subtype}`);
             return undefined;
@@ -2935,6 +2962,7 @@ export const createActivities = (
     async planDesign(buildId: number): Promise<{ readonly base: string } | null> {
       if (!config.designTeam) return null;
       const { build, project } = await stepOfBuild(buildId);
+      await assertWithinSpendingLimit(buildId, project);
       const kept = await briefOf(project.id);
       if (kept) {
         await event(buildId, "step", `Design: keeping the ${briefName(kept)} look chosen before`);
@@ -2978,6 +3006,7 @@ export const createActivities = (
     async planAcceptance(buildId: number): Promise<void> {
       if (!config.acceptance) return;
       const { build, project } = await stepOfBuild(buildId);
+      await assertWithinSpendingLimit(buildId, project);
       const spec = project.spec ?? "";
       const kept = await acceptanceOf(project.id);
       const save = async (plan: AcceptancePlan) => {
@@ -3045,6 +3074,7 @@ export const createActivities = (
       const passed = { ok: true, output: "" };
       const { buildId } = input;
       const { build, project } = await stepOfBuild(buildId);
+      await assertWithinSpendingLimit(buildId, project);
       const brief = await briefOf(project.id);
       if (!brief) return passed;
       if (build.kind !== "initial" && !touchesInterface(await changedSince(project, input.base))) {
@@ -3136,6 +3166,7 @@ export const createActivities = (
       acceptance?: string;
     }): Promise<string> {
       const { build, project } = await stepOfBuild(input.buildId);
+      await assertWithinSpendingLimit(input.buildId, project);
       const retried = Context.current().info.attempt > 1;
       const runKind: RoutedKind = build.kind === "initial" ? "initial" : "change";
       const brief = config.designTeam ? await briefOf(project.id) : undefined;
@@ -3246,6 +3277,7 @@ export const createActivities = (
         } else if (message.type === "result") {
           const used = runUsage(message, project.id, input.buildId, runKind);
           if (!(adopted && (await runRecorded(used.run)))) await recordUsage(db, used);
+          await notifyUsageAlerts(project.tenantId);
           for (const denial of message.permission_denials) {
             await event(
               input.buildId,
@@ -3431,6 +3463,7 @@ export const createActivities = (
       const passed = { ok: true, output: "" };
       const { buildId } = input;
       const { project } = await stepOfBuild(buildId);
+      await assertWithinSpendingLimit(buildId, project);
       const plan = await checksFor(project.id);
       if (!plan) return passed;
       const { openBrowser } = config;
@@ -3654,6 +3687,7 @@ export const createActivities = (
       }
       await clearAttachments(buildId);
       const build = await finishBuildRow(db, buildId, error, outcome);
+      await notifyUsageAlerts(project.tenantId);
       if (outcome === "canceled") {
         // A step, not an error: the person stopped it, and the page must not say something went wrong.
         await event(buildId, "step", "Build canceled");

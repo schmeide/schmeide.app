@@ -45,6 +45,7 @@ import { createBlobFileStore, createLocalFileStore } from "./services/fileStore.
 import { createForgejo } from "./services/forgejo.ts";
 import { createAsker } from "./services/ask.ts";
 import { createInterviewer, createReadBackWriter } from "./services/interviewer.ts";
+import { createUsageAlertChecker } from "./services/metering.ts";
 import { failOrphanedBuilds } from "./services/projects.ts";
 import { createResourceReader } from "./services/resources.ts";
 import { sweepExpired } from "./services/retention.ts";
@@ -269,6 +270,7 @@ const startWorker = async () => {
         photograph,
         openBrowser: openChromium,
         notifyBuild: emailService.notifyBuild(publicUrl),
+        checkUsageAlerts: createUsageAlertChecker(db, emailService, publicUrl),
       },
       undefined,
       fileStore,
