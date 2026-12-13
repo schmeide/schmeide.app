@@ -4,12 +4,15 @@ import {
   assertAllowedIdentifier,
   describeTableInPlanWords,
   humanizeIdentifier,
+  introspectAppDatabase,
+  parseCheckEnumConstraint,
   proposeColumnMapping,
   quoteIdent,
   safeCsvFilename,
   safeDataZipFilename,
   validateImportRows,
   type AppColumnInfo,
+  type AppDbClient,
   type IntrospectedTable,
 } from "../appData.ts";
 
@@ -321,5 +324,194 @@ describe("identifier allowlist and quoting", () => {
     ]) {
       expect(() => assertAllowedIdentifier(malicious, allowed, "table")).toThrow(BadInputError);
     }
+  });
+});
+
+describe("parseCheckEnumConstraint", () => {
+  it("parses real Postgres pg_get_constraintdef outputs and raw IN clauses", () => {
+    expect(
+      parseCheckEnumConstraint("CHECK ((status = ANY (ARRAY['active'::text, 'paused'::text])))")
+    ).toEqual({
+      column: "status",
+      values: ["active", "paused"],
+    });
+
+    expect(
+      parseCheckEnumConstraint(
+        "CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'paused'::character varying])::text[])))"
+      )
+    ).toEqual({
+      column: "status",
+      values: ["active", "paused"],
+    });
+
+    expect(
+      parseCheckEnumConstraint("CHECK ((code = ANY (ARRAY['A'::bpchar, 'B'::bpchar])))")
+    ).toEqual({
+      column: "code",
+      values: ["A", "B"],
+    });
+
+    expect(parseCheckEnumConstraint("CHECK (status IN ('active', 'paused'))")).toEqual({
+      column: "status",
+      values: ["active", "paused"],
+    });
+
+    expect(parseCheckEnumConstraint("CHECK ((status IN ('active', 'paused')))")).toEqual({
+      column: "status",
+      values: ["active", "paused"],
+    });
+
+    expect(
+      parseCheckEnumConstraint(
+        `CHECK (("orderStatus" = ANY (ARRAY['in progress'::text, 'can''t do'::text, 'a, [b]'::text])))`
+      )
+    ).toEqual({
+      column: "orderStatus",
+      values: ["in progress", "can't do", "a, [b]"],
+    });
+
+    expect(
+      parseCheckEnumConstraint(
+        `CHECK ((("orderStatus")::text = ANY ((ARRAY['open'::character varying, 'closed'::character varying])::text[])))`
+      )
+    ).toEqual({
+      column: "orderStatus",
+      values: ["open", "closed"],
+    });
+  });
+
+  it("returns null for non-enum, negated, compound OR, or non-literal CHECK constraints", () => {
+    for (const definition of [
+      "CHECK ((amount_owed >= (0)::numeric))",
+      "CHECK ((NOT (status = ANY (ARRAY['deleted'::text]))))",
+      "CHECK (((status = ANY (ARRAY['active'::text, 'paused'::text])) OR (amount_owed > (0)::numeric)))",
+      "CHECK ((status = ANY (ARRAY['active'::text, fallback_status])))",
+      "CHECK ((lower(status) = ANY (ARRAY['active'::text, 'paused'::text])))",
+      "CHECK ((status <> ANY (ARRAY['deleted'::text])))",
+      "CHECK ((rating = ANY (ARRAY[1, 2, 3])))",
+    ]) {
+      expect(parseCheckEnumConstraint(definition)).toBeNull();
+    }
+  });
+});
+
+describe("introspectAppDatabase", () => {
+  it("resolves CHECK enum constraints and disambiguates Postgres ENUM types by udt_schema", async () => {
+    const seenQueries: string[] = [];
+    const mockConn: AppDbClient = {
+      query: async <T extends Record<string, unknown>>(sql: string) => {
+        seenQueries.push(sql);
+        if (sql.includes("FROM information_schema.tables")) {
+          return {
+            rows: [
+              { table_name: "__drizzle_migrations" },
+              { table_name: "clients" },
+            ] as unknown as readonly T[],
+          };
+        }
+        if (sql.includes("FROM pg_type")) {
+          return {
+            rows: [
+              { udt_schema: "app_isolated", udt_name: "tier_enum", label: "bronze" },
+              { udt_schema: "app_isolated", udt_name: "tier_enum", label: "gold" },
+              { udt_schema: "public", udt_name: "tier_enum", label: "legacy" },
+            ] as unknown as readonly T[],
+          };
+        }
+        if (sql.includes("FROM information_schema.columns")) {
+          return {
+            rows: [
+              {
+                table_name: "clients",
+                column_name: "id",
+                data_type: "integer",
+                udt_schema: "pg_catalog",
+                udt_name: "int4",
+                is_nullable: "NO",
+                column_default: "nextval('clients_id_seq'::regclass)",
+                character_maximum_length: null,
+                is_identity: "NO",
+              },
+              {
+                table_name: "clients",
+                column_name: "status",
+                data_type: "text",
+                udt_schema: "pg_catalog",
+                udt_name: "text",
+                is_nullable: "NO",
+                column_default: "'active'::text",
+                character_maximum_length: null,
+                is_identity: "NO",
+              },
+              {
+                table_name: "clients",
+                column_name: "tier",
+                data_type: "USER-DEFINED",
+                udt_schema: "app_isolated",
+                udt_name: "tier_enum",
+                is_nullable: "NO",
+                column_default: null,
+                character_maximum_length: null,
+                is_identity: "NO",
+              },
+              {
+                table_name: "clients",
+                column_name: "shared_tier",
+                data_type: "USER-DEFINED",
+                udt_schema: "public",
+                udt_name: "tier_enum",
+                is_nullable: "YES",
+                column_default: null,
+                character_maximum_length: null,
+                is_identity: "NO",
+              },
+            ] as unknown as readonly T[],
+          };
+        }
+        if (sql.includes("FROM information_schema.table_constraints")) {
+          return {
+            rows: [{ table_name: "clients", column_name: "id" }] as unknown as readonly T[],
+          };
+        }
+        if (sql.includes("FROM pg_constraint")) {
+          return {
+            rows: [
+              {
+                table_name: "clients",
+                definition: "CHECK ((status = ANY (ARRAY['active'::text, 'paused'::text])))",
+              },
+            ] as unknown as readonly T[],
+          };
+        }
+        if (sql.includes("SELECT COUNT(*)::int AS count")) {
+          return { rows: [{ count: 2 }] as unknown as readonly T[] };
+        }
+        throw new Error(`Unexpected SQL: ${sql}`);
+      },
+      withTransaction: async (fn) => fn(mockConn),
+    };
+
+    const tables = await introspectAppDatabase(mockConn);
+    expect(tables).toHaveLength(1);
+    expect(tables[0].name).toBe("clients");
+    expect(tables[0].columns.find((c) => c.name === "status")?.enumValues).toEqual([
+      "active",
+      "paused",
+    ]);
+    expect(tables[0].columns.find((c) => c.name === "tier")?.enumValues).toEqual([
+      "bronze",
+      "gold",
+    ]);
+    expect(tables[0].columns.find((c) => c.name === "shared_tier")?.enumValues).toEqual(["legacy"]);
+
+    const enumSql = seenQueries.find((q) => q.includes("FROM pg_type")) ?? "";
+    expect(enumSql).toContain("udt_schema");
+    expect(enumSql).toContain("current_schema()");
+    const colSql =
+      seenQueries.find(
+        (q) => !q.includes("FROM pg_type") && q.includes("FROM information_schema.columns")
+      ) ?? "";
+    expect(colSql).toContain("udt_schema");
   });
 });

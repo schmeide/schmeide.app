@@ -762,24 +762,126 @@ const classifyColumnType = (dataType: string, udtName: string): AppColumnType =>
   return "other";
 };
 
-// Parses Postgres CHECK definitions like `((status)::text = ANY ((ARRAY['open'::text, 'paid'::text])))`.
-const parseCheckEnumValues = (
+const SQL_TYPE_CAST_SOURCE =
+  '(?:::(?:character\\s+varying|double\\s+precision|[a-zA-Z_][a-zA-Z0-9_."]*)(?:\\(\\d+(?:,\\s*\\d+)?\\))?(?:\\[\\])?)';
+const TRAILING_CAST_RE = new RegExp(`${SQL_TYPE_CAST_SOURCE}$`, "i");
+const CHECK_ENUM_PREDICATE_RE = new RegExp(
+  `^(\\s*\\(*\\s*(?:"(?:[^"]|"")+"|[a-zA-Z_][a-zA-Z0-9_$]*)(?:${SQL_TYPE_CAST_SOURCE})?\\s*\\)*(?:${SQL_TYPE_CAST_SOURCE})?)\\s*(?:=\\s*ANY\\s*\\(([\\s\\S]+)\\)|IN\\s*\\(([\\s\\S]+)\\))$`,
+  "i"
+);
+const SQL_STRING_ITEM_RE = new RegExp(
+  `^\\s*'((?:[^']|'')*)'(?:${SQL_TYPE_CAST_SOURCE})?\\s*(?:,|$)`,
+  "i"
+);
+
+const stripOuterParens = (expr: string): string => {
+  let text = expr.trim();
+  while (text.startsWith("(") && text.endsWith(")")) {
+    let depth = 0;
+    let inSingleQuote = false;
+    let inDoubleQuote = false;
+    let wrapsWhole = true;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (inSingleQuote) {
+        if (ch === "'") {
+          if (text[i + 1] === "'") {
+            i++;
+          } else {
+            inSingleQuote = false;
+          }
+        }
+        continue;
+      }
+      if (inDoubleQuote) {
+        if (ch === '"') {
+          if (text[i + 1] === '"') {
+            i++;
+          } else {
+            inDoubleQuote = false;
+          }
+        }
+        continue;
+      }
+      if (ch === "'") {
+        inSingleQuote = true;
+      } else if (ch === '"') {
+        inDoubleQuote = true;
+      } else if (ch === "(") {
+        depth++;
+      } else if (ch === ")") {
+        depth--;
+        if (depth === 0 && i < text.length - 1) {
+          wrapsWhole = false;
+          break;
+        }
+      }
+    }
+    if (!wrapsWhole || depth !== 0) break;
+    text = text.slice(1, -1).trim();
+  }
+  return text;
+};
+
+const parseColumnIdent = (lhs: string): string | null => {
+  const unwrapped = stripOuterParens(lhs);
+  const withoutCast = unwrapped.replace(TRAILING_CAST_RE, "").trim();
+  const ident = stripOuterParens(withoutCast);
+  const quoted = /^"((?:[^"]|"")+)"$/.exec(ident);
+  if (quoted) return quoted[1].replaceAll('""', '"');
+  if (/^[a-zA-Z_][a-zA-Z0-9_$]*$/.test(ident)) return ident;
+  return null;
+};
+
+const parseSqlStringLiteralList = (rawList: string): readonly string[] | null => {
+  const values: string[] = [];
+  let rest = rawList.trim();
+  if (!rest) return null;
+  while (rest.length > 0) {
+    const match = SQL_STRING_ITEM_RE.exec(rest);
+    if (!match) return null;
+    values.push(match[1].replaceAll("''", "'"));
+    const consumed = match[0];
+    const hadComma = consumed.trimEnd().endsWith(",");
+    rest = rest.slice(consumed.length).trimStart();
+    if (hadComma && rest.length === 0) return null;
+  }
+  return values.length > 0 ? values : null;
+};
+
+// Parses Postgres CHECK definitions such as:
+// - `CHECK ((status = ANY (ARRAY['active'::text, 'paused'::text])))`
+// - `CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'paused'::character varying])::text[])))`
+// - `CHECK (status IN ('active', 'paused'))`
+export const parseCheckEnumConstraint = (
   definition: string
 ): { readonly column: string; readonly values: readonly string[] } | null => {
-  const anyMatch =
-    /\(\(?([a-zA-Z_][a-zA-Z0-9_$]*)\)?(?:::[a-z\s]+)?\s*=\s*ANY\s*\(\(ARRAY\[([^\]]+)\]\)/i.exec(
-      definition
-    );
-  const inMatch =
-    !anyMatch && /\(?([a-zA-Z_][a-zA-Z0-9_$]*)\)?\s+IN\s*\(([^)]+)\)/i.exec(definition);
-  const match = anyMatch || inMatch;
+  const withoutCheck = definition
+    .trim()
+    .replace(/^CHECK\b/i, "")
+    .trim();
+  const expr = stripOuterParens(withoutCheck);
+  const match = CHECK_ENUM_PREDICATE_RE.exec(expr);
   if (!match) return null;
-  const column = match[1];
-  const rawList = match[2];
-  const values = [...rawList.matchAll(/'((?:[^']|'')*)'/g)].map((item) =>
-    item[1].replaceAll("''", "'")
-  );
-  return values.length > 0 ? { column, values } : null;
+
+  const column = parseColumnIdent(match[1]);
+  if (!column) return null;
+
+  let rawList: string;
+  if (match[2] !== undefined) {
+    const unwrappedAny = stripOuterParens(match[2]).replace(TRAILING_CAST_RE, "").trim();
+    const arrayExpr = stripOuterParens(unwrappedAny);
+    const arrayMatch = /^ARRAY\s*\[([\s\S]+)\]$/i.exec(arrayExpr);
+    if (!arrayMatch) return null;
+    rawList = arrayMatch[1];
+  } else if (match[3] !== undefined) {
+    rawList = match[3];
+  } else {
+    return null;
+  }
+
+  const values = parseSqlStringLiteralList(rawList);
+  return values ? { column, values } : null;
 };
 
 type RawTableRow = { readonly table_name: string };
@@ -787,6 +889,7 @@ type RawColumnRow = {
   readonly table_name: string;
   readonly column_name: string;
   readonly data_type: string;
+  readonly udt_schema: string;
   readonly udt_name: string;
   readonly is_nullable: string;
   readonly column_default: string | null;
@@ -794,10 +897,16 @@ type RawColumnRow = {
   readonly is_identity: string;
 };
 type RawPkRow = { readonly table_name: string; readonly column_name: string };
-type RawEnumRow = { readonly udt_name: string; readonly label: string };
+type RawEnumRow = {
+  readonly udt_schema: string;
+  readonly udt_name: string;
+  readonly label: string;
+};
 type RawCheckRow = { readonly table_name: string; readonly definition: string };
 
-const introspectAppDatabase = async (conn: AppDbClient): Promise<readonly IntrospectedTable[]> => {
+export const introspectAppDatabase = async (
+  conn: AppDbClient
+): Promise<readonly IntrospectedTable[]> => {
   const [tableRes, colRes, pkRes, enumRes, checkRes] = await Promise.all([
     conn.query<RawTableRow>(
       `SELECT table_name
@@ -811,6 +920,7 @@ const introspectAppDatabase = async (conn: AppDbClient): Promise<readonly Intros
          table_name,
          column_name,
          data_type,
+         udt_schema,
          udt_name,
          is_nullable,
          column_default,
@@ -826,17 +936,27 @@ const introspectAppDatabase = async (conn: AppDbClient): Promise<readonly Intros
        JOIN information_schema.key_column_usage kcu
          ON tc.constraint_name = kcu.constraint_name
         AND tc.table_schema = kcu.table_schema
+        AND tc.table_name = kcu.table_name
        WHERE tc.table_schema = current_schema()
          AND tc.constraint_type = 'PRIMARY KEY'
        ORDER BY tc.table_name, kcu.ordinal_position`
     ),
     conn.query<RawEnumRow>(
-      `SELECT t.typname AS udt_name, e.enumlabel AS label
+      `SELECT n.nspname AS udt_schema, t.typname AS udt_name, e.enumlabel AS label
        FROM pg_type t
        JOIN pg_enum e ON t.oid = e.enumtypid
        JOIN pg_namespace n ON n.oid = t.typnamespace
-       WHERE n.nspname IN (current_schema(), 'public')
-       ORDER BY t.typname, e.enumsortorder`
+       WHERE EXISTS (
+         SELECT 1
+         FROM pg_attribute a
+         JOIN pg_class rel ON rel.oid = a.attrelid
+         JOIN pg_namespace rel_ns ON rel_ns.oid = rel.relnamespace
+         WHERE rel_ns.nspname = current_schema()
+           AND a.atttypid = t.oid
+           AND a.attnum > 0
+           AND NOT a.attisdropped
+       )
+       ORDER BY n.nspname, t.typname, e.enumsortorder`
     ),
     conn.query<RawCheckRow>(
       `SELECT rel.relname AS table_name, pg_get_constraintdef(c.oid) AS definition
@@ -857,14 +977,15 @@ const introspectAppDatabase = async (conn: AppDbClient): Promise<readonly Intros
 
   const enumsByUdt = new Map<string, string[]>();
   for (const row of enumRes.rows) {
-    const list = enumsByUdt.get(row.udt_name) ?? [];
+    const key = `${row.udt_schema}.${row.udt_name}`;
+    const list = enumsByUdt.get(key) ?? [];
     list.push(row.label);
-    enumsByUdt.set(row.udt_name, list);
+    enumsByUdt.set(key, list);
   }
 
   const checkEnumsByTableCol = new Map<string, readonly string[]>();
   for (const row of checkRes.rows) {
-    const parsed = parseCheckEnumValues(row.definition);
+    const parsed = parseCheckEnumConstraint(row.definition);
     if (parsed) {
       checkEnumsByTableCol.set(`${row.table_name}.${parsed.column}`, parsed.values);
     }
@@ -881,7 +1002,7 @@ const introspectAppDatabase = async (conn: AppDbClient): Promise<readonly Intros
         (/nextval\(/i.test(row.column_default) ||
           (isPrimaryKey && /gen_random_uuid|uuid_generate/i.test(row.column_default))));
     const enumValues =
-      enumsByUdt.get(row.udt_name) ??
+      enumsByUdt.get(`${row.udt_schema}.${row.udt_name}`) ??
       checkEnumsByTableCol.get(`${row.table_name}.${row.column_name}`) ??
       null;
     const list = colsByTable.get(row.table_name) ?? [];
