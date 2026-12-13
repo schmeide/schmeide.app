@@ -100,6 +100,20 @@ import {
   setAccessModeSchema,
   setProjectAccessMode,
 } from "./services/appAccess.ts";
+import {
+  browseAppTable,
+  browseTableSchema,
+  describeAppDatabase,
+  findAppDataProject,
+  listProjectDatabaseCopies,
+  previewAppImport,
+  previewImportSchema,
+  runAppImport,
+  runImportSchema,
+  undoAppImport,
+  undoImportSchema,
+  type AppDbConnector,
+} from "./services/appData.ts";
 import { getProjectStats, statsQuerySchema } from "./services/appStats.ts";
 import { getNeedsAttention } from "./services/attention.ts";
 import { auditFilters, listAdminActions, withAudit, type Actor } from "./services/audit.ts";
@@ -303,6 +317,8 @@ export type AppContext = Deps &
     // Platform email service and public base URL for admin-triggered owner notices (#279).
     readonly email?: PlatformEmailService;
     readonly publicUrl?: string;
+    // Connector to a built app's own Postgres database (#85); absent when apps have no live DB.
+    readonly appDbConnector?: AppDbConnector;
   };
 
 // Whether this caller may build: never with builds off, and with builds for admins only, only a
@@ -1062,6 +1078,30 @@ export const appRouter = t.router({
         userId: ctx.person.id,
         appealText: input.message,
       })
+    ),
+    // Built app database introspection, spreadsheet import/undo, read-only browse, and copies (#85).
+    dataTables: onProject(projectIdSchema).query(async ({ ctx, input }) => {
+      const project = await findAppDataProject(ctx.db, ctx.tenantId, input.id);
+      return describeAppDatabase(ctx.db, ctx.appDbConnector, project, ctx.person.id);
+    }),
+    previewImport: onProject(previewImportSchema).mutation(async ({ ctx, input }) => {
+      const project = await findAppDataProject(ctx.db, ctx.tenantId, input.id);
+      return previewAppImport(ctx.db, ctx.appDbConnector, ctx.files, project, ctx.person.id, input);
+    }),
+    runImport: onProject(runImportSchema).mutation(async ({ ctx, input }) => {
+      const project = await findAppDataProject(ctx.db, ctx.tenantId, input.id);
+      return runAppImport(ctx.db, ctx.appDbConnector, ctx.files, project, ctx.person.id, input);
+    }),
+    undoImport: onProject(undoImportSchema).mutation(async ({ ctx, input }) => {
+      const project = await findAppDataProject(ctx.db, ctx.tenantId, input.id);
+      return undoAppImport(ctx.db, ctx.appDbConnector, project, ctx.person.id, input);
+    }),
+    browseTable: onProject(browseTableSchema).query(async ({ ctx, input }) => {
+      const project = await findAppDataProject(ctx.db, ctx.tenantId, input.id);
+      return browseAppTable(ctx.db, ctx.appDbConnector, project, ctx.person.id, input);
+    }),
+    databaseCopies: onProject(projectIdSchema).query(({ ctx, input }) =>
+      listProjectDatabaseCopies(ctx.db, input.id)
     ),
     delete: onProject(projectIdSchema).mutation(({ ctx, input }) => deleteProject(ctx, input.id)),
   }),

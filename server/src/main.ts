@@ -44,6 +44,7 @@ import { createFileReader } from "./services/fileReader.ts";
 import { createBlobFileStore, createLocalFileStore } from "./services/fileStore.ts";
 import { createForgejo } from "./services/forgejo.ts";
 import { createAsker } from "./services/ask.ts";
+import { createKubeAppDbConnector } from "./services/appData.ts";
 import { ensureAppStatsSchedule } from "./services/appStats.ts";
 import { createInterviewer, createReadBackWriter } from "./services/interviewer.ts";
 import { createUsageAlertChecker } from "./services/metering.ts";
@@ -357,6 +358,7 @@ const startApi = (authConfig: AuthConfig) => {
       statsKubernetes: parseRunner(env.SCHMEIDE_RUNNER) === "kubernetes",
       email: emailService,
       publicUrl,
+      appDbConnector: runner ? createKubeAppDbConnector(runner.hosting.cluster) : undefined,
     },
     {
       logger: true,

@@ -8,6 +8,8 @@ import {
   csvTable,
   decodeXml,
   parseCsv,
+  parseFullSpreadsheet,
+  serializeCsv,
   xlsxTable,
 } from "../spreadsheet.ts";
 import { readZipEntry, zipEntries } from "../zip.ts";
@@ -224,4 +226,77 @@ describe("declaredType", () => {
       expect(declaredType(type)).toBeUndefined();
     }
   );
+});
+
+describe("parseFullSpreadsheet", () => {
+  it("reads all CSV rows beyond the 5-row sample cap without clipping long cells", async () => {
+    const longNote = "n".repeat(CELL_MAX + 120);
+    const dataRows = Array.from({ length: 12 }, (_, i) => `Client ${i},${i * 10},${longNote}`);
+    const parsed = await parseFullSpreadsheet(
+      csv(`\uFEFFName,Balance,Notes\r\n\r\n${dataRows.join("\r\n")}\r\n`),
+      "csv"
+    );
+
+    expect(parsed.headers).toEqual(["Name", "Balance", "Notes"]);
+    expect(parsed.rows).toHaveLength(12);
+    expect(parsed.rows[0]).toEqual(["Client 0", "0", longNote]);
+    expect(parsed.rows[11]).toEqual(["Client 11", "110", longNote]);
+    expect(parsed.truncated).toBe(false);
+  });
+
+  it("sets truncated when CSV exceeds maxRows", async () => {
+    const dataRows = Array.from({ length: 6 }, (_, i) => `Client ${i},${i}`);
+    const parsed = await parseFullSpreadsheet(
+      csv(`Name,Count\n${dataRows.join("\n")}\n`),
+      "csv",
+      4
+    );
+
+    expect(parsed.rows).toHaveLength(4);
+    expect(parsed.rows[3]).toEqual(["Client 3", "3"]);
+    expect(parsed.truncated).toBe(true);
+  });
+
+  it("reads all XLSX rows beyond the 5-row sample cap and detects truncation", async () => {
+    const longNote = "x".repeat(CELL_MAX + 80);
+    const rows = Array.from({ length: 10 }, (_, i) => [`Client ${i}`, i * 5, longNote]);
+    const bytes = xlsxOf([["Name", "Score", "Notes"], ...rows]);
+
+    const full = await parseFullSpreadsheet(bytes, "xlsx");
+    expect(full.headers).toEqual(["Name", "Score", "Notes"]);
+    expect(full.rows).toHaveLength(10);
+    expect(full.rows[9]).toEqual(["Client 9", "45", longNote]);
+    expect(full.truncated).toBe(false);
+
+    const capped = await parseFullSpreadsheet(bytes, "xlsx", 3);
+    expect(capped.rows).toHaveLength(3);
+    expect(capped.truncated).toBe(true);
+  });
+});
+
+describe("serializeCsv", () => {
+  it("quotes commas, quotes, and newlines according to RFC 4180", () => {
+    const out = serializeCsv(
+      ["Name", "Note", "Paid", "Amount"],
+      [
+        ['Ada "Lovelace", Jr.', "Line 1\nLine 2", true, 42.5],
+        ["Bob", null, false, undefined],
+      ]
+    ).toString("utf8");
+
+    expect(out).toBe(
+      'Name,Note,Paid,Amount\r\n"Ada ""Lovelace"", Jr.","Line 1\nLine 2",true,42.5\r\nBob,,false,\r\n'
+    );
+  });
+
+  it("neutralizes formula-injection cells starting with =, +, -, @, tab, or CR", () => {
+    const out = serializeCsv(
+      ["=Header", "Formula", "Plus", "Minus", "At", "Tab", "Cr"],
+      [["safe", "=CMD|' /C calc'!A0", "+1+1", "-2+3", "@SUM(1,1)", "\t=1+1", "\r=1+1"]]
+    ).toString("utf8");
+
+    expect(out).toBe(
+      `'=Header,Formula,Plus,Minus,At,Tab,Cr\r\nsafe,'=CMD|' /C calc'!A0,'+1+1,'-2+3,"'@SUM(1,1)",'\t=1+1,"'\r=1+1"\r\n`
+    );
+  });
 });

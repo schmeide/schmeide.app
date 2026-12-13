@@ -1,5 +1,10 @@
-import { createInflateRaw } from "node:zlib";
+import { crc32, createInflateRaw, deflateRawSync } from "node:zlib";
 import { DamagedFileError } from "./errors.ts";
+
+export type ZipPart = {
+  readonly name: string;
+  readonly data: Buffer;
+};
 
 export type ZipEntry = {
   readonly name: string;
@@ -96,4 +101,75 @@ export const readZipEntry = async (
   if (entry.method === STORED) return data.subarray(0, limit);
   if (entry.method === DEFLATED) return inflatePrefix(data, limit);
   return damaged("A part of the file is packed in a way that cannot be opened");
+};
+
+const u16le = (value: number): Buffer => {
+  const bytes = Buffer.alloc(2);
+  bytes.writeUInt16LE(value);
+  return bytes;
+};
+
+const u32le = (value: number): Buffer => {
+  const bytes = Buffer.alloc(4);
+  bytes.writeUInt32LE(value);
+  return bytes;
+};
+
+// Packs parts into a standard deflated ZIP archive readable by zipEntries/readZipEntry and OS tools.
+export const writeZip = (parts: readonly ZipPart[]): Buffer => {
+  const packed = parts.map((part) => ({ ...part, body: deflateRawSync(part.data) }));
+  const offsets = packed.map((_, index) =>
+    packed
+      .slice(0, index)
+      .reduce((total, part) => total + 30 + Buffer.byteLength(part.name) + part.body.length, 0)
+  );
+  const shared = (part: (typeof packed)[number]) =>
+    Buffer.concat([
+      u16le(0),
+      u16le(DEFLATED),
+      u16le(0),
+      u16le(0),
+      u32le(crc32(part.data)),
+      u32le(part.body.length),
+      u32le(part.data.length),
+      u16le(Buffer.byteLength(part.name)),
+      u16le(0),
+    ]);
+  const locals = packed.map((part) =>
+    Buffer.concat([
+      u32le(LOCAL_SIGNATURE),
+      u16le(20),
+      shared(part),
+      Buffer.from(part.name),
+      part.body,
+    ])
+  );
+  const central = packed.map((part, index) =>
+    Buffer.concat([
+      u32le(CENTRAL_SIGNATURE),
+      u16le(20),
+      u16le(20),
+      shared(part),
+      u16le(0),
+      u16le(0),
+      u16le(0),
+      u32le(0),
+      u32le(offsets[index] ?? 0),
+      Buffer.from(part.name),
+    ])
+  );
+  const directory = Buffer.concat(central);
+  const start = Buffer.concat(locals).length;
+  return Buffer.concat([
+    ...locals,
+    directory,
+    u32le(END_SIGNATURE),
+    u16le(0),
+    u16le(0),
+    u16le(parts.length),
+    u16le(parts.length),
+    u32le(directory.length),
+    u32le(start),
+    u16le(0),
+  ]);
 };
