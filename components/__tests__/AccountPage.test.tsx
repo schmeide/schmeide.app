@@ -4,7 +4,13 @@ import userEvent from "@testing-library/user-event";
 import { App } from "../../App";
 import { copy } from "../../data/copy";
 import type { Session } from "../../utils/session";
-import { ApiFailure, authServer, renderWithApi, type Handlers } from "./fakeApi";
+import {
+  ApiFailure,
+  authServer,
+  defaultEmailPreferences,
+  renderWithApi,
+  type Handlers,
+} from "./fakeApi";
 
 const leaveTo = vi.hoisted(() => vi.fn());
 vi.mock("../../utils/navigation", async (original) => ({
@@ -159,6 +165,118 @@ describe("the account page", () => {
     );
     expect(calls.find((call) => call.path === "account.disconnect")?.input).toEqual({ id: "m2" });
     expect(methods.getByRole("heading", { name: copy.accountPage.methods.title })).toHaveFocus();
+  });
+
+  it("shows optional email switches with defaults, always-sent note, and places Emails after sign-in methods", async () => {
+    open(anAccount());
+    const emails = await section(copy.accountPage.emails.title);
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((node) => node.textContent);
+    expect(headings).toEqual([
+      copy.accountPage.profile.title,
+      copy.accountPage.methods.title,
+      copy.accountPage.emails.title,
+      copy.accountPage.devices.title,
+      copy.accountPage.details.title,
+      copy.accountPage.delete.title,
+    ]);
+
+    const { labels } = copy.accountPage.emails;
+    expect(await emails.findByRole("checkbox", { name: labels.appReady })).toBeChecked();
+    expect(emails.getByRole("checkbox", { name: labels.buildFailed })).toBeChecked();
+    expect(emails.getByRole("checkbox", { name: labels.changeFinished })).not.toBeChecked();
+    expect(emails.getByRole("checkbox", { name: labels.checkWaiting })).toBeChecked();
+    expect(emails.getByRole("checkbox", { name: labels.usage50 })).toBeChecked();
+    expect(emails.getByRole("checkbox", { name: labels.usage80 })).toBeChecked();
+    expect(emails.getByRole("checkbox", { name: labels.domainConnected })).toBeChecked();
+    expect(emails.getAllByRole("checkbox")).toHaveLength(7);
+    expect(emails.getByText(copy.accountPage.emails.alwaysNote)).toBeInTheDocument();
+  });
+
+  it("saves email preference toggles with saving and saved status", async () => {
+    let finishSave!: (value: {
+      readonly preferences: ReturnType<typeof defaultEmailPreferences>;
+    }) => void;
+    const { calls } = open(anAccount(), {
+      "account.setEmailPreferences": () =>
+        new Promise((resolve) => {
+          finishSave = resolve;
+        }),
+    });
+
+    const emails = await section(copy.accountPage.emails.title);
+    const changeFinished = await emails.findByRole("checkbox", {
+      name: copy.accountPage.emails.labels.changeFinished,
+    });
+    expect(changeFinished).not.toBeChecked();
+
+    await userEvent.click(changeFinished);
+    expect(emails.getByRole("status")).toHaveTextContent(copy.accountPage.emails.saving);
+    expect(changeFinished).toBeChecked();
+    expect(changeFinished).toBeDisabled();
+
+    finishSave({ preferences: defaultEmailPreferences({ changeFinished: true }) });
+    await waitFor(() =>
+      expect(emails.getByRole("status")).toHaveTextContent(copy.accountPage.emails.saved)
+    );
+    expect(changeFinished).toBeChecked();
+    expect(changeFinished).toBeEnabled();
+    expect(calls.find((call) => call.path === "account.setEmailPreferences")?.input).toEqual({
+      preferences: { changeFinished: true },
+    });
+  });
+
+  it("turns off an enabled email preference through account.setEmailPreferences", async () => {
+    const { calls } = open(anAccount());
+    const emails = await section(copy.accountPage.emails.title);
+    const usage50 = await emails.findByRole("checkbox", {
+      name: copy.accountPage.emails.labels.usage50,
+    });
+    expect(usage50).toBeChecked();
+
+    await userEvent.click(usage50);
+    await waitFor(() =>
+      expect(emails.getByRole("status")).toHaveTextContent(copy.accountPage.emails.saved)
+    );
+    expect(usage50).not.toBeChecked();
+    expect(calls.find((call) => call.path === "account.setEmailPreferences")?.input).toEqual({
+      preferences: { usage50: false },
+    });
+  });
+
+  it("shows an error and reverts the switch when saving email preferences fails", async () => {
+    open(anAccount(), {
+      "account.setEmailPreferences": () => {
+        throw new ApiFailure("INTERNAL_SERVER_ERROR", "Could not save email settings");
+      },
+    });
+    const emails = await section(copy.accountPage.emails.title);
+    const changeFinished = await emails.findByRole("checkbox", {
+      name: copy.accountPage.emails.labels.changeFinished,
+    });
+
+    await userEvent.click(changeFinished);
+    expect(await emails.findByRole("alert")).toHaveTextContent(copy.errors.other);
+    expect(changeFinished).not.toBeChecked();
+  });
+
+  it("shows a loading state while reading email preferences", async () => {
+    open(anAccount(), {
+      "account.getEmailPreferences": () => new Promise(() => {}),
+    });
+    const loadingEmails = await section(copy.accountPage.emails.title);
+    expect(loadingEmails.getByText(copy.accountPage.emails.loading)).toBeInTheDocument();
+    expect(loadingEmails.getByText(copy.accountPage.emails.alwaysNote)).toBeInTheDocument();
+  });
+
+  it("shows an error note when loading email preferences fails", async () => {
+    open(anAccount(), {
+      "account.getEmailPreferences": () => {
+        throw new ApiFailure("INTERNAL_SERVER_ERROR", "Could not load email settings");
+      },
+    });
+    const emails = await section(copy.accountPage.emails.title);
+    expect(await emails.findByRole("alert")).toHaveTextContent(copy.errors.other);
+    expect(emails.getByText(copy.accountPage.emails.alwaysNote)).toBeInTheDocument();
   });
 
   it("lists devices, marks this one, and signs out the others", async () => {
