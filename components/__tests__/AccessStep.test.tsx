@@ -4,12 +4,16 @@ import { describe, expect, it } from "vitest";
 
 import { copy } from "../../data/copy";
 import { formatDate } from "../../utils/formatDate";
+import { pathTo } from "../../utils/routes";
 import { AccessStep } from "../AccessStep";
+import { ProjectWorkspace } from "../ProjectWorkspace";
 import {
   anAppInvite,
   ApiFailure,
   aProject,
   aProjectAccess,
+  noTime,
+  noUsage,
   projectServer,
   renderWithApi,
 } from "./fakeApi";
@@ -387,5 +391,128 @@ describe("AccessStep (#57)", () => {
     expect(await within(section).findByText(copy.project.access.inviteOpenNote)).toBeVisible();
     expect(within(section).getByText(copy.project.access.inviteOpenListNote)).toBeVisible();
     expect(within(section).getByText("saved@example.com")).toBeVisible();
+  });
+
+  it("disables Anyone with the link and explains why when requiresSignIn is true (#266)", async () => {
+    const calls = renderWithApi(
+      <AccessStep project={liveProject} />,
+      projectServer({
+        project: liveProject,
+        access: aProjectAccess({
+          mode: "invited",
+          requiresSignIn: true,
+          openNeedsLockOnPromote: false,
+        }),
+      })
+    );
+
+    const section = screen.getByRole("region", { name: copy.project.access.title });
+    const invitedRadio = await within(section).findByRole("radio", {
+      name: new RegExp(copy.project.access.modes.invited.label),
+    });
+    const anyoneRadio = within(section).getByRole("radio", {
+      name: new RegExp(copy.project.access.modes.anyone.label),
+    });
+
+    expect(invitedRadio).toBeChecked();
+    expect(invitedRadio).toBeEnabled();
+    expect(anyoneRadio).toBeDisabled();
+    expect(within(section).getByText(copy.project.access.guardrailsTitle)).toBeVisible();
+    expect(within(section).getByText(copy.project.access.guardrailsNote)).toBeVisible();
+    expect(within(section).queryByText(copy.project.access.openNeedsLockTitle)).toBeNull();
+
+    await userEvent.click(anyoneRadio);
+    expect(within(section).queryByText(copy.project.access.confirmAnyoneTitle)).toBeNull();
+    expect(calls.some((call) => call.path === "projects.setAccessMode")).toBe(false);
+  });
+
+  it("shows the lock-on-promote notice when openNeedsLockOnPromote is true and lets the owner switch to invited (#266)", async () => {
+    const calls = renderWithApi(
+      <AccessStep project={liveProject} />,
+      projectServer({
+        project: liveProject,
+        access: aProjectAccess({
+          mode: "anyone",
+          requiresSignIn: true,
+          openNeedsLockOnPromote: true,
+        }),
+      })
+    );
+
+    const section = screen.getByRole("region", { name: copy.project.access.title });
+    const invitedRadio = await within(section).findByRole("radio", {
+      name: new RegExp(copy.project.access.modes.invited.label),
+    });
+    const anyoneRadio = within(section).getByRole("radio", {
+      name: new RegExp(copy.project.access.modes.anyone.label),
+    });
+
+    expect(anyoneRadio).toBeChecked();
+    expect(anyoneRadio).toBeDisabled();
+    expect(invitedRadio).toBeEnabled();
+    expect(within(section).getByText(copy.project.access.openNeedsLockTitle)).toBeVisible();
+    expect(within(section).getByText(copy.project.access.openNeedsLockNote)).toBeVisible();
+
+    await userEvent.click(invitedRadio);
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        path: "projects.setAccessMode",
+        input: { id: 7, mode: "invited" },
+      })
+    );
+    expect(invitedRadio).toBeChecked();
+    expect(within(section).queryByText(copy.project.access.openNeedsLockTitle)).toBeNull();
+  });
+
+  it("shows the open-will-lock notice on the app home and beside Promote when openNeedsLockOnPromote is true (#266)", async () => {
+    const appWithStaging = aProject({
+      ...liveProject,
+      stagingUrl: "https://invoices-staging.apps.schmeide.com",
+      productionCommit: "1".repeat(40),
+      stagingCommit: "2".repeat(40),
+    });
+
+    renderWithApi(
+      <ProjectWorkspace
+        view="overview"
+        project={appWithStaging}
+        latestBuild={null}
+        latestBuildBy={null}
+        latestBuildCostUsd={0}
+        queued={[]}
+        unreleased={1}
+        changes={[]}
+        hasIcon={false}
+        usage={noUsage}
+        time={noTime}
+        liveVersion={1}
+        workingVersion={2}
+        leftOut={[]}
+        request=""
+        onRequestChange={() => undefined}
+        onStop={() => undefined}
+      />,
+      projectServer({
+        project: appWithStaging,
+        unreleased: 1,
+        access: aProjectAccess({
+          mode: "anyone",
+          requiresSignIn: true,
+          openNeedsLockOnPromote: true,
+        }),
+      })
+    );
+
+    const homeNotice = await screen.findByRole("region", {
+      name: copy.project.access.homeOpenLockTitle,
+    });
+    expect(within(homeNotice).getByText(copy.project.access.homeOpenLockBody)).toBeVisible();
+    expect(
+      within(homeNotice).getByRole("link", { name: copy.project.access.homeOpenLockLink })
+    ).toHaveAttribute("href", `${pathTo("projectSettings", { id: appWithStaging.id })}#access`);
+
+    // Also shown right beside the Promote action.
+    expect(screen.getByText(copy.project.release.openLockOnPromote)).toBeVisible();
+    expect(screen.getByRole("button", { name: copy.project.release.promote })).toBeVisible();
   });
 });

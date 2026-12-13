@@ -45,3 +45,23 @@
   align-items: flex-start;
   gap: var(--space-s) var(--space-m);
 }
+
+.accessNotice {
+  display: grid;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-m);
+  padding: var(--space-m) var(--space-gutter);
+  background: var(--color-warning-bg);
+  border-radius: var(--radius-input);
+  box-shadow: inset 4px 0 0 var(--color-warning);
+  overflow-wrap: anywhere;
+}
+
+.accessNotice h2 {
+  margin: 0;
+  font-size: var(--text-body);
+}
+
+.accessNotice p {
+  margin: 0;
+}

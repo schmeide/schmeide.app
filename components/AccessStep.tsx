@@ -104,7 +104,7 @@ export function AccessStep({ project }: { readonly project: Project }) {
     setModeStatus("");
     setModeMutation.reset();
     if (nextMode === "anyone") {
-      if (access?.mode === "anyone") return;
+      if (access?.requiresSignIn || access?.mode === "anyone") return;
       setConfirmingAnyone(true);
       return;
     }
@@ -184,22 +184,40 @@ export function AccessStep({ project }: { readonly project: Project }) {
         <>
           <fieldset className={styles.modeGroup} disabled={setModeMutation.isPending}>
             <legend className={styles.legend}>{copyOf.modeLegend}</legend>
-            {ACCESS_MODES.map((mode) => (
-              <label key={mode} className={styles.choice}>
-                <input
-                  type="radio"
-                  name={radioName}
-                  value={mode}
-                  checked={selectedMode === mode}
-                  onChange={() => onSelectMode(mode)}
-                />
-                <span className={styles.choiceText}>
-                  <span className={styles.choiceLabel}>{copyOf.modes[mode].label}</span>
-                  <span className={styles.choiceHint}>{copyOf.modes[mode].hint}</span>
-                </span>
-              </label>
-            ))}
+            {ACCESS_MODES.map((mode) => {
+              const modeDisabled = mode === "anyone" && access.requiresSignIn;
+              return (
+                <label key={mode} className={styles.choice}>
+                  <input
+                    type="radio"
+                    name={radioName}
+                    value={mode}
+                    checked={selectedMode === mode}
+                    disabled={modeDisabled}
+                    onChange={() => onSelectMode(mode)}
+                  />
+                  <span className={styles.choiceText}>
+                    <span className={styles.choiceLabel}>{copyOf.modes[mode].label}</span>
+                    <span className={styles.choiceHint}>{copyOf.modes[mode].hint}</span>
+                  </span>
+                </label>
+              );
+            })}
           </fieldset>
+
+          {access.openNeedsLockOnPromote && (
+            <div role="note" className={styles.openLockNotice}>
+              <p className={styles.noticeTitle}>{copyOf.openNeedsLockTitle}</p>
+              <p>{copyOf.openNeedsLockNote}</p>
+            </div>
+          )}
+
+          {access.requiresSignIn && (
+            <div role="note" className={styles.guardrailsNotice}>
+              <p className={styles.noticeTitle}>{copyOf.guardrailsTitle}</p>
+              <p>{copyOf.guardrailsNote}</p>
+            </div>
+          )}
 
           {confirmingAnyone && (
             <div className={styles.confirm}>

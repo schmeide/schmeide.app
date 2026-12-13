@@ -46,6 +46,7 @@ type Props = {
   readonly liveVersion: number | null;
   readonly workingVersion: number | null;
   readonly leftOut: readonly LeftOutVersion[];
+  readonly openNeedsLockOnPromote?: boolean;
   readonly templateUpdateAvailable?: boolean;
   // Changes when the latest build does; it restarts the shortcut back to an earlier version.
   readonly latestKey: string | null;
@@ -101,6 +102,7 @@ export function Designer({
   liveVersion,
   workingVersion,
   leftOut,
+  openNeedsLockOnPromote = false,
   templateUpdateAvailable = false,
   latestKey,
   request,
@@ -209,6 +211,7 @@ export function Designer({
                     leftOut={leftOut}
                     liveVersion={liveVersion}
                     workingVersion={workingVersion}
+                    openNeedsLockOnPromote={openNeedsLockOnPromote}
                   />
                   <GoBack key={latestKey} project={project} liveVersion={liveVersion} />
                   <AppFrame
@@ -247,6 +250,7 @@ export function Designer({
                       leftOut={leftOut}
                       liveVersion={liveVersion}
                       workingVersion={workingVersion}
+                      openNeedsLockOnPromote={openNeedsLockOnPromote}
                     />
                   )}
                 </>

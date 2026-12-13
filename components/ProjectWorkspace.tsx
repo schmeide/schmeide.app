@@ -1,7 +1,16 @@
-import { useEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useId } from "react";
 
 import { copy } from "../data/copy";
-import type { Build, BuiltChange, LeftOutVersion, Project, TimeTotals, Usage } from "../trpc";
+import {
+  useTRPC,
+  type Build,
+  type BuiltChange,
+  type LeftOutVersion,
+  type Project,
+  type TimeTotals,
+  type Usage,
+} from "../trpc";
 import { appName } from "../utils/appName";
 import { pathTo } from "../utils/routes";
 import { AccessStep } from "./AccessStep";
@@ -71,6 +80,10 @@ export function ProjectWorkspace({
   onRequestChange,
   onStop,
 }: Props) {
+  const trpc = useTRPC();
+  const openLockHeadingId = useId();
+  const accessQuery = useQuery(trpc.projects.access.queryOptions({ id: project.id }));
+  const openNeedsLockOnPromote = Boolean(accessQuery.data?.openNeedsLockOnPromote);
   const designerView = view === "overview" || view === "changes" ? view : null;
   const takenOffline = project.status === "taken_offline";
   // A finished build changes the versions, so the views that list them start again.
@@ -135,6 +148,17 @@ export function ProjectWorkspace({
 
       {designerView && (
         <>
+          {!takenOffline && openNeedsLockOnPromote && (
+            <section aria-labelledby={openLockHeadingId} className={styles.accessNotice}>
+              <h2 id={openLockHeadingId}>{copy.project.access.homeOpenLockTitle}</h2>
+              <p>{copy.project.access.homeOpenLockBody}</p>
+              <p>
+                <Link to={`${pathTo("projectSettings", { id: project.id })}#access`}>
+                  {copy.project.access.homeOpenLockLink}
+                </Link>
+              </p>
+            </section>
+          )}
           {!takenOffline && (
             <MovingOverChecklist
               projectId={project.id}
@@ -156,6 +180,7 @@ export function ProjectWorkspace({
             liveVersion={liveVersion}
             workingVersion={workingVersion}
             leftOut={leftOut}
+            openNeedsLockOnPromote={openNeedsLockOnPromote}
             templateUpdateAvailable={templateUpdateAvailable}
             latestKey={latestKey}
             request={request}

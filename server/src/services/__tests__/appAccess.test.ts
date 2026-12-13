@@ -6,12 +6,14 @@ import {
   defaultAccessMode,
   extractUserKinds,
   generateAuthSecret,
+  guardrailsRouteCheck,
   inviteAppUserSchema,
   isAllowedAppUser,
   privateRouteCheck,
   setAccessModeSchema,
   signAppAccessCheck,
   signAppUserToken,
+  tierRequiresSignIn,
   verifyAppUserToken,
 } from "../appAccess.ts";
 import type { SpecSections } from "../spec.ts";
@@ -285,6 +287,128 @@ describe("privateRouteCheck", () => {
       checked: 0,
       failures: [],
     });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("tierRequiresSignIn (#266)", () => {
+  it("allows open access only for build tier and requires sign-in for guardrails and higher tiers", () => {
+    expect(tierRequiresSignIn("build")).toBe(false);
+    expect(tierRequiresSignIn("guardrails")).toBe(true);
+    expect(tierRequiresSignIn("cant_build")).toBe(true);
+    expect(tierRequiresSignIn("needs_review")).toBe(true);
+  });
+});
+
+describe("guardrailsRouteCheck (#266)", () => {
+  it("passes for a public POST-only booking form and private routes that refuse signed-out requests", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (url) => {
+      const path = new URL(String(url)).pathname;
+      if (path === "/api/bookings/list") return new Response(null, { status: 401 });
+      if (path === "/api/customers") return new Response(null, { status: 403 });
+      return new Response("unexpected", { status: 200 });
+    });
+
+    const result = await guardrailsRouteCheck(
+      "https://clinic-abc123.apps.schmeide.app",
+      [
+        { path: "/api/bookings", method: "POST", public: true },
+        { path: "/api/bookings/list", method: "GET" },
+        { path: "/api/customers", method: "GET", readsPersonalData: true },
+      ],
+      fetchMock
+    );
+
+    expect(result).toEqual({ ok: true, checked: 3, failures: [] });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("fails loudly naming a public GET route that exposes stored personal details without sign-in", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (url) => {
+      const path = new URL(String(url)).pathname;
+      if (path === "/api/contacts") {
+        return new Response(JSON.stringify([{ name: "Ada", email: "ada@example.com" }]), {
+          status: 200,
+        });
+      }
+      return new Response(null, { status: 401 });
+    });
+
+    const result = await guardrailsRouteCheck(
+      "https://clinic-abc123.apps.schmeide.app/",
+      [
+        { path: "/api/bookings", method: "POST", public: true },
+        { path: "/api/contacts", method: "GET", public: true, readsPersonalData: true },
+      ],
+      fetchMock
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.checked).toBe(2);
+    expect(result.failures).toHaveLength(1);
+    expect(result.failures[0]).toMatchObject({
+      path: "/api/contacts",
+      method: "GET",
+      status: 200,
+    });
+    expect(result.failures[0].reason).toContain("/api/contacts");
+    expect(result.failures[0].reason).toMatch(/take information in/i);
+    expect(result.failures[0].reason).toMatch(/personal details/i);
+  });
+
+  it("fails when a private route answers 200 signed out or a public DELETE route is left open", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (url) => {
+      const path = new URL(String(url)).pathname;
+      if (path === "/api/orders") return new Response("[]", { status: 200 });
+      if (path === "/api/bookings/1") return new Response(null, { status: 204 });
+      return new Response(null, { status: 401 });
+    });
+
+    const result = await guardrailsRouteCheck(
+      "https://clinic-abc123.apps.schmeide.app",
+      [
+        { path: "/api/orders", method: "GET" },
+        { path: "/api/bookings/1", method: "DELETE", public: true },
+        { path: "/api/profile", method: "GET" },
+      ],
+      fetchMock
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.checked).toBe(3);
+    expect(result.failures).toEqual([
+      {
+        path: "/api/orders",
+        method: "GET",
+        status: 200,
+        reason: expect.stringContaining("/api/orders"),
+      },
+      {
+        path: "/api/bookings/1",
+        method: "DELETE",
+        status: 204,
+        reason: expect.stringContaining("/api/bookings/1"),
+      },
+    ]);
+  });
+
+  it("passes when a public route marked readsPersonalData refuses signed-out requests with 401 or 403", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => new Response(null, { status: 401 }));
+
+    const result = await guardrailsRouteCheck(
+      "https://clinic-abc123.apps.schmeide.app",
+      [{ path: "/api/contacts", method: "GET", public: true, readsPersonalData: true }],
+      fetchMock
+    );
+
+    expect(result).toEqual({ ok: true, checked: 1, failures: [] });
+  });
+
+  it("succeeds trivially when given no routes", async () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    expect(
+      await guardrailsRouteCheck("https://clinic-abc123.apps.schmeide.app", [], fetchMock)
+    ).toEqual({ ok: true, checked: 0, failures: [] });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

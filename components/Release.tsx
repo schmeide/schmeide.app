@@ -20,6 +20,8 @@ type Props = {
   readonly leftOut?: readonly LeftOutVersion[];
   readonly liveVersion?: number | null;
   readonly workingVersion?: number | null;
+  // Open app that rose to guardrails: promoting switches it to "Only people I invite" (#266).
+  readonly openNeedsLockOnPromote?: boolean;
 };
 
 // Says how the version being worked on differs from the live app, and puts it live or throws its
@@ -31,6 +33,7 @@ export function Release({
   leftOut = [],
   liveVersion = null,
   workingVersion = null,
+  openNeedsLockOnPromote = false,
 }: Props) {
   const trpc = useTRPC();
   const refresh = useRefreshProjects();
@@ -80,6 +83,11 @@ export function Release({
       {canPromote && (
         <>
           <p className={stepStyles.muted}>{copy.project.release.promoteHint}</p>
+          {openNeedsLockOnPromote && (
+            <p role="note" className={stepStyles.warning}>
+              {copy.project.release.openLockOnPromote}
+            </p>
+          )}
           <div className={stepStyles.actions}>
             {!confirmingLive && (
               <button

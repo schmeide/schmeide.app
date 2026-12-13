@@ -2,16 +2,18 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildApp } from "../app.ts";
 import { createDb } from "../db/client.ts";
-import { appInvites, planItems, projectAccess, projects, users } from "../db/schema.ts";
+import { appInvites, builds, planItems, projectAccess, projects, users } from "../db/schema.ts";
 import type { AppContext } from "../router.ts";
 import {
   DUPLICATE_APP_INVITE_MESSAGE,
+  GUARDRAILS_SIGN_IN_REQUIRED_MESSAGE,
   ensureProjectAccess,
   type AppInviteEntry,
   type ProjectAccessInfo,
 } from "../services/appAccess.ts";
 import { createPlatformEmailService, type MailMessage } from "../services/email.ts";
 import { createProject, deleteProjectRows, transition } from "../services/projects.ts";
+import { recomputeProjectTier } from "../services/tiers.ts";
 import { aSignedInPerson, callApi, testAuth } from "./testAuth.ts";
 
 const db = createDb(process.env.DATABASE_URL ?? "");
@@ -111,6 +113,8 @@ describe("app access and invites API", () => {
       modeChangedAt: null,
       userKinds: ["Staff", "Clients", "Delivery drivers"],
       invites: [],
+      requiresSignIn: false,
+      openNeedsLockOnPromote: false,
     });
     expect(JSON.stringify(response.data)).not.toContain(provisioned.authSecret);
     expect("authSecret" in response.data).toBe(false);
@@ -309,5 +313,154 @@ describe("app access and invites API", () => {
     expect(await db.select().from(appInvites).where(eq(appInvites.projectId, project.id))).toEqual(
       []
     );
+  });
+
+  it("refuses anyone mode on guardrails and cant_build projects while allowing it on build projects (#266)", async () => {
+    const owner = await aSignedInPerson(app, deps, { name: "Ada Lovelace" });
+    const guardrailsProject = await createProject(db, {
+      name: "Client invoices",
+      need: "Track customer invoices and order history",
+      tenantId: owner.tenantId,
+    });
+    const cantBuildProject = await createProject(db, {
+      name: "Clinic chart",
+      need: "Store clinical medical records and prescriptions",
+      tenantId: owner.tenantId,
+    });
+    const buildProject = await createProject(db, {
+      name: "Menu board",
+      need: "Show daily bakery menu items and prices",
+      tenantId: owner.tenantId,
+    });
+
+    const guardrailsAccess = await callApi(
+      app,
+      "projects.access",
+      { id: guardrailsProject.id },
+      owner.cookie
+    );
+    expect(guardrailsAccess.status).toBe(200);
+    expect(guardrailsAccess.data as SerializedProjectAccessInfo).toMatchObject({
+      mode: "invited",
+      requiresSignIn: true,
+      openNeedsLockOnPromote: false,
+    });
+
+    // Attempting to open a guardrails app to anyone is refused with FORBIDDEN and plain reason.
+    const refused = await callApi(
+      app,
+      "projects.setAccessMode",
+      { id: guardrailsProject.id, mode: "anyone" },
+      owner.cookie
+    );
+    expect(refused.code).toBe("FORBIDDEN");
+    expect(refused.message).toBe(GUARDRAILS_SIGN_IN_REQUIRED_MESSAGE);
+
+    // cant_build is also refused.
+    const refusedCantBuild = await callApi(
+      app,
+      "projects.setAccessMode",
+      { id: cantBuildProject.id, mode: "anyone" },
+      owner.cookie
+    );
+    expect(refusedCantBuild.code).toBe("FORBIDDEN");
+    expect(refusedCantBuild.message).toBe(GUARDRAILS_SIGN_IN_REQUIRED_MESSAGE);
+
+    // A build-tier project is still allowed to switch to anyone.
+    const opened = await callApi(
+      app,
+      "projects.setAccessMode",
+      { id: buildProject.id, mode: "anyone" },
+      owner.cookie
+    );
+    expect(opened.status).toBe(200);
+    expect(opened.data as SerializedProjectAccessInfo).toMatchObject({
+      mode: "anyone",
+      requiresSignIn: false,
+      openNeedsLockOnPromote: false,
+    });
+  });
+
+  it("flags an open app that rises to guardrails and locks it to invited on promote (#266)", async () => {
+    const owner = await aSignedInPerson(app, deps, { name: "Ada Lovelace" });
+    const ownerId = await userIdOf(owner.email);
+    const project = await createProject(db, {
+      name: "Menu board",
+      need: "Show daily bakery menu items",
+      tenantId: owner.tenantId,
+    });
+    const provisioned = await ensureProjectAccess(db, project.id);
+
+    // Start as a build-tier app open to anyone.
+    const opened = await callApi(
+      app,
+      "projects.setAccessMode",
+      { id: project.id, mode: "anyone" },
+      owner.cookie
+    );
+    expect(opened.status).toBe(200);
+    expect(opened.data as SerializedProjectAccessInfo).toMatchObject({
+      mode: "anyone",
+      requiresSignIn: false,
+      openNeedsLockOnPromote: false,
+    });
+
+    // Make the project live with an unreleased staging change, then add personal data so its tier
+    // rises to guardrails while still open.
+    const productionCommit = "1".repeat(40);
+    const stagingCommit = "2".repeat(40);
+    await transition(db, project.id, ["draft"], {
+      status: "live",
+      previewUrl: "https://menu-board-abc123.apps.schmeide.test",
+      stagingUrl: "https://menu-board-abc123-staging.apps.schmeide.test",
+      productionCommit,
+      stagingCommit,
+    });
+    await db.insert(builds).values({
+      projectId: project.id,
+      kind: "change",
+      request: "Add customer booking list",
+      status: "passed",
+      commit: stagingCommit,
+      baseCommit: productionCommit,
+      release: null,
+    });
+    await db.insert(planItems).values({
+      projectId: project.id,
+      section: "keeps",
+      text: "Customer bookings and phone numbers",
+    });
+    const tierInfo = await recomputeProjectTier(db, project.id);
+    expect(tierInfo.tier).toBe("guardrails");
+
+    // projects.access reports openNeedsLockOnPromote: true.
+    const beforePromote = await callApi(app, "projects.access", { id: project.id }, owner.cookie);
+    expect(beforePromote.status).toBe(200);
+    expect(beforePromote.data as SerializedProjectAccessInfo).toMatchObject({
+      mode: "anyone",
+      requiresSignIn: true,
+      openNeedsLockOnPromote: true,
+    });
+
+    // Promoting automatically locks the app to "invited", recording modeChangedBy and modeChangedAt.
+    const promoted = await callApi(app, "projects.promote", { id: project.id }, owner.cookie);
+    expect(promoted.status).toBe(200);
+    expect((promoted.data as { readonly lockedToInvited?: boolean }).lockedToInvited).toBe(true);
+
+    const afterPromote = await callApi(app, "projects.access", { id: project.id }, owner.cookie);
+    expect(afterPromote.status).toBe(200);
+    const afterData = afterPromote.data as SerializedProjectAccessInfo;
+    expect(afterData.mode).toBe("invited");
+    expect(afterData.modeChangedBy).toBe(ownerId);
+    expectIsoTimestamp(afterData.modeChangedAt);
+    expect(afterData.requiresSignIn).toBe(true);
+    expect(afterData.openNeedsLockOnPromote).toBe(false);
+
+    // authSecret is preserved across the automatic mode change.
+    const [accessRow] = await db
+      .select()
+      .from(projectAccess)
+      .where(eq(projectAccess.projectId, project.id));
+    expect(accessRow.authSecret).toBe(provisioned.authSecret);
   });
 });
