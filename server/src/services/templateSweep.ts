@@ -170,6 +170,11 @@ export const sweepProjectsBehindTemplate = async (
   };
 };
 
+const toDate = (value: Date | string | null | undefined): Date | null => {
+  if (value === null || value === undefined) return null;
+  return value instanceof Date ? value : new Date(value);
+};
+
 // Lists every built app whose templateSha is behind `latestSha`, along with any queued/running
 // template upgrade and the reason from its latest finished template upgrade if that one failed.
 export const listProjectsBehindTemplate = async (
@@ -246,7 +251,7 @@ export const listProjectsBehindTemplate = async (
     lastFailedTemplateError: row.lastTemplateStatus === "failed" ? row.lastTemplateError : null,
     lastFailedTemplateAt:
       row.lastTemplateStatus === "failed"
-        ? (row.lastTemplateFinishedAt ?? row.lastTemplateStartedAt ?? null)
+        ? toDate(row.lastTemplateFinishedAt ?? row.lastTemplateStartedAt)
         : null,
   }));
 

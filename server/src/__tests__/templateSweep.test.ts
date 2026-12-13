@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildApp } from "../app.ts";
 import { createDb } from "../db/client.ts";
@@ -13,6 +13,7 @@ import {
   transition,
   updateProjectTemplate,
 } from "../services/projects.ts";
+import { listProjectsBehindTemplate } from "../services/templateSweep.ts";
 import { aSignedInAdmin, aSignedInPerson, callApi, testAuth } from "./testAuth.ts";
 
 const db = createDb(process.env.DATABASE_URL ?? "");
@@ -109,7 +110,7 @@ describe("admin.templates", () => {
       readonly templateSha: string | null;
       readonly pendingTemplateBuildId: number | null;
       readonly lastFailedTemplateError: string | null;
-      readonly lastFailedTemplateAt: Date | null;
+      readonly lastFailedTemplateAt: string | null;
     }[] = response.data.behind;
 
     const liveRow = behind.find((entry) => entry.id === liveBehind.id);
@@ -127,8 +128,14 @@ describe("admin.templates", () => {
       templateSha: null,
       pendingTemplateBuildId: null,
       lastFailedTemplateError: "make test failed on migrations",
+      lastFailedTemplateAt: expect.any(String),
     });
-    expect(failedRow?.lastFailedTemplateAt).toBeInstanceOf(Date);
+    expect(Number.isNaN(Date.parse(failedRow?.lastFailedTemplateAt ?? ""))).toBe(false);
+
+    const direct = await listProjectsBehindTemplate(db, LATEST_SHA);
+    expect(
+      direct.behind.find((entry) => entry.id === failedBehind.id)?.lastFailedTemplateAt
+    ).toBeInstanceOf(Date);
 
     const ids = new Set(behind.map((entry) => entry.id));
     expect(ids.has(upToDate.id)).toBe(false);
@@ -230,7 +237,8 @@ describe("admin.templates", () => {
             eq(adminActions.adminLabel, admin.email),
             eq(adminActions.action, "templates.upgradeAll")
           )
-        );
+        )
+        .orderBy(asc(adminActions.id));
       expect(audits).toHaveLength(2);
       expect(audits[0].detail).toContain(`sha=${LATEST_SHA.slice(0, 7)}`);
       expect(audits[0].detail).toContain(`queued=${first.data.queued}`);
