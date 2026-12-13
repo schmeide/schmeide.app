@@ -21,6 +21,7 @@ export type PlannedFeature = Outputs["projects"]["checks"][number];
 export type VersionFeature = Outputs["builds"]["acceptance"][number];
 export type StagingFeatures = Outputs["projects"]["acceptance"];
 export type Interview = Outputs["interview"]["get"];
+export type AnswerChangePreview = Outputs["interview"]["previewChange"];
 export type ReadBack = Outputs["readBack"]["get"];
 export type Design = Outputs["design"]["get"];
 export type PlanItem = Interview["items"][number];

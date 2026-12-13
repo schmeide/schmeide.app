@@ -116,6 +116,8 @@ const everyCall = (id: number, buildId: number): Readonly<Record<string, unknown
   "interview.restart": { id, need: "Take over" },
   "interview.setDepth": { id, depth: "quick" },
   "interview.answer": { id, questionId: 1, answer: { type: "text", value: "Take over" } },
+  "interview.previewChange": { id, questionId: 1, answer: { type: "text", value: "Take over" } },
+  "interview.applyChange": { id, changeId: "no-such-change" },
   "interview.addNote": { id, text: "Take over" },
   "interview.addItem": { id, section: "does", text: "Take over" },
   "interview.updateItem": { id, itemId: 1, text: "Take over" },

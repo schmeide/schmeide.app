@@ -1,0 +1,1 @@
+ALTER TABLE "interviews" ADD COLUMN "pending_change" jsonb;

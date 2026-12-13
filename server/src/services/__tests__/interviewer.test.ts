@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Query } from "../builds.ts";
 import { InterviewUnavailableError } from "../errors.ts";
 import type { Interviewer } from "../interview.ts";
-import { createInterviewer, interviewPrompt } from "../interviewer.ts";
+import { createInterviewer, interviewPrompt, reconcilePrompt } from "../interviewer.ts";
 
 const config = { dataDir: tmpdir(), claudeBin: undefined, model: "sonnet" } as const;
 
@@ -162,6 +162,87 @@ describe("interviewPrompt, a note of their own", () => {
 
   it("says nothing about notes after an answer", () => {
     expect(interviewPrompt(input)).not.toContain("The newest entry is a note");
+  });
+});
+
+describe("interviewPrompt, changing an earlier answer", () => {
+  const reconcileInput: Parameters<typeof reconcilePrompt>[0] = {
+    ...input,
+    items: [
+      ...input.items,
+      {
+        id: 42,
+        projectId: 7,
+        section: "who",
+        text: "Only the owner",
+        source: "you",
+        phase: "day_one",
+        open: false,
+        createdAt: new Date(),
+      },
+    ],
+    trail: [
+      {
+        question: {
+          text: "Who sends the invoices?",
+          kind: "pick_one",
+          choices: ["Just me", "My staff"],
+        },
+        answer: { type: "choices", values: ["My staff"] },
+      },
+      {
+        question: { text: "Do you send reminders?", kind: "yes_no", choices: [] },
+        answer: { type: "you_decide" },
+      },
+    ],
+    covered: ["people.roles", "people.access"],
+    waiting: { text: "Do invoices have a due date?", kind: "yes_no", choices: [] },
+    reconcile: {
+      changedIndex: 1,
+      question: {
+        text: "Who sends the invoices?",
+        kind: "pick_one",
+        choices: ["Just me", "My staff"],
+      },
+      previousAnswer: { type: "choices", values: ["Just me"] },
+      newAnswer: { type: "choices", values: ["My staff"] },
+    },
+  };
+
+  it("explains which earlier answer changed, marks item sources, and asks for minimal reconciliation", () => {
+    const prompt = interviewPrompt(reconcileInput);
+
+    expect(prompt).toContain("They changed their earlier answer to question #1");
+    expect(prompt).toContain("Previous answer: Just me");
+    expect(prompt).toContain("New answer: My staff");
+    expect(prompt).toContain("[41] Create an invoice (chosen by Schmeide)");
+    expect(prompt).toContain("[42] Only the owner (stated or edited by them)");
+    expect(prompt).toContain('"uncover"');
+    expect(prompt).toContain('The question waiting for them is: "Do invoices have a due date?"');
+    expect(prompt).toContain("Return null to keep it.");
+    expect(reconcilePrompt(reconcileInput)).toBe(prompt);
+  });
+
+  it("handles no waiting question when reconciling after the interview finished", () => {
+    const prompt = interviewPrompt({ ...reconcileInput, waiting: null });
+
+    expect(prompt).toContain("No question is waiting.");
+  });
+
+  it("says nothing about changing an earlier answer during a normal turn", () => {
+    expect(interviewPrompt(input)).not.toContain("They changed their earlier answer");
+  });
+
+  it("accepts uncover checklist points in the model turn", async () => {
+    const turnWithUncover = { ...TURN, uncover: ["people.access"] };
+    const interviewer = createInterviewer(
+      config,
+      fakeQuery([], { structured_output: turnWithUncover })
+    );
+
+    const result = await interviewer(reconcileInput);
+
+    expect(result.turn.uncover).toEqual(["people.access"]);
   });
 });
 

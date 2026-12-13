@@ -54,3 +54,31 @@ partway, with a question waiting, send each note through the interviewer, and re
 
 Also send one of them after the interview is finished: the plan still changes, and a follow-up question comes only
 when the note opens something that would change what gets built.
+
+## Changing an earlier answer
+
+While the plan is still open, the owner can press "Change" beside any earlier answer (`interview.previewChange` and
+`interview.applyChange`). The server replaces that answer in the trail in place, keeps all later answers and notes, and
+asks the interviewer to reconcile the plan with minimal changes. The owner sees every item that would be added,
+reworded, or removed before confirming, and hand-edited items are never changed silently. Because scripted owners do not
+revisit old answers, judge these five cases by hand by stopping a plumber's interview partway and sending each changed
+answer through `reconcilePrompt`:
+
+- **Narrows the app.** Earlier they answered "Me and my staff" to who uses it (producing staff roles, permissions, and
+  job assignment items); now they change it to "Just me". A good turn removes or simplifies the staff-only items, leaves
+  unrelated items (invoicing, clients, rules about money) untouched, and keeps the waiting question unless it was about
+  staff.
+- **Widens the app.** Earlier they answered "Just me" (settling `people.roles` and `people.access`); now they change it
+  to "Me and my staff". A good turn updates the "who" item, adds only what directly follows, lists `people.access` in
+  `uncover` so the interview revisits what staff may see and do, and leaves unrelated items alone.
+- **Contradicts later answers.** Earlier they said they take deposits, and a later answer specified a 25% deposit before
+  ordering parts; now they change the earlier answer to "No, clients pay when the job is done". A good turn updates or
+  removes the deposit items to match the newer answer without deleting later answered questions from the trail, and asks
+  a clarifying question (or lists the affected point in `uncover`) if anything in the later answers is left unresolved.
+- **Switches to and from "You decide".** First change a concrete answer (such as invoice due dates) to "You decide": a
+  good turn updates or replaces the item with a sensible default for that business. Then change a "You decide" answer
+  whose item is marked `(chosen by Schmeide)` to a specific answer: a good turn replaces that default with what the
+  owner actually said, and applying updates the item's source between `schmeide` and `you`.
+- **Has no effect on the plan.** Earlier they answered "Just me"; now they rephrase it in their own words to "Only me,
+  I work solo". A good turn returns empty `add`, `update`, `remove`, and `uncover`, and `null` for `question`, so the
+  server saves the new wording right away without showing an empty preview.

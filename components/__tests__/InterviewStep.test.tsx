@@ -847,3 +847,356 @@ describe("adding something else", () => {
     expect(screen.queryByRole("textbox", { name: copy.interview.noteLabel })).toBeNull();
   });
 });
+
+describe("changing an earlier answer", () => {
+  const OWNER_ITEM = anItem({ id: 21, section: "who", text: "Only the owner" });
+  const REMINDER_ITEM = anItem({ id: 22, section: "does", text: "Send automatic reminders" });
+  const Q1 = answered({ type: "choices", values: ["Just me"] });
+  const Q2 = aQuestion({
+    id: 12,
+    text: "Do invoices have a due date?",
+    kind: "yes_no",
+    choices: [],
+    answer: { type: "you_decide" },
+    answeredAt: new Date(),
+  });
+  const Q3 = aQuestion({
+    id: 13,
+    text: "Anything else about your clients?",
+    kind: "text",
+    choices: [],
+    answer: { type: "text", value: "Most are repeat customers" },
+    answeredAt: new Date(),
+  });
+  const WAITING = aQuestion({
+    id: 14,
+    text: "Do you take deposits?",
+    kind: "yes_no",
+    choices: [],
+  });
+
+  const announced = (text: string) =>
+    expect(screen.getAllByRole("status").map((region) => region.textContent)).toContain(text);
+
+  const openTrail = async (count: number) => {
+    await userEvent.click(await screen.findByText(copy.interview.answersTitle(count)));
+  };
+
+  it("pre-fills choices, own words, or You decide when opening Change, moves focus to the form, and returns focus on cancel", async () => {
+    const note = aNote(30, "Invoices in French");
+    setup(
+      anInterview({
+        current: WAITING,
+        questions: [Q1, Q2, Q3, note],
+        items: [OWNER_ITEM],
+      })
+    );
+
+    await openTrail(4);
+    expect(screen.queryByRole("button", { name: copy.interview.changeAnswerName("") })).toBeNull();
+
+    const changeQ1 = screen.getByRole("button", { name: copy.interview.changeAnswerName(Q1.text) });
+    await userEvent.click(changeQ1);
+    expect(screen.getByRole("heading", { name: Q1.text })).toHaveFocus();
+    expect(screen.getByRole("radio", { name: "Just me" })).toBeChecked();
+
+    await userEvent.click(screen.getByRole("button", { name: copy.interview.keepOldAnswer }));
+    expect(
+      screen.getByRole("button", { name: copy.interview.changeAnswerName(Q1.text) })
+    ).toHaveFocus();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: copy.interview.changeAnswerName(Q2.text) })
+    );
+    expect(screen.getByText(copy.interview.youDecideCurrent)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: copy.interview.keepOldAnswer }));
+
+    await userEvent.click(
+      screen.getByRole("button", { name: copy.interview.changeAnswerName(Q3.text) })
+    );
+    expect(screen.getByRole("textbox", { name: copy.interview.answerLabel })).toHaveValue(
+      "Most are repeat customers"
+    );
+  });
+
+  it("previews added, reworded, and removed plan items by name, applies on confirmation, and announces changes", async () => {
+    const updatedQ1 = aQuestion({
+      ...Q1,
+      answer: { type: "choices", values: ["Me and my staff"] },
+    });
+    const staffLogin = anItem({ id: 30, section: "rules", text: "Staff see only their own jobs" });
+    const rewordedOwner = anItem({ id: 21, section: "who", text: "The owner and staff" });
+    let resolvePreview: ((value: unknown) => void) | null = null;
+
+    const { calls } = setup(
+      anInterview({
+        current: WAITING,
+        questions: [Q1],
+        items: [OWNER_ITEM, REMINDER_ITEM],
+      }),
+      {
+        "interview.previewChange": () =>
+          new Promise((resolve) => {
+            resolvePreview = resolve;
+          }),
+        "interview.applyChange": () =>
+          anInterview({
+            current: WAITING,
+            questions: [updatedQ1],
+            items: [rewordedOwner, staffLogin],
+          }),
+      }
+    );
+
+    await openTrail(1);
+    await userEvent.click(
+      screen.getByRole("button", { name: copy.interview.changeAnswerName(Q1.text) })
+    );
+    await userEvent.click(screen.getByRole("radio", { name: "Me and my staff" }));
+    await userEvent.click(screen.getByRole("button", { name: copy.interview.previewChange }));
+
+    const workingStatus = await screen.findByText(copy.interview.workingOutChange);
+    expect(within(workingStatus).getByTestId("working")).toHaveAttribute("aria-hidden", "true");
+    expect(calls).toContainEqual({
+      path: "interview.previewChange",
+      input: {
+        id: 7,
+        questionId: Q1.id,
+        answer: { type: "choices", values: ["Me and my staff"] },
+      },
+    });
+
+    act(() => {
+      resolvePreview?.({
+        applied: false,
+        unchanged: false,
+        changeId: "change-1",
+        questionId: Q1.id,
+        answer: { type: "choices", values: ["Me and my staff"] },
+        diff: {
+          added: [{ section: "rules", text: staffLogin.text, phase: "day_one" }],
+          reworded: [
+            {
+              id: OWNER_ITEM.id,
+              section: "who",
+              before: OWNER_ITEM.text,
+              after: rewordedOwner.text,
+              source: "you",
+            },
+          ],
+          removed: [
+            { id: REMINDER_ITEM.id, section: "does", text: REMINDER_ITEM.text, source: "you" },
+          ],
+        },
+        uncovered: ["people.access"],
+        replacesWaiting: false,
+        asksFollowUp: false,
+      });
+    });
+
+    const previewHeading = await screen.findByRole("heading", {
+      name: copy.interview.previewTitle,
+    });
+    expect(previewHeading).toHaveFocus();
+    const previewRegion = screen.getByRole("region", { name: copy.interview.previewTitle });
+    expect(within(previewRegion).getByText(staffLogin.text)).toBeVisible();
+    expect(
+      within(previewRegion).getByText(
+        copy.interview.previewRewordedItem(OWNER_ITEM.text, rewordedOwner.text)
+      )
+    ).toBeVisible();
+    expect(within(previewRegion).getByText(REMINDER_ITEM.text)).toBeVisible();
+
+    await userEvent.click(screen.getByRole("button", { name: copy.interview.useNewAnswer }));
+
+    expect(
+      await screen.findByRole("button", { name: copy.interview.changeAnswerName(Q1.text) })
+    ).toHaveFocus();
+    expect(calls).toContainEqual({
+      path: "interview.applyChange",
+      input: { id: 7, changeId: "change-1" },
+    });
+    expect(screen.getByText("Me and my staff")).toBeVisible();
+    expect(within(plan(2)).getByText(staffLogin.text).closest("li")).toHaveTextContent(
+      copy.interview.tagNew
+    );
+    announced(
+      copy.interview.changeApplied({
+        added: [staffLogin.text],
+        reworded: [rewordedOwner.text],
+        removed: [REMINDER_ITEM.text],
+      })
+    );
+  });
+
+  it("discards the preview on Keep my old answer without applying", async () => {
+    const { calls } = setup(
+      anInterview({ current: WAITING, questions: [Q1], items: [OWNER_ITEM] }),
+      {
+        "interview.previewChange": () => ({
+          applied: false,
+          unchanged: false,
+          changeId: "change-2",
+          questionId: Q1.id,
+          answer: { type: "choices", values: ["Me and my staff"] },
+          diff: {
+            added: [{ section: "who", text: "Staff logins", phase: "day_one" }],
+            reworded: [],
+            removed: [],
+          },
+          uncovered: [],
+          replacesWaiting: false,
+          asksFollowUp: false,
+        }),
+      }
+    );
+
+    await openTrail(1);
+    await userEvent.click(
+      screen.getByRole("button", { name: copy.interview.changeAnswerName(Q1.text) })
+    );
+    await userEvent.click(screen.getByRole("radio", { name: "Me and my staff" }));
+    await userEvent.click(screen.getByRole("button", { name: copy.interview.previewChange }));
+    await screen.findByRole("heading", { name: copy.interview.previewTitle });
+
+    await userEvent.click(screen.getByRole("button", { name: copy.interview.keepOldAnswer }));
+
+    expect(
+      screen.getByRole("button", { name: copy.interview.changeAnswerName(Q1.text) })
+    ).toHaveFocus();
+    expect(calls.map((call) => call.path)).not.toContain("interview.applyChange");
+    expect(screen.getByText("Just me")).toBeVisible();
+  });
+
+  it("applies right away without a preview step when nothing in the plan would change", async () => {
+    const updatedQ1 = aQuestion({ ...Q1, answer: { type: "text", value: "Only myself" } });
+    const { calls } = setup(
+      anInterview({ current: WAITING, questions: [Q1], items: [OWNER_ITEM] }),
+      {
+        "interview.previewChange": () => ({
+          applied: true,
+          unchanged: true,
+          interview: anInterview({
+            current: WAITING,
+            questions: [updatedQ1],
+            items: [OWNER_ITEM],
+          }),
+        }),
+      }
+    );
+
+    await openTrail(1);
+    await userEvent.click(
+      screen.getByRole("button", { name: copy.interview.changeAnswerName(Q1.text) })
+    );
+    const editGroup = screen.getByRole("group", { name: Q1.text });
+    await userEvent.click(within(editGroup).getByRole("radio", { name: copy.interview.other }));
+    await userEvent.type(
+      within(editGroup).getByLabelText(copy.interview.otherLabel),
+      "Only myself"
+    );
+    await userEvent.click(screen.getByRole("button", { name: copy.interview.previewChange }));
+
+    expect(
+      await screen.findByRole("button", { name: copy.interview.changeAnswerName(Q1.text) })
+    ).toHaveFocus();
+    expect(screen.queryByRole("heading", { name: copy.interview.previewTitle })).toBeNull();
+    expect(calls.map((call) => call.path)).not.toContain("interview.applyChange");
+    announced(copy.interview.changeUnchanged);
+    expect(screen.getByText("Only myself")).toBeVisible();
+  });
+
+  it("asks for a fresh preview when applying a stale preview returns CONFLICT", async () => {
+    let previewCount = 0;
+    const { calls } = setup(
+      anInterview({ current: WAITING, questions: [Q1], items: [OWNER_ITEM] }),
+      {
+        "interview.previewChange": () => {
+          previewCount += 1;
+          return {
+            applied: false,
+            unchanged: false,
+            changeId: `change-${previewCount}`,
+            questionId: Q1.id,
+            answer: { type: "choices", values: ["Me and my staff"] },
+            diff: {
+              added: [{ section: "who", text: "Staff logins", phase: "day_one" }],
+              reworded: [],
+              removed: [],
+            },
+            uncovered: [],
+            replacesWaiting: false,
+            asksFollowUp: false,
+          };
+        },
+        "interview.applyChange": (input) => {
+          if (input.changeId === "change-1") {
+            throw new ApiFailure("CONFLICT", "Preview went stale");
+          }
+          return anInterview({
+            current: WAITING,
+            questions: [
+              aQuestion({ ...Q1, answer: { type: "choices", values: ["Me and my staff"] } }),
+            ],
+            items: [OWNER_ITEM, anItem({ id: 31, section: "who", text: "Staff logins" })],
+          });
+        },
+      }
+    );
+
+    await openTrail(1);
+    await userEvent.click(
+      screen.getByRole("button", { name: copy.interview.changeAnswerName(Q1.text) })
+    );
+    await userEvent.click(screen.getByRole("radio", { name: "Me and my staff" }));
+    await userEvent.click(screen.getByRole("button", { name: copy.interview.previewChange }));
+    await screen.findByRole("heading", { name: copy.interview.previewTitle });
+
+    await userEvent.click(screen.getByRole("button", { name: copy.interview.useNewAnswer }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(copy.interview.previewStale);
+    await userEvent.click(screen.getByRole("button", { name: copy.interview.refreshPreview }));
+    await screen.findByRole("button", { name: copy.interview.useNewAnswer });
+    await userEvent.click(screen.getByRole("button", { name: copy.interview.useNewAnswer }));
+
+    expect(
+      await screen.findByRole("button", { name: copy.interview.changeAnswerName(Q1.text) })
+    ).toHaveFocus();
+    expect(calls.filter((call) => call.path === "interview.previewChange")).toHaveLength(2);
+    expect(calls).toContainEqual({
+      path: "interview.applyChange",
+      input: { id: 7, changeId: "change-2" },
+    });
+  });
+
+  it("keeps the old answer and lets them try again when preview fails, and supports You decide", async () => {
+    const { calls } = setup(
+      anInterview({ current: WAITING, questions: [Q1], items: [OWNER_ITEM] }),
+      {
+        "interview.previewChange": () => {
+          throw new ApiFailure("SERVICE_UNAVAILABLE", "The model run failed");
+        },
+      }
+    );
+
+    await openTrail(1);
+    await userEvent.click(
+      screen.getByRole("button", { name: copy.interview.changeAnswerName(Q1.text) })
+    );
+    await userEvent.click(screen.getByRole("radio", { name: "Me and my staff" }));
+    await userEvent.click(screen.getByRole("button", { name: copy.interview.previewChange }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(copy.interview.changeFailed);
+    expect(screen.getByRole("radio", { name: "Me and my staff" })).toBeChecked();
+
+    const editForm = screen.getByRole("heading", { name: Q1.text }).closest("form");
+    if (!editForm) throw new Error("expected edit form");
+    await userEvent.click(within(editForm).getByRole("button", { name: copy.interview.youDecide }));
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        path: "interview.previewChange",
+        input: { id: 7, questionId: Q1.id, answer: { type: "you_decide" } },
+      })
+    );
+  });
+});
