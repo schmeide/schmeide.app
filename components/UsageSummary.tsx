@@ -12,10 +12,12 @@ type Props = {
   readonly time?: TimeTotals;
   // When the build that is running now started: its time is added, and keeps counting.
   readonly runningSince?: Date | null;
+  // Admin views show raw token counts alongside reported cost; customer pages show dollars only.
+  readonly showTokens?: boolean;
 };
 
 // What the project, or in the admin area a business, has cost so far.
-export function UsageSummary({ usage, time, runningSince = null }: Props) {
+export function UsageSummary({ usage, time, runningSince = null, showTokens = false }: Props) {
   const now = useNow(runningSince !== null);
   const running = runningSince ? Math.max(0, now - runningSince.getTime()) : 0;
   return (
@@ -46,14 +48,15 @@ export function UsageSummary({ usage, time, runningSince = null }: Props) {
             </div>
           </>
         )}
-        {TOKEN_FIELDS.map((field) => (
-          <div key={field}>
-            <dt>{copy.project.usage[field]}</dt>
-            <dd>{formatTokens(usage[field])}</dd>
-          </div>
-        ))}
+        {showTokens &&
+          TOKEN_FIELDS.map((field) => (
+            <div key={field}>
+              <dt>{copy.project.usage[field]}</dt>
+              <dd>{formatTokens(usage[field])}</dd>
+            </div>
+          ))}
         <div>
-          <dt>{copy.project.usage.costUsd}</dt>
+          <dt>{showTokens ? copy.project.usage.costUsd : copy.project.usage.customerCost}</dt>
           <dd>{formatCost(usage.costUsd)}</dd>
         </div>
       </dl>

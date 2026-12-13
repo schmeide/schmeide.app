@@ -471,7 +471,8 @@ describe("ProjectPage", () => {
     expect(link).toHaveAttribute("href", "http://localhost:8100");
     expect(link).toHaveAttribute("target", "_blank");
     expect(screen.getByText("$0.42")).toBeInTheDocument();
-    expect(screen.getByText("1,200")).toBeInTheDocument();
+    expect(screen.queryByText("1,200")).not.toBeInTheDocument();
+    expect(screen.queryByText(copy.project.usage.inputTokens)).not.toBeInTheDocument();
     expect(screen.getByText("6 min 40 s")).toBeInTheDocument();
     expect(screen.getByText("4 min 10 s")).toBeInTheDocument();
     const frame = screen.getByTitle(copy.project.designer.frameTitle("Invoices"));

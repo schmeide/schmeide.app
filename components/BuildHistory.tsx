@@ -56,7 +56,14 @@ function PastBuildItem({ build }: { readonly build: PastBuild }) {
         )}
         <span>
           <span className={stepStyles.muted}>{copy.project.history.cost}</span>{" "}
-          {formatCost(build.costUsd)}
+          {build.charged === false
+            ? copy.project.history.notCharged
+            : formatCost(
+                build.chargedUsd ??
+                  (build.status === "running"
+                    ? (build.runningCostUsd ?? build.costUsd)
+                    : build.costUsd)
+              )}
         </span>
       </p>
       {build.status === "failed" && build.error && (
