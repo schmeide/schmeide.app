@@ -96,6 +96,14 @@ const defaultSupportHandlers: Handlers = {
   "support.notice": () => null,
   "support.sendHelp": () => ({ id: 1, createdAt: at }),
   "support.recordUnbuildable": () => ({ id: 1, createdAt: at }),
+  "projects.estimateChange": () => ({
+    minutesLow: 1,
+    minutesHigh: 3,
+    costLowUsd: 0.15,
+    costHighUsd: 0.55,
+    sampleSize: 0,
+    basis: "baseline" as const,
+  }),
 };
 
 export const defaultEmailPreferences = (

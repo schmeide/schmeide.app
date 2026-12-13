@@ -108,3 +108,22 @@
 .need {
   white-space: pre-wrap;
 }
+
+@media print {
+  .step {
+    margin-top: 0;
+    padding: 0;
+    background: transparent;
+    border-radius: 0;
+    animation: none;
+  }
+
+  .actions {
+    display: none;
+  }
+
+  .spec {
+    padding: 0;
+    background: transparent;
+  }
+}

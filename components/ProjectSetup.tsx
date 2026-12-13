@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { copy } from "../data/copy";
-import type { Build, Project } from "../trpc";
+import type { Build, BuildEstimate, Project, SpecSections } from "../trpc";
 import { appName } from "../utils/appName";
 import { BuildStep } from "./BuildStep";
 import { ChangeForm } from "./ChangeForm";
@@ -17,7 +17,9 @@ import styles from "./ProjectSetup.module.css";
 type Props = {
   readonly project: Project;
   readonly latestBuild: Build | null;
+  readonly specSections: SpecSections | null;
   readonly specFailed: Project["specError"];
+  readonly estimate: BuildEstimate | null;
   readonly request: string;
   readonly onRequestChange: (request: string) => void;
   readonly onStop: () => void;
@@ -27,15 +29,26 @@ type Props = {
 export function ProjectSetup({
   project,
   latestBuild,
+  specSections,
   specFailed,
+  estimate,
   request,
   onRequestChange,
   onStop,
 }: Props) {
   // Changing the requests of a ready spec goes back to the first step.
   const [editing, setEditing] = useState(false);
+  const [focusPlanItemId, setFocusPlanItemId] = useState<number | null>(null);
   const describing = project.status === "draft" || (project.status === "spec_ready" && editing);
   const building = project.status === "building" || project.status === "failed";
+  const handleEditingChange = (next: boolean) => {
+    setEditing(next);
+    if (!next) setFocusPlanItemId(null);
+  };
+  const handleFixItem = (planItemId: number) => {
+    setFocusPlanItemId(planItemId);
+    setEditing(true);
+  };
 
   return (
     <>
@@ -44,8 +57,10 @@ export function ProjectSetup({
         <DescribeStep
           project={project}
           editing={editing}
-          onEditingChange={setEditing}
+          onEditingChange={handleEditingChange}
           specFailed={specFailed}
+          focusPlanItemId={focusPlanItemId}
+          onFocusPlanItemConsumed={() => setFocusPlanItemId(null)}
         />
       ) : building ? (
         latestBuild && (
@@ -61,7 +76,17 @@ export function ProjectSetup({
           />
         )
       ) : (
-        <SpecStep project={project} onChangeFeatures={() => setEditing(true)} />
+        <SpecStep
+          project={project}
+          specSections={specSections}
+          specError={specFailed}
+          estimate={estimate}
+          onChangeFeatures={() => {
+            setFocusPlanItemId(null);
+            setEditing(true);
+          }}
+          onFixItem={handleFixItem}
+        />
       )}
       {project.status === "failed" && (
         <section aria-labelledby="retry" className={stepStyles.step}>

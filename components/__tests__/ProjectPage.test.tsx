@@ -9,6 +9,8 @@ import { Routes } from "../Routes";
 import {
   aBuild,
   anEvent,
+  anInterview,
+  anItem,
   aSummary,
   aProject,
   ApiFailure,
@@ -1628,5 +1630,53 @@ describe("ProjectPage, the version being worked on", () => {
     expect(await screen.findByText(copy.project.release.promoteRequest)).toBeVisible();
     expect(screen.getByText(copy.project.release.askedBy("Demo owner"))).toBeVisible();
     expect(screen.queryByText("server words")).toBeNull();
+  });
+});
+
+describe("ProjectPage spec review", () => {
+  it("shows structured spec sections, estimate, and jumps to the linked plan item on Fix this", async () => {
+    const invoiceItem = anItem({ id: 21, section: "does", text: "Create an invoice" });
+    const laterItem = anItem({
+      id: 22,
+      section: "does",
+      text: "Send reminders",
+      phase: "later",
+    });
+    const specSections = {
+      whatItDoes: [{ text: "Create an invoice", planItemId: 21 }],
+      screens: [],
+      whatItKeeps: [],
+      whoUsesIt: [],
+      later: [{ text: "Send reminders", planItemId: 22 }],
+    };
+    const estimate = {
+      minutesLow: 3,
+      minutesHigh: 5,
+      costLowUsd: 0.6,
+      costHighUsd: 1.0,
+      sampleSize: 0,
+      basis: "baseline" as const,
+    };
+    renderWithApi(
+      <ProjectPage id={7} />,
+      projectServer({
+        project: aProject({ status: "spec_ready", spec: "## What it does\n- Create an invoice" }),
+        specSections,
+        estimate,
+        interview: anInterview({ items: [invoiceItem, laterItem], finished: true }),
+      })
+    );
+
+    expect(await screen.findByText("About 3 to 5 minutes and about $0.60 to $1.00.")).toBeVisible();
+    await userEvent.click(
+      screen.getByRole("button", { name: copy.project.specFixItemName("Create an invoice") })
+    );
+
+    // Jumps back to the interview plan and focuses that specific item's control.
+    const rewordButton = await screen.findByRole("button", {
+      name: copy.interview.rewordName("Create an invoice"),
+    });
+    expect(document.getElementById("plan-item-21")).not.toBeNull();
+    await waitFor(() => expect(rewordButton).toHaveFocus());
   });
 });

@@ -287,6 +287,9 @@ type PlanProps = {
   readonly busy: boolean;
   // Says what an edit changed; `added` is an item the person put in, which no answer added.
   readonly onChange: (said: string, added?: number) => void;
+  // When jumping from a line on the spec back to its plan item (#51), focus and scroll to it.
+  readonly focusPlanItemId?: number | null;
+  readonly onFocusPlanItemConsumed?: () => void;
 };
 
 // How long a removed item can be put back; it waits while its Undo has focus.
@@ -295,7 +298,16 @@ const UNDO_MS = 10_000;
 // The plan the answers are building: four sections, each with how complete it is. While the
 // interview is open each item can be reworded, removed or moved to later, and each section added
 // to. No model is asked; the interviewer reads the plan on its next turn.
-function Plan({ projectId, interview, fresh, editable, busy, onChange }: PlanProps) {
+function Plan({
+  projectId,
+  interview,
+  fresh,
+  editable,
+  busy,
+  onChange,
+  focusPlanItemId = null,
+  onFocusPlanItemConsumed,
+}: PlanProps) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const refresh = useRefreshProjects();
@@ -334,6 +346,18 @@ function Plan({ projectId, interview, fresh, editable, busy, onChange }: PlanPro
 
   const itemControl = (id: number) => `${prefix}-item-${id}`;
   const addControl = (section: string) => `${prefix}-add-${section}`;
+  useEffect(() => {
+    if (focusPlanItemId === null || !editable) return;
+    const itemElement = document.getElementById(`plan-item-${focusPlanItemId}`);
+    if (itemElement) {
+      itemElement.scrollIntoView?.({ block: "center" });
+    }
+    const control = document.getElementById(`${prefix}-item-${focusPlanItemId}`);
+    if (control instanceof HTMLButtonElement && !control.disabled) {
+      control.focus();
+      onFocusPlanItemConsumed?.();
+    }
+  }, [focusPlanItemId, editable, interview.items, onFocusPlanItemConsumed, prefix]);
   // The edits return the item, not the interview, so the plan is patched in place.
   const patch = (change: (items: Interview["items"]) => Interview["items"]) => {
     queryClient.setQueryData(
@@ -502,7 +526,7 @@ function Plan({ projectId, interview, fresh, editable, busy, onChange }: PlanPro
             {items.length ? (
               <ul>
                 {items.map((item, index) => (
-                  <li key={item.id}>
+                  <li key={item.id} id={`plan-item-${item.id}`}>
                     {rewording === item.id ? (
                       <>
                         <AnswerForm
@@ -935,6 +959,8 @@ type Props = {
   readonly onEditingChange: (editing: boolean) => void;
   readonly onWriteMyself: () => void;
   readonly specFailed: Project["specError"];
+  readonly focusPlanItemId?: number | null;
+  readonly onFocusPlanItemConsumed?: () => void;
 };
 
 // Describes the app by answering questions: one question at a time on one side, and the plan the
@@ -946,6 +972,8 @@ export function InterviewStep({
   onEditingChange,
   onWriteMyself,
   specFailed,
+  focusPlanItemId = null,
+  onFocusPlanItemConsumed,
 }: Props) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
@@ -1143,7 +1171,13 @@ export function InterviewStep({
                 onRestart={onRestart}
               />
             )}
-            {reviewing && <p className={stepStyles.warning}>{copy.interview.discardWarning}</p>}
+            {reviewing && (
+              <p className={stepStyles.warning}>
+                {project.specSections
+                  ? copy.interview.editSpecInPlaceNote
+                  : copy.interview.discardWarning}
+              </p>
+            )}
             {!started && !thinking && (
               <>
                 <p>{copy.interview.intro}</p>
@@ -1228,6 +1262,8 @@ export function InterviewStep({
           editable={open}
           busy={busy}
           onChange={onPlanChange}
+          focusPlanItemId={focusPlanItemId}
+          onFocusPlanItemConsumed={onFocusPlanItemConsumed}
         />
       </div>
       {interview.questions.length > 0 && (
