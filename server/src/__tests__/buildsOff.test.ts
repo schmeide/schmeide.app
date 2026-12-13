@@ -84,6 +84,7 @@ describe("with builds off", () => {
       "projects.rollBack",
       "projects.workFrom",
       "projects.bringBack",
+      "projects.updateTemplate",
     ])
       expect(
         await callApi(app, procedure, { id: project.id, version: 1 }, owner.cookie)

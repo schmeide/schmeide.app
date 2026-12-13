@@ -8,6 +8,7 @@ import {
   buildDependencies,
   buildEvents,
   builds,
+  projects,
   usage,
   users,
   type Build,
@@ -19,6 +20,7 @@ import {
   projectIdSchema,
 } from "../db/schema.ts";
 import { NotFoundError } from "./errors.ts";
+import { isValidSha } from "./templateUpdate.ts";
 import {
   SCHMEIDE_OWN_KINDS,
   customerPriceFor,
@@ -190,6 +192,12 @@ export const finishBuild = async (
     })
     .where(eq(builds.id, buildId))
     .returning();
+  if (status === "passed" && build.kind === "template" && isValidSha(build.templateSha)) {
+    await db
+      .update(projects)
+      .set({ templateSha: build.templateSha })
+      .where(eq(projects.id, build.projectId));
+  }
   return build;
 };
 

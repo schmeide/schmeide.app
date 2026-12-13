@@ -1229,6 +1229,18 @@ export const copy = {
     retryBuildTitle: "3. Build, another try",
     changeRequestLabel: "What you asked for:",
     siteChangeRequest: "Update the page title and icon.",
+    templateUpdate: {
+      title: "App template",
+      intro:
+        "A newer version of the app template is available. Updating keeps your app's own features and changes, runs all checks, and puts the result on the version being worked on for you to review before going live.",
+      button: "Update to the latest template",
+      updating: "Starting template update…",
+      running: "A template update is running now.",
+      queued: "A template update is queued and will run next.",
+      started:
+        "Template update queued. Your app will update on the version being worked on once checks pass.",
+      request: "Update to the latest app template",
+    },
     buildStatus: {
       queued: "Waiting",
       running: "Building now",

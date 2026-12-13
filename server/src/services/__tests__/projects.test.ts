@@ -46,9 +46,11 @@ import {
   slugify,
   stopProject,
   suggestName,
+  TEMPLATE_UPDATE_REQUEST,
   testDbPort,
   transcriptsDir,
   transition,
+  updateProjectTemplate,
   workFromVersion,
   type Deps,
 } from "../projects.ts";
@@ -1509,6 +1511,108 @@ describe("structured spec sections and build estimates (#81)", () => {
       expect(change.estimate!.costLowUsd).toBeGreaterThan(0);
     } finally {
       await finishBuild(db, change.id);
+    }
+  });
+
+  it("updates an app to the latest template, moving templateSha only when the build passes (#213)", async () => {
+    const { deps, workflows } = fakeWorkflows();
+    const oldSha = "1".repeat(40);
+    const newSha = "2".repeat(40);
+    const project = await createProject(db, {
+      name: `tpl-update ${randomUUID()}`,
+      tenantId: DEMO_TENANT_ID,
+    });
+    await transition(db, project.id, ["draft"], { status: "live", templateSha: oldSha });
+
+    // Behind: available for owner/admin, hidden for non-owner (`canUpdateTemplate: false`).
+    const behind = await getProject(db, project.id, {
+      latestTemplateSha: newSha,
+      canUpdateTemplate: true,
+    });
+    expect(behind.templateUpdateAvailable).toBe(true);
+    expect(behind.latestTemplateSha).toBe(newSha);
+
+    const hiddenForEditor = await getProject(db, project.id, {
+      latestTemplateSha: newSha,
+      canUpdateTemplate: false,
+    });
+    expect(hiddenForEditor.templateUpdateAvailable).toBe(false);
+
+    // Up to date: not available and updateProjectTemplate refuses with ConflictError.
+    const current = await getProject(db, project.id, { latestTemplateSha: oldSha });
+    expect(current.templateUpdateAvailable).toBe(false);
+    await expect(
+      updateProjectTemplate(deps, { id: project.id, latestTemplateSha: oldSha })
+    ).rejects.toBeInstanceOf(ConflictError);
+
+    // Failed template update leaves templateSha on oldSha.
+    const failedRun = await updateProjectTemplate(deps, {
+      id: project.id,
+      latestTemplateSha: newSha,
+    });
+    expect(failedRun.build).toMatchObject({
+      kind: "template",
+      status: "running",
+      request: TEMPLATE_UPDATE_REQUEST,
+      templateSha: newSha,
+    });
+    expect(workflows.start).toHaveBeenCalledWith(
+      "buildWorkflow",
+      expect.objectContaining({ args: [project.id, failedRun.build.id, "template"] })
+    );
+    // Refuses a duplicate template update while one is already running.
+    await expect(
+      updateProjectTemplate(deps, { id: project.id, latestTemplateSha: newSha })
+    ).rejects.toBeInstanceOf(ConflictError);
+
+    await finishBuild(db, failedRun.build.id, "make test failed");
+    await transition(db, project.id, ["building"], { status: "failed" });
+    expect((await findProject(db, project.id)).templateSha).toBe(oldSha);
+
+    // Passing template update moves templateSha to newSha.
+    const passedRun = await updateProjectTemplate(deps, {
+      id: project.id,
+      latestTemplateSha: newSha,
+    });
+    try {
+      await finishBuild(db, passedRun.build.id);
+      await transition(db, project.id, ["building"], { status: "live" });
+    } finally {
+      if ((await getBuild(db, passedRun.build.id)).status === "running") {
+        await finishBuild(db, passedRun.build.id, "cleanup");
+      }
+    }
+    expect((await findProject(db, project.id)).templateSha).toBe(newSha);
+    expect(
+      (await getProject(db, project.id, { latestTemplateSha: newSha })).templateUpdateAvailable
+    ).toBe(false);
+  });
+
+  it("queues a template update behind a running change and refuses duplicate queued updates (#213)", async () => {
+    const { deps } = fakeWorkflows();
+    const newSha = "3".repeat(40);
+    const project = await createProject(db, {
+      name: `tpl-queue ${randomUUID()}`,
+      tenantId: DEMO_TENANT_ID,
+    });
+    await transition(db, project.id, ["draft"], { status: "live", templateSha: null });
+
+    const active = await requestChange(deps, { id: project.id, request: "Add a search box" });
+    try {
+      const queued = await updateProjectTemplate(deps, {
+        id: project.id,
+        latestTemplateSha: newSha,
+      });
+      expect(queued.build).toMatchObject({
+        kind: "template",
+        status: "queued",
+        templateSha: newSha,
+      });
+      await expect(
+        updateProjectTemplate(deps, { id: project.id, latestTemplateSha: newSha })
+      ).rejects.toBeInstanceOf(ConflictError);
+    } finally {
+      await finishBuild(db, active.build.id);
     }
   });
 });

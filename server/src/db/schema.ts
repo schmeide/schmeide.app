@@ -107,6 +107,9 @@ export const projects = pgTable(
     // SCHMEIDE_RUNNER=kubernetes: the first label of production's address on the apps domain,
     // <slug>-<6 random>, chosen on the first deploy (docs/stage2.md, "Previews and domains").
     host: varchar("host", { length: 63 }).unique(),
+    // The commit of schmeide/template the app was created from or last updated to (#213).
+    // Null when unknown (for example, an older app whose first commit could not be matched).
+    templateSha: text("template_sha"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
@@ -131,6 +134,7 @@ export const buildKind = pgEnum("build_kind", [
   "discard",
   "rollback",
   "branch",
+  "template",
 ]);
 // What became of a passed build's work: put live on production, or thrown away from staging.
 // Null while it is on staging only. It is history ("was promoted"), not what is live now: after a
@@ -178,6 +182,9 @@ export const builds = pgTable(
     // A `change` build started by "Bring this change back" (#231): the version number whose
     // request and diff against its parent are passed to the builder as read-only reference.
     fromVersion: integer("from_version"),
+    // A `template` build's target commit of schmeide/template (#213). Moved onto
+    // `projects.template_sha` only once the build passes.
+    templateSha: text("template_sha"),
     // Cost and time estimate computed when the build was created (#81), for comparing with actuals.
     estimate: jsonb("estimate").$type<BuildEstimate | null>(),
     // Whether the customer is billed for this build, and the frozen customer price in US dollars

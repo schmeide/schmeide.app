@@ -3,6 +3,7 @@ import { useRef, useState, type FormEvent } from "react";
 
 import { copy } from "../data/copy";
 import { useRefreshProjects, useTRPC, type Build, type Project } from "../trpc";
+import { requestText } from "./BuildStep";
 import { ErrorNote } from "./ErrorNote";
 import { Working } from "./Working";
 
@@ -42,9 +43,7 @@ function QueuedChange({ build, position }: { readonly build: Build; readonly pos
     <li className={styles.item}>
       {draft === null ? (
         <>
-          <p className={styles.request}>
-            {build.kind === "site" ? copy.project.siteChangeRequest : build.request}
-          </p>
+          <p className={styles.request}>{requestText(build)}</p>
           <div className={stepStyles.actions}>
             {build.kind === "change" && (
               <button

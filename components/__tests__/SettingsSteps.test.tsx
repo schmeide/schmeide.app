@@ -318,3 +318,68 @@ describe("CopiesStep", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(copy.project.copies.failed);
   });
 });
+
+describe("TemplateUpdateStep (#213)", () => {
+  it("stays hidden in Settings and overview when the app is up to date", async () => {
+    renderWithApi(
+      <ProjectPage id={7} view="settings" />,
+      projectServer({
+        project: liveProject,
+        latestBuild: passedBuild,
+        hasBeenLive: true,
+        templateUpdateAvailable: false,
+      })
+    );
+
+    await screen.findByRole("region", { name: copy.project.name.title });
+    expect(screen.queryByRole("button", { name: copy.project.templateUpdate.button })).toBeNull();
+  });
+
+  it("shows Update to the latest template when behind and queues the template update cleanly", async () => {
+    const calls = renderWithApi(
+      <ProjectPage id={7} view="settings" />,
+      projectServer({
+        project: liveProject,
+        latestBuild: passedBuild,
+        hasBeenLive: true,
+        templateUpdateAvailable: true,
+        latestTemplateSha: "b".repeat(40),
+      })
+    );
+
+    const section = await screen.findByRole("region", {
+      name: copy.project.templateUpdate.title,
+    });
+    const button = within(section).getByRole("button", {
+      name: copy.project.templateUpdate.button,
+    });
+    expect(document.querySelectorAll('[data-variant="primary"]')).toHaveLength(0);
+
+    await userEvent.click(button);
+
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        path: "projects.updateTemplate",
+        input: { id: 7 },
+      })
+    );
+    expect(await within(section).findByText(copy.project.templateUpdate.started)).toBeVisible();
+  });
+
+  it("shows the template update action on the project overview page when behind", async () => {
+    renderWithApi(
+      <ProjectPage id={7} view="overview" />,
+      projectServer({
+        project: liveProject,
+        latestBuild: passedBuild,
+        hasBeenLive: true,
+        templateUpdateAvailable: true,
+        latestTemplateSha: "b".repeat(40),
+      })
+    );
+
+    expect(
+      await screen.findByRole("button", { name: copy.project.templateUpdate.button })
+    ).toBeVisible();
+  });
+});

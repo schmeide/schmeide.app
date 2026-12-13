@@ -329,4 +329,9 @@ describe("BuildStep for a first build", () => {
     renderBuild({ kind: "branch", request: "" });
     expect(screen.getByText(copy.project.release.branchRequest)).toBeInTheDocument();
   });
+
+  it("shows the template update label for a template build", () => {
+    renderBuild({ kind: "template", request: "" });
+    expect(screen.getByText(copy.project.templateUpdate.request)).toBeInTheDocument();
+  });
 });

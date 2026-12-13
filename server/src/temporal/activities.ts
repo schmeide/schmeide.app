@@ -109,6 +109,13 @@ import {
 import type { DesignPoint } from "../services/designSpace.ts";
 import { chooseShapes, parseShapeList, shapesPrompt } from "../services/shapes.ts";
 import {
+  PLATFORM_FILES,
+  detectWorkspaceTemplateSha,
+  isValidSha,
+  prepareTemplateDiff,
+  templateUpdatePrompt,
+} from "../services/templateUpdate.ts";
+import {
   REVIEW_JSON_SCHEMA,
   noBrowser,
   parseReview,
@@ -293,14 +300,7 @@ export type Hosting = {
   readonly frameAncestors?: string;
 };
 
-// The files the platform owns in every app (schmeide/template AGENTS.md): the images are always
-// built with the template's, whatever the builder did to them.
-export const PLATFORM_FILES = [
-  "frontend/Dockerfile",
-  "backend/Dockerfile",
-  "frontend/nginx.conf",
-  ".dockerignore",
-] as const;
+export { PLATFORM_FILES };
 
 // A full commit id, as `git rev-parse HEAD` prints it. Nothing else is ever handed to git as one.
 // Which of a project's database copies, newest first, the keep rule drops: all but the last
@@ -1520,11 +1520,22 @@ export const createActivities = (
       config.dataDir,
       buildId
     );
+    const clonedHead = await run("git", ["rev-parse", "HEAD"], {
+      cwd: dir,
+      env: projectEnv(project, config.dataDir),
+    });
+    const templateSha = clonedHead.code === 0 ? clonedHead.output.trim() : null;
     await rm(join(dir, ".git"), { recursive: true, force: true });
     await keepShapes(project, buildId, dir);
     await mustRun(project, "git", ["init", "-q", "-b", branch], dir);
     await mustRun(project, "git", ["add", "-A"], dir);
-    await mustRun(project, "git", ["commit", "-q", "-m", "start from the schmeide template"], dir);
+    const commitMessage = isValidSha(templateSha)
+      ? `start from the schmeide template\n\nTemplate-Commit: ${templateSha}`
+      : "start from the schmeide template";
+    await mustRun(project, "git", ["commit", "-q", "-m", commitMessage], dir);
+    if (isValidSha(templateSha)) {
+      await db.update(projects).set({ templateSha }).where(eq(projects.id, project.id));
+    }
   };
 
   // The page title, icon, privacy notice and footer, written into the app in `workspace` and
@@ -2695,7 +2706,7 @@ export const createActivities = (
       .where(eq(builds.id, buildId));
 
   // A version is a passed build with a commit of its own. promote and discard move a copy.
-  const VERSION_KINDS = ["initial", "change", "site"] as const;
+  const VERSION_KINDS = ["initial", "change", "site", "template"] as const;
 
   const versionRef = (version: number) => `refs/schmeide/versions/${version}`;
 
@@ -3004,6 +3015,18 @@ export const createActivities = (
           false
         );
         await recordBaseCommit(project, buildId, await headOf(project));
+        if (project.templateSha === null) {
+          const localTemplate = !config.template.includes(":")
+            ? resolve(config.dataDir, config.template)
+            : undefined;
+          const detected = await detectWorkspaceTemplateSha(workspace, localTemplate);
+          if (detected) {
+            await db
+              .update(projects)
+              .set({ templateSha: detected })
+              .where(and(eq(projects.id, project.id), isNull(projects.templateSha)));
+          }
+        }
         return;
       }
       await event(buildId, "step", "Copying the template into a fresh workspace");
@@ -3086,6 +3109,8 @@ export const createActivities = (
           "step",
           "Acceptance: the checks could not be written, so this build goes on without new ones"
         );
+      // A template update does not change product features: keep existing acceptance checks.
+      if (build.kind === "template" && kept) return keeping(kept.plan);
       // A change to an app that has checks adds its own, once: a retried build keeps them.
       if (build.kind === "change" && kept) {
         if (plannedBy(kept.plan, buildId)) return keeping(kept.plan);
@@ -3257,6 +3282,36 @@ export const createActivities = (
             })()
           : undefined;
       const task = async () => {
+        if (build.kind === "template") {
+          const workspacePath = config.runner ? undefined : workspaceOf(project);
+          const prepared = await prepareTemplateDiff({
+            templateUrl: config.template,
+            dataDir: config.dataDir,
+            fromSha: project.templateSha,
+            toSha: build.templateSha,
+            workspacePath,
+            platformFiles: PLATFORM_FILES,
+          });
+          if (prepared.fromSha && project.templateSha === null) {
+            await db
+              .update(projects)
+              .set({ templateSha: prepared.fromSha })
+              .where(and(eq(projects.id, project.id), isNull(projects.templateSha)));
+          }
+          if (build.templateSha !== prepared.toSha) {
+            await db
+              .update(builds)
+              .set({ templateSha: prepared.toSha })
+              .where(eq(builds.id, build.id));
+          }
+          return templateUpdatePrompt({
+            fromSha: prepared.fromSha,
+            toSha: prepared.toSha,
+            diff: prepared.diff,
+            truncated: prepared.truncated,
+            platformFiles: PLATFORM_FILES,
+          });
+        }
         const prompt = buildPrompt(
           runKind,
           project.spec ?? "",

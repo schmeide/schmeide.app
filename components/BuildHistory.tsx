@@ -32,7 +32,7 @@ function PastFeatures({ build }: { readonly build: PastBuild }) {
 }
 
 // The builds a tester may have followed checks in: those that built a version of the app.
-const TESTED_KINDS: readonly PastBuild["kind"][] = ["initial", "change"];
+const TESTED_KINDS: readonly PastBuild["kind"][] = ["initial", "change", "template"];
 
 function PastBuildItem({ build }: { readonly build: PastBuild }) {
   const [featuresOpen, setFeaturesOpen] = useState(false);
