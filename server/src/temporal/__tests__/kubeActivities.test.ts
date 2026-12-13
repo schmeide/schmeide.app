@@ -181,6 +181,7 @@ const fakeForgejo = (root: string) => {
         return undefined;
       }
     },
+    archiveZip: async () => undefined,
     remote: (org: string, repo: string) => ({ url: bare(org, repo), env: {} }),
     sshRemote: (org: string, repo: string) => `ssh://forgejo/${org}/${repo}.git`,
   } satisfies Forgejo;

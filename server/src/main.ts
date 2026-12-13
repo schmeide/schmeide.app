@@ -42,6 +42,7 @@ import {
 } from "./services/blobStore.ts";
 import { createFileReader } from "./services/fileReader.ts";
 import { createBlobFileStore, createLocalFileStore } from "./services/fileStore.ts";
+import { createForgejo } from "./services/forgejo.ts";
 import { createInterviewer, createReadBackWriter } from "./services/interviewer.ts";
 import { failOrphanedBuilds } from "./services/projects.ts";
 import { createResourceReader } from "./services/resources.ts";
@@ -294,6 +295,15 @@ const startWorker = async () => {
 
 const startApi = (authConfig: AuthConfig) => {
   const providers = enabledProviders(authConfig);
+  const apiForgejo =
+    runner?.forgejo ??
+    (parseRunner(env.SCHMEIDE_RUNNER) === "kubernetes" && env.SCHMEIDE_FORGEJO_TOKEN
+      ? createForgejo({
+          url: env.SCHMEIDE_FORGEJO_URL ?? "http://forgejo-http.forgejo.svc.cluster.local:3000",
+          sshUrl: env.SCHMEIDE_FORGEJO_SSH ?? "ssh://git@forgejo-ssh.forgejo.svc.cluster.local",
+          token: env.SCHMEIDE_FORGEJO_TOKEN,
+        })
+      : undefined);
   const app = buildApp(
     {
       ...deps,
@@ -305,6 +315,7 @@ const startApi = (authConfig: AuthConfig) => {
       websiteReader: createWebsiteReader({ ...config, model: config.websiteModel }),
       resources: createResourceReader(config.dataDir),
       dataDir: config.dataDir,
+      forgejo: apiForgejo,
       auth: createAuth(db, authConfig),
       providers,
       designTeam: config.designTeam,

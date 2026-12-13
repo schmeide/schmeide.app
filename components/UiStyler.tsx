@@ -387,11 +387,6 @@ export function UiStyler({
           {mode === "setup" ? copy.project.styler.setupNote : copy.project.look.note}
         </p>
 
-        {state.mode === "chosen" && !isSaving && !saveError && (
-          <p className={styles.statusNote}>
-            {mode === "setup" ? copy.project.styler.savedSetup : copy.project.styler.savedLive}
-          </p>
-        )}
         {state.mode === "skipped" && mode === "setup" && (
           <p className={stepStyles.muted}>{copy.project.styler.skipped}</p>
         )}
@@ -410,6 +405,11 @@ export function UiStyler({
             <button type="button" onClick={() => dispatch({ type: "SKIP" })} disabled={isSaving}>
               {copy.project.styler.youDecide}
             </button>
+          )}
+          {state.mode === "chosen" && !isSaving && !saveError && (
+            <span className={styles.statusNote} aria-live="polite">
+              {mode === "setup" ? copy.project.styler.savedSetup : copy.project.styler.savedLive}
+            </span>
           )}
         </div>
       </div>

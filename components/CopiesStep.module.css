@@ -1,0 +1,12 @@
+.status {
+  color: var(--color-muted);
+}
+
+.error {
+  margin-top: var(--space-s);
+}
+
+.note {
+  margin-bottom: 0;
+  color: var(--color-muted);
+}
