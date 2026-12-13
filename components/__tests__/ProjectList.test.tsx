@@ -2,7 +2,13 @@ import { screen, within } from "@testing-library/react";
 
 import { copy } from "../../data/copy";
 import { ProjectList } from "../ProjectList";
-import { aListedProject, aUsageSummary, ApiFailure, renderWithApi } from "./fakeApi";
+import {
+  aListedProject,
+  aSecurityNotice,
+  aUsageSummary,
+  ApiFailure,
+  renderWithApi,
+} from "./fakeApi";
 
 const CHANGE_TIME = new Date("2026-12-10T14:30:00Z");
 
@@ -358,5 +364,72 @@ describe("ProjectList", () => {
       .getByRole("link", { name: "Dismissed App" })
       .closest("article") as HTMLElement;
     expect(within(dismissedCard).queryByText(copy.list.movingOverLabel)).toBeNull();
+  });
+
+  it("shows a security notice banner listing only the business's affected apps and guidance", async () => {
+    renderWithApi(<ProjectList />, {
+      "projects.list": () => [aListedProject({ id: 2, name: "Recipes", status: "live" })],
+      "projects.securityNotices": () => [
+        aSecurityNotice({
+          title: "Uploaded receipt download window",
+          summary: "A file helper allowed unauthenticated downloads for 6 hours.",
+          dataAffected: "Uploaded receipts.",
+          actionsTaken: "Updated the file helper and restarted affected apps.",
+          ownerGuidance: "Review your receipts and tell your customers if required.",
+          affectedApps: [
+            {
+              projectId: 2,
+              projectName: "Recipes",
+              keptData: ["Customer emails", "Delivery addresses"],
+            },
+            {
+              projectId: null,
+              projectName: "Old Catering Form",
+              keptData: [],
+            },
+          ],
+        }),
+      ],
+    });
+
+    const noticeRegion = await screen.findByRole("region", {
+      name: copy.list.securityNotices.title,
+    });
+    expect(within(noticeRegion).getByText("Uploaded receipt download window")).toBeVisible();
+    expect(
+      within(noticeRegion).getByText("A file helper allowed unauthenticated downloads for 6 hours.")
+    ).toBeVisible();
+    expect(within(noticeRegion).getByText("Uploaded receipts.")).toBeVisible();
+    expect(
+      within(noticeRegion).getByText("Updated the file helper and restarted affected apps.")
+    ).toBeVisible();
+    expect(
+      within(noticeRegion).getByText("Review your receipts and tell your customers if required.")
+    ).toBeVisible();
+    expect(within(noticeRegion).getByRole("link", { name: "Recipes" })).toHaveAttribute(
+      "href",
+      "/projects/2"
+    );
+    expect(within(noticeRegion).getByText(/Customer emails, Delivery addresses/)).toBeVisible();
+    expect(within(noticeRegion).getByText("Old Catering Form")).toBeVisible();
+    expect(
+      within(noticeRegion).getByRole("link", { name: copy.list.securityNotices.getHelp })
+    ).toHaveAttribute("href", "/help");
+  });
+
+  it("still renders apps cleanly when projects.securityNotices fails", async () => {
+    renderWithApi(<ProjectList />, {
+      "projects.list": () => [aListedProject({ id: 2, name: "Recipes", status: "live" })],
+      "projects.securityNotices": () => {
+        throw new ApiFailure("INTERNAL_SERVER_ERROR", "Notices temporarily unavailable");
+      },
+    });
+
+    expect(await screen.findByRole("link", { name: "Recipes" })).toHaveAttribute(
+      "href",
+      "/projects/2"
+    );
+    expect(screen.queryByRole("region", { name: copy.list.securityNotices.title })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

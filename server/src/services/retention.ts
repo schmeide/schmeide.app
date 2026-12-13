@@ -3,6 +3,8 @@
 // A deleted project's records go with it at once (removeProjectFiles, deleteProjectRows), including
 // its daily app user stats (`app_stats`) and stats state (`project_stats_state`), which are kept as
 // long as the project exists (#350).
+// Security incident records (`security_incidents` and `security_incident_targets`, #279) are
+// append-only and kept permanently: neither project deletion nor retention sweeps ever remove them.
 import { readdir, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { lt } from "drizzle-orm";

@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 
 import { copy } from "../data/copy";
-import { useTRPC, type ListedProject } from "../trpc";
+import { useTRPC, type ListedProject, type TenantSecurityNotice } from "../trpc";
 import { appName } from "../utils/appName";
 import {
   canOpenApp,
@@ -21,6 +21,81 @@ import { StartPage } from "./StartPage";
 import styles from "./ProjectList.module.css";
 
 const WHEN = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" });
+
+function SecurityNoticesBanner({
+  notices,
+  headingId,
+}: {
+  readonly notices: readonly TenantSecurityNotice[];
+  readonly headingId: string;
+}) {
+  if (notices.length === 0) return null;
+  return (
+    <section aria-labelledby={headingId} className={styles.securityNotices}>
+      <h2 id={headingId} className={styles.securityNoticesTitle}>
+        {copy.list.securityNotices.title}
+      </h2>
+      <div className={styles.securityNoticeList}>
+        {notices.map((notice) => (
+          <article key={notice.id} className={styles.securityNoticeCard}>
+            <div className={styles.securityNoticeHeader}>
+              <h3 className={styles.securityNoticeHeading}>{notice.title}</h3>
+              <time className={styles.when} dateTime={notice.notifiedAt.toISOString()}>
+                {copy.list.securityNotices.notifiedOn(WHEN.format(notice.notifiedAt))}
+              </time>
+            </div>
+            <dl className={styles.details}>
+              <div className={styles.detailRow}>
+                <dt>{copy.list.securityNotices.affectedAppsLabel}</dt>
+                <dd>
+                  <ul className={styles.affectedAppList}>
+                    {notice.affectedApps.map((app, index) => (
+                      <li key={`${notice.id}-${app.projectId ?? app.projectName}-${index}`}>
+                        {app.projectId !== null ? (
+                          <Link to={pathTo("project", { id: app.projectId })}>
+                            {app.projectName}
+                          </Link>
+                        ) : (
+                          <strong>{app.projectName}</strong>
+                        )}
+                        {app.keptData.length > 0 && (
+                          <span className={styles.keptData}>
+                            {` — ${copy.list.securityNotices.keptDataPrefix} ${app.keptData.join(", ")}`}
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </dd>
+              </div>
+              <div className={styles.detailRow}>
+                <dt>{copy.list.securityNotices.whatHappenedLabel}</dt>
+                <dd>{notice.summary}</dd>
+              </div>
+              <div className={styles.detailRow}>
+                <dt>{copy.list.securityNotices.dataAffectedLabel}</dt>
+                <dd>{notice.dataAffected}</dd>
+              </div>
+              <div className={styles.detailRow}>
+                <dt>{copy.list.securityNotices.actionsTakenLabel}</dt>
+                <dd>{notice.actionsTaken}</dd>
+              </div>
+              <div className={styles.detailRow}>
+                <dt>{copy.list.securityNotices.ownerGuidanceLabel}</dt>
+                <dd>{notice.ownerGuidance}</dd>
+              </div>
+            </dl>
+            <div className={styles.securityNoticeFooter}>
+              <Link to={pathTo("help")} className={styles.secondaryAction}>
+                {copy.list.securityNotices.getHelp}
+              </Link>
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 function AppCard({ project }: { readonly project: ListedProject }) {
   const canceled = isCanceledBuild(project);
@@ -104,10 +179,12 @@ function AppCard({ project }: { readonly project: ListedProject }) {
 
 export function ProjectList() {
   const trpc = useTRPC();
+  const securityNoticeHeadingId = useId();
   const attentionHeadingId = useId();
   const unbuiltHeadingId = useId();
 
   const list = useQuery(trpc.projects.list.queryOptions());
+  const securityNotices = useQuery(trpc.projects.securityNotices.queryOptions());
   const hasProjects = (list.data?.length ?? 0) > 0;
   const usage = useQuery({
     ...trpc.usage.summary.queryOptions({}),
@@ -118,7 +195,16 @@ export function ProjectList() {
     enabled: hasProjects,
   });
 
-  if (list.data?.length === 0) return <StartPage />;
+  const notices = securityNotices.data ?? [];
+  if (list.data?.length === 0) {
+    if (notices.length === 0) return <StartPage />;
+    return (
+      <div className={styles.dashboard}>
+        <SecurityNoticesBanner notices={notices} headingId={securityNoticeHeadingId} />
+        <StartPage />
+      </div>
+    );
+  }
 
   const projects = list.data ?? [];
   const { built, unbuilt } = partitionProjects(projects);
@@ -133,6 +219,8 @@ export function ProjectList() {
           {copy.list.newApp}
         </Link>
       </header>
+
+      <SecurityNoticesBanner notices={notices} headingId={securityNoticeHeadingId} />
 
       <ErrorNote error={list.error} />
       {list.isPending && <p>{copy.loading}</p>}

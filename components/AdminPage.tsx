@@ -18,6 +18,7 @@ const SECTIONS: readonly RouteName[] = [
   "adminAudit",
   "adminReview",
   "adminOrphans",
+  "adminIncidents",
 ];
 
 export function AdminPage() {

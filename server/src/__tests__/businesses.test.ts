@@ -93,6 +93,7 @@ const everyCall = (id: number, buildId: number): Readonly<Record<string, unknown
   "business.transferOwnership": { userId: "no-such-person" },
   "projects.list": undefined,
   "projects.needsAttention": undefined,
+  "projects.securityNotices": undefined,
   "projects.create": { name: `walk ${randomUUID()}` },
   "projects.get": { id },
   "projects.setFeatures": { id, features: "Take over" },

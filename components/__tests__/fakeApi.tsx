@@ -8,6 +8,7 @@ import { SessionProvider } from "../SessionProvider";
 import { emailTemplates } from "../../data/emails.ts";
 import type { AppRouter } from "../../server/src/router.ts";
 import type {
+  AffectedProjectMatch,
   AskList,
   Build,
   BuildEstimate,
@@ -33,9 +34,11 @@ import type {
   ProjectStatsResult,
   Question,
   ReadBack,
+  SecurityIncidentEntry,
   ServerAttentionItem,
   SpecSections,
   SupportNotice,
+  TenantSecurityNotice,
   TenantUsageSummary,
   TimeTotals,
   Usage,
@@ -141,6 +144,8 @@ const defaultSupportHandlers: Handlers = {
     hostingUsdPerApp: 5,
   }),
   "admin.orphans.list": () => anOrphanList(),
+  "admin.incidents.list": () => [] as readonly SecurityIncidentEntry[],
+  "admin.incidents.previewAffected": () => [] as readonly AffectedProjectMatch[],
   "admin.templates.behind": () => ({ latestTemplateSha: null, behind: [] }),
   "admin.templates.upgradeAll": () => ({
     latestTemplateSha: "a".repeat(40),
@@ -149,6 +154,7 @@ const defaultSupportHandlers: Handlers = {
     projectIds: [],
   }),
   "projects.needsAttention": () => [] as readonly ServerAttentionItem[],
+  "projects.securityNotices": () => [] as readonly TenantSecurityNotice[],
   "projects.look": () => aProjectLook(),
   "projects.setLook": (input) =>
     aProjectLook({
@@ -603,6 +609,7 @@ export const projectServer = (state: {
     "interview.get": () => state.interview ?? anInterview(),
     "projects.list": () => [aListedProject(state.project)],
     "projects.needsAttention": () => [] as readonly ServerAttentionItem[],
+    "projects.securityNotices": () => [] as readonly TenantSecurityNotice[],
     "projects.look": () => lookState,
     "projects.setLook": (input) => {
       const nextColor =
@@ -803,5 +810,70 @@ export const aFeatureResult = (overrides: Partial<VersionFeature> = {}): Version
   name: "Photo carousel",
   state: "works",
   checks: [aCheckResult()],
+  ...overrides,
+});
+
+export const anAffectedProjectMatch = (
+  overrides: Partial<AffectedProjectMatch> = {}
+): AffectedProjectMatch => ({
+  projectId: 7,
+  projectName: "Order book",
+  tenantId: 4,
+  tenantName: "Ada's bakery",
+  templateSha: "1234567890abcdef1234567890abcdef12345678",
+  keptData: ["Customer names", "Delivery addresses"],
+  ...overrides,
+});
+
+export const aSecurityIncident = (
+  overrides: Partial<SecurityIncidentEntry> = {}
+): SecurityIncidentEntry => ({
+  id: 1,
+  title: "Dependency download exposure",
+  summary: "An uploaded file library allowed unauthenticated reads for 8 hours.",
+  startedAt: new Date("2026-04-02T10:00:00Z"),
+  discoveredAt: new Date("2026-04-03T08:00:00Z"),
+  dataAffected: "Uploaded receipts and order notes.",
+  actionsTaken: "Updated the library across all running apps.",
+  ownerGuidance: "Review the stored records and tell affected customers if needed.",
+  selectionCriteria: { packageName: "receipt-lib", packageVersion: "1.2.3" },
+  recordedBy: "grace@example.com",
+  createdAt: new Date("2026-04-03T09:00:00Z"),
+  notifiedAt: null,
+  targetCount: 1,
+  notifiedTargetCount: 0,
+  tenantCount: 1,
+  targets: [
+    {
+      id: 11,
+      projectId: 7,
+      projectName: "Order book",
+      tenantId: 4,
+      keptData: ["Customer names", "Delivery addresses"],
+      notifiedAt: null,
+    },
+  ],
+  ...overrides,
+});
+
+export const aSecurityNotice = (
+  overrides: Partial<TenantSecurityNotice> = {}
+): TenantSecurityNotice => ({
+  id: 1,
+  title: "Dependency download exposure",
+  summary: "An uploaded file library allowed unauthenticated reads for 8 hours.",
+  startedAt: new Date("2026-04-02T10:00:00Z"),
+  discoveredAt: new Date("2026-04-03T08:00:00Z"),
+  notifiedAt: new Date("2026-04-03T12:00:00Z"),
+  dataAffected: "Uploaded receipts and order notes.",
+  actionsTaken: "Updated the library across all running apps.",
+  ownerGuidance: "Review the stored records and tell affected customers if needed.",
+  affectedApps: [
+    {
+      projectId: 2,
+      projectName: "Recipes",
+      keptData: ["Customer emails", "Order history"],
+    },
+  ],
   ...overrides,
 });

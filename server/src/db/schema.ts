@@ -1362,3 +1362,86 @@ export const projectStatsState = pgTable("project_stats_state", {
 
 export type AppStatsRow = typeof appStats.$inferSelect;
 export type ProjectStatsStateRow = typeof projectStatsState.$inferSelect;
+
+// Security incidents and affected-app snapshots (#279). Both tables are append-only: rows are
+// never deleted (not even when a project or business is deleted), and retention sweeps never prune
+// them.
+export type IncidentSelectionCriteria = {
+  readonly tenantIds?: readonly number[];
+  readonly projectIds?: readonly number[];
+  readonly templateSha?: string;
+  readonly packageName?: string;
+  readonly packageVersion?: string;
+};
+
+export const INCIDENT_TITLE_MAX = 200;
+export const INCIDENT_TEXT_MAX = 5000;
+
+export const securityIncidents = pgTable("security_incidents", {
+  id: serial("id").primaryKey(),
+  title: text("title").notNull(),
+  summary: text("summary").notNull(),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+  discoveredAt: timestamp("discovered_at", { withTimezone: true }).notNull(),
+  dataAffected: text("data_affected").notNull(),
+  actionsTaken: text("actions_taken").notNull(),
+  ownerGuidance: text("owner_guidance").notNull(),
+  selectionCriteria: jsonb("selection_criteria").$type<IncidentSelectionCriteria>().notNull(),
+  recordedBy: text("recorded_by").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  notifiedAt: timestamp("notified_at", { withTimezone: true }),
+});
+
+export const securityIncidentTargets = pgTable(
+  "security_incident_targets",
+  {
+    id: serial("id").primaryKey(),
+    incidentId: integer("incident_id")
+      .notNull()
+      .references(() => securityIncidents.id),
+    projectId: integer("project_id").references(() => projects.id, { onDelete: "set null" }),
+    tenantId: integer("tenant_id").references(() => tenants.id, { onDelete: "set null" }),
+    projectName: text("project_name").notNull(),
+    keptData: jsonb("kept_data").$type<readonly string[]>().notNull().default([]),
+    notifiedAt: timestamp("notified_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("security_incident_targets_incident_project_idx").on(
+      table.incidentId,
+      table.projectId
+    ),
+    index("security_incident_targets_incident_id_idx").on(table.incidentId),
+    index("security_incident_targets_tenant_id_idx").on(table.tenantId),
+  ]
+);
+
+export const incidentSelectionSchema = z
+  .object({
+    tenantIds: z.array(z.number().int().positive()).max(500).optional(),
+    projectIds: z.array(z.number().int().positive()).max(500).optional(),
+    templateSha: z.string().trim().min(1).max(64).optional(),
+    packageName: z.string().trim().min(1).max(200).optional(),
+    packageVersion: z.string().trim().min(1).max(100).optional(),
+  })
+  .refine((input) => !input.packageVersion || Boolean(input.packageName), {
+    message: "Give a package name when filtering by package version.",
+    path: ["packageName"],
+  });
+
+export const recordIncidentSchema = z.object({
+  title: z.string().trim().min(1).max(INCIDENT_TITLE_MAX),
+  summary: z.string().trim().min(1).max(INCIDENT_TEXT_MAX),
+  startedAt: z.coerce.date(),
+  discoveredAt: z.coerce.date(),
+  dataAffected: z.string().trim().min(1).max(INCIDENT_TEXT_MAX),
+  actionsTaken: z.string().trim().min(1).max(INCIDENT_TEXT_MAX),
+  ownerGuidance: z.string().trim().min(1).max(INCIDENT_TEXT_MAX),
+  selection: incidentSelectionSchema,
+});
+
+export const notifyIncidentSchema = z.object({
+  id: z.number().int().positive(),
+});
+
+export type SecurityIncident = typeof securityIncidents.$inferSelect;
+export type SecurityIncidentTarget = typeof securityIncidentTargets.$inferSelect;

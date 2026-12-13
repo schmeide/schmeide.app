@@ -25,16 +25,19 @@ import {
   fileIdSchema,
   helpMessageSchema,
   impersonateSchema,
+  incidentSelectionSchema,
   inviteTokenSchema,
   newBusinessSchema,
   newPlanItemSchema,
   newProjectSchema,
+  notifyIncidentSchema,
   periodSchema,
   planItemIdSchema,
   previewAnswerChangeSchema,
   projectIdSchema,
   projectIdsSchema,
   readWebsiteSchema,
+  recordIncidentSchema,
   removeMemberSchema,
   renameAccountSchema,
   renameFileSchema,
@@ -78,6 +81,7 @@ import {
   getEmailPreferences,
   setEmailPreferences,
   setEmailPreferencesSchema,
+  type PlatformEmailService,
 } from "./services/email.ts";
 import { askProjectQuestion, listProjectQuestions, type Asker } from "./services/ask.ts";
 import { getProjectStats, statsQuerySchema } from "./services/appStats.ts";
@@ -135,6 +139,13 @@ import {
   setOrphanDeleteEnabled,
   type CloudInventory,
 } from "./services/orphans.ts";
+import {
+  findAffectedProjects,
+  listSecurityIncidents,
+  listTenantSecurityNotices,
+  notifySecurityIncident,
+  recordSecurityIncident,
+} from "./services/incidents.ts";
 import type { ResourceReader } from "./services/resources.ts";
 import {
   closeReviewSchema,
@@ -264,6 +275,9 @@ export type AppContext = Deps &
     // Fetcher and hosting mode for on-demand app stats refresh (#350).
     readonly statsFetch?: typeof fetch;
     readonly statsKubernetes?: boolean;
+    // Platform email service and public base URL for admin-triggered owner notices (#279).
+    readonly email?: PlatformEmailService;
+    readonly publicUrl?: string;
   };
 
 // Whether this caller may build: never with builds off, and with builds for admins only, only a
@@ -689,6 +703,29 @@ export const appRouter = t.router({
           setSupportNotice(ctx.db, ctx.audit, ctx.person.id, input.message)
         ),
     }),
+    // Append-only security incident records and owner notifications (#279).
+    incidents: t.router({
+      list: admin.query(({ ctx }) => listSecurityIncidents(ctx.db)),
+      previewAffected: admin
+        .input(incidentSelectionSchema)
+        .query(({ ctx, input }) => findAffectedProjects(ctx.db, input)),
+      record: adminMutation("incident.record")
+        .input(recordIncidentSchema)
+        .mutation(({ ctx, input }) =>
+          recordSecurityIncident(ctx.db, ctx.audit, input, ctx.person.email)
+        ),
+      notify: adminMutation("incident.notify")
+        .input(notifyIncidentSchema)
+        .mutation(({ ctx, input }) =>
+          notifySecurityIncident(
+            ctx.db,
+            ctx.audit,
+            ctx.email,
+            ctx.publicUrl ?? "https://schmeide.app",
+            input.id
+          )
+        ),
+    }),
     impersonation: t.router({
       // Switches the caller to a session as the person, for an hour at most (services/auth.ts).
       // Not another admin, not themselves; from inside a view the caller is no admin at all.
@@ -820,6 +857,8 @@ export const appRouter = t.router({
     list: signedIn.query(({ ctx }) => listProjects(ctx.db, ctx.tenantId)),
     // Failed builds and spending warnings/limits across the caller's business (#89).
     needsAttention: signedIn.query(({ ctx }) => getNeedsAttention(ctx.db, ctx.tenantId)),
+    // Notified security incidents touching this business, with only its own affected apps (#279).
+    securityNotices: signedIn.query(({ ctx }) => listTenantSecurityNotices(ctx.db, ctx.tenantId)),
     get: onProject(projectIdSchema).query(async ({ ctx, input }) => {
       const [latestTemplateSha, allowed] = await Promise.all([
         ctx.latestTemplateSha ? ctx.latestTemplateSha().catch(() => null) : Promise.resolve(null),
