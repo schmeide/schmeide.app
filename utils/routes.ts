@@ -6,8 +6,8 @@ import { isAdmin, type Session } from "./session";
 // person with the platform admin role. The server checks again; this only picks the page.
 export type Access = "public" | "signedIn" | "business" | "admin";
 
-// The one route table. A `:name` segment is a numeric id. Paths, not hashes: sign-in links,
-// invitations, and payment returns arrive as full addresses with query values.
+// The one route table. `:id` is a numeric id; `:token` is a non-empty string token. Paths, not
+// hashes: sign-in links, invitations, and payment returns arrive as full addresses with query values.
 const table = {
   apps: { path: "/", access: "business" },
   start: { path: "/new", access: "business" },
@@ -44,6 +44,7 @@ const table = {
   privacy: { path: "/privacy", access: "public" },
   acceptableUse: { path: "/acceptable-use", access: "public" },
   report: { path: "/report", access: "public" },
+  domainSetup: { path: "/domain-setup/:token", access: "public" },
   devEmails: { path: "/dev/emails", access: "public" },
 } as const satisfies Record<string, { readonly path: string; readonly access: Access }>;
 
@@ -54,7 +55,7 @@ export type Route = {
   readonly access: Access;
   readonly title: string;
 };
-export type RouteParams = Readonly<Record<string, number>>;
+export type RouteParams = Readonly<Record<string, number | string>>;
 export type RouteMatch = { readonly route: Route; readonly params: RouteParams };
 
 // The pages a person arriving from schmeide.com sees before they have a business. They sit in the
@@ -79,6 +80,7 @@ export const routes: readonly Route[] = names.map((name) => ({
 
 const segments = (path: string) => path.split("/").filter(Boolean);
 const ID = /^\d+$/;
+const TOKEN = /^[A-Za-z0-9._~-]+$/;
 
 // The route a pathname names, or null when it names none. A trailing slash is ignored.
 export const matchRoute = (pathname: string, dev = import.meta.env.DEV): RouteMatch | null => {
@@ -87,11 +89,18 @@ export const matchRoute = (pathname: string, dev = import.meta.env.DEV): RouteMa
     if (!dev && devRoutes.has(route.name)) continue;
     const pattern = segments(route.path);
     if (pattern.length !== parts.length) continue;
-    const params: Record<string, number> = {};
+    const params: Record<string, number | string> = {};
     const fits = pattern.every((segment, index) => {
       if (!segment.startsWith(":")) return segment === parts[index];
+      const key = segment.slice(1);
+      if (key === "token") {
+        const raw = parts[index];
+        if (!TOKEN.test(raw)) return false;
+        params[key] = raw;
+        return true;
+      }
       if (!ID.test(parts[index])) return false;
-      params[segment.slice(1)] = Number(parts[index]);
+      params[key] = Number(parts[index]);
       return true;
     });
     if (fits) return { route, params };
@@ -100,7 +109,10 @@ export const matchRoute = (pathname: string, dev = import.meta.env.DEV): RouteMa
 };
 
 export const pathTo = (name: RouteName, params: RouteParams = {}): string =>
-  table[name].path.replace(/:(\w+)/g, (_, key: string) => String(params[key]));
+  table[name].path.replace(/:(\w+)/g, (_, key: string) => {
+    const value = params[key];
+    return typeof value === "string" ? encodeURIComponent(value) : String(value);
+  });
 
 // The longest help subject the server accepts (HELP_SUBJECT_MAX in server/src/db/schema.ts).
 export const HELP_SUBJECT_MAX = 200;

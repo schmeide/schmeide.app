@@ -94,6 +94,7 @@ export type SharedDomainSteps = Outputs["domains"]["sharedSteps"];
 export type DomainState = ProjectDomainInfo["state"];
 export type DnsProvider = ProjectDomainInfo["provider"];
 export type DnsRecordSpec = ProjectDomainInfo["expectedRecords"][number];
+export type FoundDnsRecords = ProjectDomainInfo["foundRecords"];
 export type AppTableDescription = Outputs["projects"]["dataTables"]["tables"][number];
 export type AppImportPreview = Outputs["projects"]["previewImport"];
 export type AppImportResult = Outputs["projects"]["runImport"];

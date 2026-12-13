@@ -89,6 +89,7 @@ export const copy = {
     privacy: "Privacy",
     acceptableUse: "Acceptable use",
     report: "Report an app",
+    domainSetup: "Domain setup",
     devEmails: "Emails",
   },
   placeholder: "This page is not built yet.",
@@ -2078,8 +2079,169 @@ export const copy = {
         "Your app is offline right now, so it has no live address. Put it back online below to bring its address back.",
       notLiveYet:
         "Your app does not have an address yet. It gets one once its first build finishes.",
-      customDomainNote:
-        "Connecting your own domain name (such as app.yourbusiness.com) is coming soon.",
+      customDomain: {
+        title: "Use your own address",
+        intro: "Connect a web address you already own, such as invoices.mybakery.com.",
+        subdomainNote:
+          "Use a sub-address such as invoices.mybakery.com or app.yourbusiness.com. Using your main address (such as mybakery.com) would replace your existing website.",
+        emailSafe:
+          "Never change your name servers, and never touch email records. Your email keeps working.",
+        recordsEmailSafe:
+          "Do not change your name servers or email (MX) records. Your email keeps working.",
+        inputLabel: "Your web address",
+        inputPlaceholder: "invoices.mybakery.com",
+        emptyError: "Enter a web address, such as invoices.mybakery.com.",
+        connectButton: "Get setup steps",
+        connecting: "Preparing setup steps…",
+        states: {
+          waiting_records: "Waiting for DNS records",
+          records_wrong: "DNS records do not match yet",
+          securing: "Issuing security certificate",
+          connected: "Connected",
+          stopped_working: "Stopped working",
+        },
+        waitingIntro: (domain: string) =>
+          `Add these two DNS records for ${domain} where you manage your domain.`,
+        waitingTiming:
+          "This usually takes a few minutes and can take up to a day. You can close this page; we'll email you when it's ready.",
+        wrongHeading: "Something does not match yet",
+        wrongIntro:
+          "We found DNS records that differ from what is needed. Compare Expected and What was found below, update them at your domain provider, and check again.",
+        securingHeading: "DNS records verified",
+        securingBody: (domain: string) =>
+          `Your DNS records for ${domain} are verified. We are setting up an automatic HTTPS security certificate now; this usually finishes within a few minutes.`,
+        mainAddressLabel: "Main app address",
+        connectedNote: (domain: string) => `${domain} is live as your app's main address.`,
+        forwardingNote: (freeUrl: string) =>
+          `Your free address (${freeUrl}) still works and automatically forwards visitors to your custom address.`,
+        forwardingNoteGeneric:
+          "Your free Schmeide address still works and automatically forwards visitors to your custom address.",
+        connectedSince: (date: string) => `Connected since ${date}.`,
+        stoppedHeading: "Your custom address stopped working",
+        stoppedBody: (domain: string) =>
+          `Visitors can no longer reach your app at ${domain} because its DNS records changed or the domain lapsed. Your app is still available at its free Schmeide address. Restore the expected records below and check again.`,
+        checkNow: "Check now",
+        checkStatus: "Check status",
+        checkConnection: "Check connection",
+        checkAgain: "Check again",
+        checking: "Checking…",
+        lastChecked: (date: string) => `Last checked ${date}.`,
+        shareTitle: "Send these steps to someone else",
+        shareIntro:
+          "Send this link to whoever manages your domain. They can open it without signing in and will see only the DNS records to add.",
+        shareLinkLabel: "Setup link",
+        copyShareLink: "Copy setup link",
+        shareLinkCopied: "Setup link copied.",
+        shareLinkCopyFailed: "Could not copy. Select the setup link and copy it yourself.",
+        removeButton: "Remove domain",
+        removeConfirmTitle: (domain: string) => `Remove ${domain}?`,
+        removeConfirmBody:
+          "Your app will stay running and fall back to its free Schmeide address. The shared setup link will stop working.",
+        removeConfirmYes: "Yes, remove domain",
+        removeConfirmCancel: "Cancel",
+        removing: "Removing…",
+        providerHeading: (providerName: string) => `Steps for ${providerName}`,
+        recordsHeading: "DNS records to add",
+        comparisonHeading: "Expected vs. what was found",
+        columns: {
+          record: "Record",
+          type: "Type",
+          host: "Host / Name",
+          value: "Value / Target",
+          expected: "Expected",
+          found: "What was found",
+        },
+        copyField: "Copy",
+        copyHostAria: (type: string, host: string) => `Copy ${type} host ${host}`,
+        copyValueAria: (type: string, value: string) => `Copy ${type} value ${value}`,
+        fieldCopied: "Copied",
+        fieldCopyFailed: "Copy failed",
+        nothingFound: "Nothing found yet",
+        foundARecords: (ips: string) => `A record: ${ips} (remove this so the CNAME record works)`,
+        matchStatus: {
+          matches: "Matches",
+          missing: "Not found yet",
+          mismatch: "Does not match",
+        },
+        providers: {
+          cloudflare: {
+            name: "Cloudflare",
+            steps: [
+              "Sign in to Cloudflare and select your domain.",
+              "Open DNS, then Records in the left sidebar.",
+              "Add the TXT record and CNAME record listed below.",
+              "Set Proxy status to DNS only (gray cloud) on the CNAME record so the security certificate can be issued.",
+              "Leave your name servers and MX (email) records unchanged.",
+            ],
+          },
+          godaddy: {
+            name: "GoDaddy",
+            steps: [
+              "Sign in to GoDaddy and open My Products.",
+              "Next to your domain, select DNS to open Manage DNS.",
+              "Select Add New Record and add the TXT record and CNAME record below.",
+              "If GoDaddy asks for only the prefix before your main domain in the Name field, enter just that prefix.",
+              "Leave your name servers and MX (email) records unchanged.",
+            ],
+          },
+          namecheap: {
+            name: "Namecheap",
+            steps: [
+              "Sign in to Namecheap and open Domain List.",
+              "Select Manage next to your domain, then open the Advanced DNS tab.",
+              "Select Add New Record and add the TXT record and CNAME record below.",
+              "Namecheap adds your main domain automatically, so enter only the prefix before your main domain in the Host field.",
+              "Leave your name servers and Mail Settings unchanged.",
+            ],
+          },
+          route53: {
+            name: "Amazon Route 53",
+            steps: [
+              "Open the AWS Console and go to Route 53, then Hosted zones.",
+              "Select the hosted zone for your domain.",
+              "Choose Create record and add the TXT record and CNAME record below (leave Alias turned off).",
+              "Leave your NS and MX (email) records unchanged.",
+            ],
+          },
+          squarespace: {
+            name: "Squarespace Domains",
+            steps: [
+              "Sign in to Squarespace Domains and open your domain.",
+              "Go to DNS, then DNS Settings, and scroll to Custom Records.",
+              "Select Add Record and add the TXT record and CNAME record below.",
+              "Leave your name servers and email (MX) records unchanged.",
+            ],
+          },
+          porkbun: {
+            name: "Porkbun",
+            steps: [
+              "Sign in to Porkbun and open Domain Management.",
+              "Select DNS next to your domain.",
+              "Add the TXT record and CNAME record below (Porkbun adds your main domain to the Host field automatically).",
+              "Leave your authoritative name servers and MX (email) records unchanged.",
+            ],
+          },
+          digitalocean: {
+            name: "DigitalOcean",
+            steps: [
+              "Sign in to DigitalOcean and open Networking, then Domains.",
+              "Select your domain to open its DNS records.",
+              "Add the TXT record and CNAME record below.",
+              "Leave your NS and MX (email) records unchanged.",
+            ],
+          },
+          generic: {
+            name: "your domain provider",
+            steps: [
+              "Sign in where you manage your domain's DNS records.",
+              "Open the DNS records or zone editor for your domain.",
+              "Add the TXT record and CNAME record listed below.",
+              "If your provider adds your main domain automatically, enter only the prefix before your main domain in the Host field.",
+              "Do not change your name servers or email (MX) records.",
+            ],
+          },
+        },
+      },
     },
     // Who can use the built app (#57 / #84): access mode and invited people list.
     access: {
@@ -2858,5 +3020,26 @@ export const copy = {
       tooLargeExport: "This export is too large. Send a CSV or Excel (XLSX) file of at most 10 MB.",
       uploadFailed: "We couldn't upload this file right now. Try again in a moment.",
     },
+  },
+  // Public unsigned DNS setup page (#59) opened by whoever manages a customer's domain.
+  sharedDomain: {
+    title: "Domain setup steps",
+    intro: (domain: string) =>
+      `Add these DNS records for ${domain} at your domain provider. You do not need to sign in to view these steps.`,
+    privacyNote:
+      "This link shows only the DNS records needed to point this address. No business or account information is shared here.",
+    waitingTiming: "DNS changes usually take a few minutes and can take up to a day to appear.",
+    wrongBody:
+      "We checked this address and found DNS records that do not match what is needed yet. Compare Expected and What was found below and update them at your domain provider.",
+    stoppedBody:
+      "The DNS records for this address changed or disappeared. Restore the expected records below at your domain provider.",
+    securingTitle: (domain: string) => `DNS records verified for ${domain}`,
+    securingBody:
+      "The DNS records are verified and the security certificate is being issued automatically. No further DNS changes are needed.",
+    connectedTitle: (domain: string) => `${domain} is connected`,
+    connectedBody:
+      "These DNS records are already verified and working. No further DNS changes are needed.",
+    inactiveTitle: "Setup link not active",
+    inactiveBody: "This setup link is no longer active.",
   },
 } as const;

@@ -24,6 +24,7 @@ import { ProjectList } from "./ProjectList";
 import { ProjectPage } from "./ProjectPage";
 import { ReportStatsPanel } from "./ReportStatsPanel";
 import { SetPasswordPage } from "./SetPasswordPage";
+import { SharedDomainPage } from "./SharedDomainPage";
 import { SignInPage } from "./SignInPage";
 import { SignUpPage } from "./SignUpPage";
 import { StartPage } from "./StartPage";
@@ -38,12 +39,12 @@ const pages: Readonly<Record<RouteName, (params: RouteParams) => ReactNode>> = {
   start: () => <StartPage />,
   startExisting: () => <TodayPage />,
   // One key for the six views, so moving between them keeps the page and what was typed.
-  project: ({ id }) => <ProjectPage key={id} id={id} view="overview" />,
-  projectChanges: ({ id }) => <ProjectPage key={id} id={id} view="changes" />,
-  projectVersions: ({ id }) => <ProjectPage key={id} id={id} view="versions" />,
-  projectUsers: ({ id }) => <ProjectPage key={id} id={id} view="users" />,
-  projectInformation: ({ id }) => <ProjectPage key={id} id={id} view="information" />,
-  projectSettings: ({ id }) => <ProjectPage key={id} id={id} view="settings" />,
+  project: ({ id }) => <ProjectPage key={id} id={Number(id)} view="overview" />,
+  projectChanges: ({ id }) => <ProjectPage key={id} id={Number(id)} view="changes" />,
+  projectVersions: ({ id }) => <ProjectPage key={id} id={Number(id)} view="versions" />,
+  projectUsers: ({ id }) => <ProjectPage key={id} id={Number(id)} view="users" />,
+  projectInformation: ({ id }) => <ProjectPage key={id} id={Number(id)} view="information" />,
+  projectSettings: ({ id }) => <ProjectPage key={id} id={Number(id)} view="settings" />,
   usage: () => <UsagePage />,
   billing: placeholder("billing"),
   business: () => <BusinessPage />,
@@ -51,7 +52,7 @@ const pages: Readonly<Record<RouteName, (params: RouteParams) => ReactNode>> = {
   welcome: () => <FirstRun />,
   admin: () => <AdminPage />,
   adminBusinesses: () => <AdminBusinessesPage />,
-  adminBusiness: ({ id }) => <AdminBusinessPage key={id} id={id} />,
+  adminBusiness: ({ id }) => <AdminBusinessPage key={id} id={Number(id)} />,
   adminPeople: () => <AdminPeoplePage />,
   adminAdmins: () => <AdminAdminsPage />,
   adminProjects: () => <AdminProjectsPage />,
@@ -74,6 +75,7 @@ const pages: Readonly<Record<RouteName, (params: RouteParams) => ReactNode>> = {
       <ReportStatsPanel />
     </>
   ),
+  domainSetup: ({ token }) => <SharedDomainPage token={String(token ?? "")} />,
   devEmails: () => (import.meta.env.DEV ? <EmailPreviewPage /> : <NotFoundPage />),
 };
 

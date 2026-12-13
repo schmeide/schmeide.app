@@ -39,9 +39,11 @@ describe("the route table", () => {
   });
 
   it("matches each route's own path", () => {
-    expect(routes.map((entry) => matchRoute(pathTo(entry.name, { id: 7 }))?.route.name)).toEqual(
-      routes.map((entry) => entry.name)
-    );
+    expect(
+      routes.map(
+        (entry) => matchRoute(pathTo(entry.name, { id: 7, token: "sample-token" }))?.route.name
+      )
+    ).toEqual(routes.map((entry) => entry.name));
   });
 
   it("reads the id out of a project address, ignoring a trailing slash", () => {
@@ -70,6 +72,18 @@ describe("the route table", () => {
     expect(match?.route.title).toBe("Information");
     expect(match?.route.access).toBe("business");
     expect(pathTo("projectInformation", { id: 7 })).toBe("/projects/7/information");
+  });
+
+  it("has a public unsigned domain setup route keyed by token", () => {
+    const match = matchRoute("/domain-setup/abc123_def-456");
+    expect(match?.route.name).toBe("domainSetup");
+    expect(match?.route.access).toBe("public");
+    expect(match?.params).toEqual({ token: "abc123_def-456" });
+    expect(pathTo("domainSetup", { token: "abc123_def-456" })).toBe("/domain-setup/abc123_def-456");
+    expect(matchRoute("/domain-setup/")).toBeNull();
+    expect(guard(route("domainSetup"), signedOut, at("/domain-setup/abc123"))).toEqual({
+      kind: "page",
+    });
   });
 
   it("matches nothing for an unknown address or an id that is not a number", () => {
