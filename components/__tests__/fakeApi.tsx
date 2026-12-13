@@ -9,6 +9,7 @@ import { emailTemplates } from "../../data/emails.ts";
 import type { AppRouter } from "../../server/src/router.ts";
 import type {
   Build,
+  BuildEstimate,
   BuildEvent,
   BuildSummary,
   BusinessDetails,
@@ -23,6 +24,7 @@ import type {
   Project,
   Question,
   ReadBack,
+  SpecSections,
   SupportNotice,
   TimeTotals,
   Usage,
@@ -159,6 +161,7 @@ export const aProject = (overrides: Partial<Project> = {}): Project => ({
   need: "",
   features: "",
   spec: null,
+  specSections: null,
   specError: null,
   webPort: 8100,
   previewUrl: null,
@@ -197,6 +200,7 @@ export const aBuild = (overrides: Partial<Build> = {}): Build => ({
   additive: null,
   fromCopyId: null,
   fromVersion: null,
+  estimate: null,
   byUserId: null,
   startedAt: new Date(),
   finishedAt: null,
@@ -362,6 +366,8 @@ export const projectServer = (state: {
   checks?: readonly PlannedFeature[];
   staging?: { readonly buildId: number | null; readonly features: readonly VersionFeature[] };
   results?: Readonly<Record<number, readonly VersionFeature[]>>;
+  specSections?: SpecSections | null;
+  estimate?: BuildEstimate | null;
   supportNotice?: SupportNotice;
 }): Handlers => ({
   "support.notice": () => state.supportNotice ?? null,
@@ -386,7 +392,19 @@ export const projectServer = (state: {
     liveVersion: state.liveVersion ?? null,
     workingVersion: state.workingVersion ?? null,
     leftOut: state.leftOut ?? [],
+    specSections: state.specSections ?? state.project.specSections ?? null,
+    specError: state.project.specError,
+    estimate: state.estimate ?? null,
   }),
+  "projects.estimateChange": () =>
+    state.estimate ?? {
+      minutesLow: 1,
+      minutesHigh: 3,
+      costLowUsd: 0.15,
+      costHighUsd: 0.55,
+      sampleSize: 0,
+      basis: "baseline" as const,
+    },
   "builds.events": (input) =>
     (state.events ?? []).filter((event) => event.id > Number(input.afterId)),
   "builds.summaries": () => state.summaries ?? [],

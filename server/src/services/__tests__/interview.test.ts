@@ -882,6 +882,70 @@ describe("editing the plan directly", () => {
       NotFoundError
     );
   });
+
+  it("incrementally updates only the affected spec section when a single plan item changes", async () => {
+    const project = await newProject();
+    const who = await addPlanItem(db, { id: project.id, section: "who", text: "The shop owner" });
+    const does = await addPlanItem(db, {
+      id: project.id,
+      section: "does",
+      text: "Track repairs",
+    });
+    const screen = await addPlanItem(db, {
+      id: project.id,
+      section: "screens",
+      text: "Repairs board",
+    });
+
+    await transition(db, project.id, ["draft"], {
+      status: "spec_ready",
+      spec: "## Who uses it\n- The shop owner\n\n## What it does\n- Track repairs\n\n## Screens\n- Repairs board",
+      specSections: {
+        whoUsesIt: [{ text: "The shop owner", planItemId: who.id }],
+        whatItDoes: [{ text: "Track repairs", planItemId: does.id }],
+        screens: [{ text: "Repairs board", planItemId: screen.id }],
+        whatItKeeps: [],
+        later: [],
+      },
+    });
+
+    await updatePlanItem(db, {
+      id: project.id,
+      itemId: does.id,
+      text: "Track bike repairs and parts",
+    });
+    const afterUpdate = await findProject(db, project.id);
+    expect(afterUpdate.status).toBe("spec_ready");
+    expect(afterUpdate.specSections).toEqual({
+      whoUsesIt: [{ text: "The shop owner", planItemId: who.id }],
+      whatItDoes: [{ text: "Track bike repairs and parts", planItemId: does.id }],
+      screens: [{ text: "Repairs board", planItemId: screen.id }],
+      whatItKeeps: [],
+      later: [],
+    });
+    expect(afterUpdate.spec).toContain("- Track bike repairs and parts");
+
+    const addedLater = await addPlanItem(db, {
+      id: project.id,
+      section: "does",
+      text: "Send SMS reminders",
+      phase: "later",
+    });
+    const afterAdd = await findProject(db, project.id);
+    expect(afterAdd.status).toBe("spec_ready");
+    expect(afterAdd.specSections?.later).toEqual([
+      { text: "Send SMS reminders", planItemId: addedLater.id },
+    ]);
+    expect(afterAdd.spec).not.toContain("Send SMS reminders");
+
+    await removePlanItem(db, { id: project.id, itemId: screen.id });
+    const afterRemove = await findProject(db, project.id);
+    expect(afterRemove.status).toBe("spec_ready");
+    expect(afterRemove.specSections?.screens).toEqual([]);
+    expect(afterRemove.specSections?.whoUsesIt).toEqual([
+      { text: "The shop owner", planItemId: who.id },
+    ]);
+  });
 });
 
 describe("planBrief", () => {

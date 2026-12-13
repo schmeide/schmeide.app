@@ -10,6 +10,7 @@ import {
   buildSummaries,
   builds,
   databaseCopies,
+  planItems,
   projects,
   tenants,
   usage,
@@ -17,6 +18,7 @@ import {
 } from "../../db/schema.ts";
 import { appendEvent, finishBuild, getBuild, listEvents, recordUsage } from "../builds.ts";
 import { ConflictError, NotFoundError } from "../errors.ts";
+import { estimateChangeRequest } from "../estimate.ts";
 import {
   approveSpec,
   bringBackVersion,
@@ -1333,5 +1335,102 @@ describe("putting an earlier version live", () => {
       fromVersion: 4,
       byUserId: person.id,
     });
+  });
+});
+
+describe("structured spec sections and build estimates (#81)", () => {
+  it("returns specSections, specError, and an estimate on spec_ready projects, and parses legacy markdown", async () => {
+    const project = await createProject(db, {
+      name: `spec-est ${randomUUID()}`,
+      tenantId: DEMO_TENANT_ID,
+    });
+    const draft = await getProject(db, project.id);
+    expect(draft.specSections).toBeNull();
+    expect(draft.specError).toBeNull();
+    expect(draft.estimate).toBeNull();
+
+    const [dayOne, later] = await db
+      .insert(planItems)
+      .values([
+        { projectId: project.id, section: "does", text: "Track customer orders", phase: "day_one" },
+        { projectId: project.id, section: "does", text: "Email receipts", phase: "later" },
+      ])
+      .returning();
+
+    // Legacy spec: plain markdown with specSections = null.
+    await transition(db, project.id, ["draft"], {
+      status: "spec_ready",
+      spec: "## Features\n- Track customer orders\n- Mark orders shipped\n\n## Screens\n- Orders list",
+    });
+    const ready = await getProject(db, project.id);
+    expect(ready.specSections).toEqual({
+      whoUsesIt: [],
+      whatItDoes: [
+        { text: "Track customer orders", planItemId: dayOne.id },
+        { text: "Mark orders shipped", planItemId: null },
+      ],
+      screens: [{ text: "Orders list", planItemId: null }],
+      whatItKeeps: [],
+      later: [{ text: "Email receipts", planItemId: later.id }],
+    });
+    expect(ready.specError).toBeNull();
+    expect(ready.estimate).toEqual(
+      expect.objectContaining({
+        minutesLow: expect.any(Number),
+        minutesHigh: expect.any(Number),
+        costLowUsd: expect.any(Number),
+        costHighUsd: expect.any(Number),
+        sampleSize: expect.any(Number),
+      })
+    );
+    expect(ready.estimate!.minutesHigh).toBeGreaterThan(ready.estimate!.minutesLow);
+    expect(ready.estimate!.costHighUsd).toBeGreaterThan(ready.estimate!.costLowUsd);
+  });
+
+  it("persists the estimate on initial and change builds and estimates change requests", async () => {
+    const { deps } = fakeWorkflows();
+    const project = await createProject(db, {
+      name: `build-est ${randomUUID()}`,
+      tenantId: DEMO_TENANT_ID,
+    });
+    await transition(db, project.id, ["draft"], {
+      status: "spec_ready",
+      spec: "## What it does\n- Create invoices\n- Track payments",
+      specSections: {
+        whoUsesIt: [],
+        whatItDoes: [
+          { text: "Create invoices", planItemId: null },
+          { text: "Track payments", planItemId: null },
+        ],
+        screens: [],
+        whatItKeeps: [],
+        later: [],
+      },
+    });
+
+    const { build: initial } = await approveSpec(deps, project.id);
+    try {
+      expect(initial.estimate).not.toBeNull();
+      expect(initial.estimate!.minutesLow).toBeGreaterThanOrEqual(1);
+      expect(initial.estimate!.costHighUsd).toBeGreaterThan(initial.estimate!.costLowUsd);
+    } finally {
+      await finishBuild(db, initial.id);
+    }
+
+    await transition(db, project.id, ["building"], { status: "live" });
+    const preview = await estimateChangeRequest(db, "Add a search box to the invoice list");
+    expect(preview.minutesLow).toBeGreaterThanOrEqual(1);
+    expect(preview.costHighUsd).toBeGreaterThan(preview.costLowUsd);
+
+    const { build: change } = await requestChange(deps, {
+      id: project.id,
+      request: "Add a search box to the invoice list",
+    });
+    try {
+      expect(change.estimate).not.toBeNull();
+      expect(change.estimate!.costLowUsd).toBeGreaterThan(0);
+    } finally {
+      await finishBuild(db, change.id);
+    }
   });
 });

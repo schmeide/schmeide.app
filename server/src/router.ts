@@ -19,6 +19,7 @@ import {
   deleteAccountSchema,
   editChangeSchema,
   editPlanItemSchema,
+  estimateChangeSchema,
   eventsQuerySchema,
   fileIdSchema,
   helpMessageSchema,
@@ -91,6 +92,7 @@ import {
   startBusinessSchema,
 } from "./services/businesses.ts";
 import { buildListSchema, listBuilds, listEvents } from "./services/builds.ts";
+import { estimateChangeRequest } from "./services/estimate.ts";
 import { buildResults, plannedChecks, stagingResults } from "./services/featureChecks.ts";
 import { getPicture } from "./services/pictures.ts";
 import { listSummaries } from "./services/summaries.ts";
@@ -748,6 +750,10 @@ export const appRouter = t.router({
     ),
     requestChange: building(changeRequestSchema).mutation(({ ctx, input }) =>
       requestChange(ctx, { ...input, byUserId: ctx.person.id })
+    ),
+    // Cost and time estimate for a change request before starting it (#81, used by #54).
+    estimateChange: onProject(estimateChangeSchema).query(({ ctx, input }) =>
+      estimateChangeRequest(ctx.db, input.request)
     ),
     // The deployed app's page title and icon (base64 PNG or ICO); see services/site.ts.
     setSite: building(siteSchema).mutation(({ ctx, input }) => setSite(ctx, input)),
