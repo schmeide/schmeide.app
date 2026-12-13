@@ -230,4 +230,150 @@ describe("Versions", () => {
       )
     );
   });
+
+  it("groups off-branch versions collapsed under their branch point and offers Bring this change back only on non-ancestors", async () => {
+    // 1 -> 2 -> 3 -> 4 (bigger gallery) -> 5 (menu, live), and 3 -> 6 (booking, working).
+    const branched = [
+      {
+        ...passed({ id: 7, kind: "change", request: "Add booking form", version: 6 }),
+        parentVersion: 3,
+        by: "Ann",
+      },
+      { ...passed({ id: 6, kind: "branch", startedAt: day(15) }), movedTo: 3, by: "Ann" },
+      {
+        ...passed({ id: 5, kind: "change", request: "Add a menu", version: 5 }),
+        parentVersion: 4,
+        by: "Ann",
+      },
+      {
+        ...passed({ id: 4, kind: "change", request: "Bigger gallery", version: 4 }),
+        parentVersion: 3,
+        by: "Ann",
+      },
+      {
+        ...passed({ id: 3, kind: "change", request: "Add gallery", version: 3 }),
+        parentVersion: 2,
+        by: "Ann",
+      },
+      {
+        ...passed({ id: 2, kind: "change", request: "Add contact page", version: 2 }),
+        parentVersion: 1,
+        by: "Ann",
+      },
+      passed({ id: 1, kind: "initial", request: "spec", version: 1 }),
+    ];
+    const calls = renderWithApi(<ProjectPage id={7} view="versions" />, {
+      ...server({
+        history: branched,
+        latestBuild: branched[0],
+        liveVersion: 5,
+        workingVersion: 6,
+      }),
+      "projects.bringBack": () => ({
+        project: live,
+        build: aBuild({ id: 8, kind: "change", request: "Bigger gallery", fromVersion: 4 }),
+      }),
+    });
+
+    const summary = await screen.findByText(copy.project.versions.offBranchGroup(2));
+    expect(summary).toBeInTheDocument();
+    // Release line for switching to version 3 appears in the history.
+    expect(
+      screen.getByText(
+        copy.project.versions.event(
+          copy.project.versions.branchEvent(3),
+          "Ann",
+          short.format(day(15))
+        )
+      )
+    ).toBeInTheDocument();
+    // Current-line ancestors (6, 3, 2, 1) do NOT get "Bring this change back".
+    expect(
+      screen.queryByRole("button", {
+        name: copy.project.versions.bringBack,
+        description: copy.project.versions.version(3),
+      })
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", {
+        name: copy.project.versions.bringBack,
+        description: copy.project.versions.version(6),
+      })
+    ).toBeNull();
+
+    // Open the collapsed group to reveal versions 5 and 4.
+    await userEvent.click(summary);
+    const bringBack4 = screen.getByRole("button", {
+      name: copy.project.versions.bringBack,
+      description: copy.project.versions.version(4),
+    });
+    await userEvent.click(bringBack4);
+    await waitFor(() =>
+      expect(calls).toContainEqual({ path: "projects.bringBack", input: { id: 7, version: 4 } })
+    );
+    expect(await screen.findByText(copy.project.versions.broughtBack(4))).toBeInTheDocument();
+  });
+
+  it("asks confirmation for Work from this version and calls projects.workFrom", async () => {
+    const calls = renderWithApi(<ProjectPage id={7} view="versions" />, {
+      ...server(),
+      "projects.workFrom": () => ({
+        project: live,
+        build: aBuild({ kind: "branch", request: "Work from version 1" }),
+      }),
+    });
+    await rows();
+
+    // Not offered on the version already being worked on (version 3).
+    expect(
+      screen.queryByRole("button", {
+        name: copy.project.versions.workFrom,
+        description: copy.project.versions.version(3),
+      })
+    ).toBeNull();
+
+    const workFrom1 = screen.getByRole("button", {
+      name: copy.project.versions.workFrom,
+      description: copy.project.versions.version(1),
+    });
+    await userEvent.click(workFrom1);
+
+    const confirm = screen.getByRole("region", {
+      name: copy.project.versions.workFromConfirmTitle(1),
+    });
+    expect(confirm).toHaveTextContent(copy.project.versions.workFromConfirmBody(1));
+
+    await userEvent.click(
+      within(confirm).getByRole("button", { name: copy.project.versions.workFromConfirm(1) })
+    );
+    await waitFor(() =>
+      expect(calls).toContainEqual({ path: "projects.workFrom", input: { id: 7, version: 1 } })
+    );
+  });
+
+  it("warns in the promote confirmation when putting a branch live leaves out live versions", async () => {
+    const calls = renderWithApi(<ProjectPage id={7} view="overview" />, {
+      ...server({
+        unreleased: 1,
+        liveVersion: 5,
+        workingVersion: 6,
+        leftOut: [{ version: 4, kind: "change", request: "Bigger gallery" }],
+      }),
+      "projects.promote": () => ({ project: live, build: aBuild({ kind: "promote" }) }),
+    });
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: copy.project.release.promote })
+    );
+    const expectedLine = copy.project.release.leavesOut([
+      copy.project.release.leftOutItem(4, "Bigger gallery"),
+    ]);
+    expect(screen.getByText(expectedLine)).toBeVisible();
+    expect(calls.map(({ path }) => path)).not.toContain("projects.promote");
+
+    await userEvent.click(screen.getByRole("button", { name: copy.project.release.notWorkingYes }));
+    await waitFor(() =>
+      expect(calls).toContainEqual({ path: "projects.promote", input: { id: 7 } })
+    );
+  });
 });

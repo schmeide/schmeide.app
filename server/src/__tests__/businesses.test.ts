@@ -104,6 +104,8 @@ const everyCall = (id: number, buildId: number): Readonly<Record<string, unknown
   "projects.promote": { id },
   "projects.discard": { id },
   "projects.rollBack": { id, version: 1 },
+  "projects.workFrom": { id, version: 1 },
+  "projects.bringBack": { id, version: 1 },
   "projects.buildWaiting": { id },
   "projects.stop": { id },
   "projects.start": { id },

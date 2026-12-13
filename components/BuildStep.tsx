@@ -84,9 +84,12 @@ const REQUESTS: Readonly<Partial<Record<Build["kind"], string>>> = {
   site: copy.project.siteChangeRequest,
   promote: copy.project.release.promoteRequest,
   discard: copy.project.release.discardRequest,
+  branch: copy.project.release.branchRequest,
 };
 export const requestText = (build: Pick<Build, "kind" | "request">): string =>
-  REQUESTS[build.kind] ?? build.request;
+  build.kind === "branch" && build.request
+    ? build.request
+    : (REQUESTS[build.kind] ?? build.request);
 
 // The four phases of a first build, in order, and the phase each kind of event belongs to. A
 // problem belongs to none: the build is still in the phase it happened in.

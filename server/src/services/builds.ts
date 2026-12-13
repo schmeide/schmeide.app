@@ -77,13 +77,16 @@ export type ListedBuild = Pick<
 > & {
   readonly costUsd: number;
   readonly version: number | null;
-  // The version whose commit this build ran: a promote's or roll back's, the one it put live.
+  // The version whose commit this build was built on (#231); null for the first version or releases.
+  readonly parentVersion: number | null;
+  // The version whose commit this build ran: a promote's, roll back's, or branch's target.
   readonly movedTo: number | null;
   // Who asked for it, when a person did and is still known.
   readonly by: string | null;
 };
 
 const numbered = alias(builds, "numbered");
+const parent = alias(builds, "parent");
 
 // Every build that has started, with what it cost the customer; waiting changes are not history yet.
 export const listBuilds = async (
@@ -101,6 +104,9 @@ export const listBuilds = async (
       finishedAt: builds.finishedAt,
       costUsd: sql<number>`coalesce(sum(${usage.costUsd}), 0)`.mapWith(Number),
       version: builds.version,
+      parentVersion: sql<
+        number | null
+      >`(select ${parent.version} from ${builds} as "parent" where ${parent.projectId} = ${builds.projectId} and ${parent.commit} = ${builds.baseCommit} and ${parent.version} is not null order by ${parent.version} asc limit 1)`,
       movedTo: sql<
         number | null
       >`(select ${numbered.version} from ${builds} as "numbered" where ${numbered.projectId} = ${builds.projectId} and ${numbered.commit} = ${builds.commit} and ${numbered.version} is not null limit 1)`,

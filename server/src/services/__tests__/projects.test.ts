@@ -19,6 +19,8 @@ import { appendEvent, finishBuild, getBuild, listEvents, recordUsage } from "../
 import { ConflictError, NotFoundError } from "../errors.ts";
 import {
   approveSpec,
+  bringBackVersion,
+  builtChanges,
   buildWaitingChanges,
   createProject,
   deleteProject,
@@ -45,6 +47,7 @@ import {
   testDbPort,
   transcriptsDir,
   transition,
+  workFromVersion,
   type Deps,
 } from "../projects.ts";
 import { copyOf } from "../resources.ts";
@@ -1244,5 +1247,91 @@ describe("putting an earlier version live", () => {
     const project = await anApp([{}, {}, {}], 3, { productionCommit: commit(1) });
 
     expect((await getProject(db, project.id)).unreleased).toBe(2);
+  });
+
+  it("starts a branch build for workFrom and refuses when changes are queued or version is already working", async () => {
+    const { deps, workflows } = fakeWorkflows();
+    const person = await aPerson();
+    const project = await anApp([{}, {}, {}], 3);
+
+    await expect(
+      workFromVersion(deps, { id: project.id, version: 3, byUserId: person.id })
+    ).rejects.toThrow("already being worked on");
+
+    const [queued] = await db
+      .insert(builds)
+      .values({ projectId: project.id, kind: "change", request: "Queued change", status: "queued" })
+      .returning();
+    await expect(
+      workFromVersion(deps, { id: project.id, version: 2, byUserId: person.id })
+    ).rejects.toThrow(/remove them first/i);
+    await db.delete(builds).where(eq(builds.id, queued.id));
+
+    const { build } = await workFromVersion(deps, {
+      id: project.id,
+      version: 2,
+      byUserId: person.id,
+    });
+    expect(build).toMatchObject({
+      kind: "branch",
+      commit: commit(2),
+      byUserId: person.id,
+      request: "Work from version 2",
+    });
+    expect(workflows.start).toHaveBeenCalledWith(
+      "buildWorkflow",
+      expect.objectContaining({ args: [project.id, build.id, "branch"] })
+    );
+  });
+
+  it("walks only branch ancestors in builtChanges, reports leftOut versions, and queues bringBack", async () => {
+    const { deps } = fakeWorkflows();
+    const person = await aPerson();
+    // 1 -> 2 -> 3 -> 4 -> 5 (live = 5), and 3 -> 6 (staging = 6).
+    const project = await anApp([{}, {}, {}, {}, {}], 5, { stagingCommit: commit(6) });
+    await db.insert(builds).values({
+      projectId: project.id,
+      kind: "change",
+      request: "version 6",
+      status: "passed",
+      commit: commit(6),
+      baseCommit: commit(3),
+      version: 6,
+      additive: true,
+    });
+
+    const onBranch = await builtChanges(db, project.id, { baseCommit: commit(6) });
+    expect(onBranch.map((change) => change.request)).toEqual([
+      "version 2",
+      "version 3",
+      "version 6",
+    ]);
+
+    const fetched = await getProject(db, project.id);
+    expect(fetched.changes.map((change) => change.request)).toEqual([
+      "version 2",
+      "version 3",
+      "version 6",
+    ]);
+    expect(fetched.leftOut).toEqual([
+      { version: 4, kind: "change", request: "version 4" },
+      { version: 5, kind: "change", request: "version 5" },
+    ]);
+
+    await expect(
+      bringBackVersion(deps, { id: project.id, version: 3, byUserId: person.id })
+    ).rejects.toThrow("already part of");
+
+    const { build } = await bringBackVersion(deps, {
+      id: project.id,
+      version: 4,
+      byUserId: person.id,
+    });
+    expect(build).toMatchObject({
+      kind: "change",
+      request: "version 4",
+      fromVersion: 4,
+      byUserId: person.id,
+    });
   });
 });

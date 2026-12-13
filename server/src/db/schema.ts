@@ -114,8 +114,9 @@ export const projects = pgTable(
 );
 
 // `site`: applies the page title and icon and redeploys, without the agent. `promote` makes
-// production run staging's commit, `discard` returns staging to production's, and `rollback` puts
-// an earlier version live; none runs the builder, and each is asked for by a person (`byUserId`).
+// production run staging's commit, `discard` returns staging to production's, `rollback` puts
+// an earlier version live, and `branch` switches staging to work from any earlier version; none
+// runs the builder, and each is asked for by a person (`byUserId`).
 export const buildKind = pgEnum("build_kind", [
   "initial",
   "change",
@@ -123,6 +124,7 @@ export const buildKind = pgEnum("build_kind", [
   "promote",
   "discard",
   "rollback",
+  "branch",
 ]);
 // What became of a passed build's work: put live on production, or thrown away from staging.
 // Null while it is on staging only. It is history ("was promoted"), not what is live now: after a
@@ -167,6 +169,9 @@ export const builds = pgTable(
     fromCopyId: integer("from_copy_id").references((): AnyPgColumn => databaseCopies.id, {
       onDelete: "set null",
     }),
+    // A `change` build started by "Bring this change back" (#231): the version number whose
+    // request and diff against its parent are passed to the builder as read-only reference.
+    fromVersion: integer("from_version"),
     byUserId: text("by_user_id").references(() => users.id, { onDelete: "set null" }),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
     finishedAt: timestamp("finished_at", { withTimezone: true }),

@@ -837,6 +837,12 @@ export const copy = {
       // Before putting a version live that has a feature not working yet (#357).
       notWorking: (names: readonly string[]) =>
         `${andList(names.map((name) => `“${name}”`))} ${names.length === 1 ? "does" : "do"} not work yet in this version. Your customers would see ${names.length === 1 ? "it as it is" : "them as they are"}. Put this version live anyway?`,
+      leftOutItem: (version: number, request: string) => `${request} (version ${version})`,
+      leavesOut: (items: readonly string[]) =>
+        `This leaves out ${andList(items)} from what was live before.`,
+      leavesOutAsk: "Put this version live anyway?",
+      workingFromEarlier: (working: number, live: number) =>
+        `You are working from version ${working}. Your customers still see version ${live}.`,
       notWorkingYes: "Put it live anyway",
       notWorkingNo: "Not yet",
       promoting: "Starting…",
@@ -850,6 +856,7 @@ export const copy = {
         "Your app went live before Schmeide kept track of versions, so these changes cannot be thrown away yet. Once you put this version live, later changes can be.",
       promoteRequest: "Put the version being worked on live.",
       discardRequest: "Throw away the changes your customers did not see yet.",
+      branchRequest: "Work from an earlier version.",
       askedBy: (name: string) => `Asked for by ${name}.`,
     },
     // Every version of the app, and putting an earlier one live (#230).
@@ -869,11 +876,27 @@ export const copy = {
       working: "Being worked on",
       pictureAlt: (version: number) => `The home page of version ${version}`,
       putLive: "Put this version live",
+      workFrom: "Work from this version",
+      workFromTitle: "Switching the version being worked on",
+      workFromConfirmTitle: (version: number) => `Work from version ${version}?`,
+      workFromConfirmBody: (version: number) =>
+        `The version being worked on and its test information will be replaced with version ${version}. Your live app will not change, and the replaced versions stay in this list.`,
+      workFromConfirm: (version: number) => `Work from version ${version}`,
+      workFromCancel: "Keep working on the current version",
+      bringBack: "Bring this change back",
+      bringingBack: "Starting…",
+      broughtBack: (version: number) => `Added version ${version}'s change to your changes.`,
+      offBranchGroup: (count: number) =>
+        count === 1
+          ? "1 version not in the version being worked on"
+          : `${count} versions not in the version being worked on`,
       more: "Show older versions",
       // What happened between the versions, newest first.
       putLiveEvent: (version: number) => `Put version ${version} live`,
       putLiveUnnumbered: "Put a version from before versions were kept live",
       discardEvent: "Threw away the changes your customers did not see yet",
+      branchEvent: (version: number) => `Started working from version ${version}`,
+      branchUnnumbered: "Started working from an earlier version",
       event: (what: string, by: string | null, date: string) =>
         by ? `${what}, by ${by}, ${date}` : `${what}, ${date}`,
       rollBackTitle: "Putting a version live",

@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { copy } from "../data/copy";
-import type { Build, BuiltChange, Project, TimeTotals, Usage } from "../trpc";
+import type { Build, BuiltChange, LeftOutVersion, Project, TimeTotals, Usage } from "../trpc";
 import { navigate } from "../utils/navigation";
 import { pathTo } from "../utils/routes";
 import { appName } from "../utils/appName";
@@ -41,6 +41,8 @@ type Props = {
   readonly usage: Usage;
   readonly time: TimeTotals;
   readonly liveVersion: number | null;
+  readonly workingVersion: number | null;
+  readonly leftOut: readonly LeftOutVersion[];
   // Changes when the latest build does; it restarts the shortcut back to an earlier version.
   readonly latestKey: string | null;
   readonly request: string;
@@ -92,6 +94,8 @@ export function Designer({
   usage,
   time,
   liveVersion,
+  workingVersion,
+  leftOut,
   latestKey,
   request,
   onRequestChange,
@@ -189,7 +193,14 @@ export function Designer({
                       {project.status === "building" ? <Working size="page">{note}</Working> : note}
                     </p>
                   )}
-                  <Release project={project} unreleased={unreleased} notWorking={notWorking} />
+                  <Release
+                    project={project}
+                    unreleased={unreleased}
+                    notWorking={notWorking}
+                    leftOut={leftOut}
+                    liveVersion={liveVersion}
+                    workingVersion={workingVersion}
+                  />
                   <GoBack key={latestKey} project={project} liveVersion={liveVersion} />
                   <AppFrame
                     // Loaded afresh each time it comes back from behind the build, so a change
@@ -217,7 +228,14 @@ export function Designer({
                       copy.project.designer.offline
                     )}
                   </p>
-                  <Release project={project} unreleased={unreleased} notWorking={notWorking} />
+                  <Release
+                    project={project}
+                    unreleased={unreleased}
+                    notWorking={notWorking}
+                    leftOut={leftOut}
+                    liveVersion={liveVersion}
+                    workingVersion={workingVersion}
+                  />
                 </>
               )}
             </section>

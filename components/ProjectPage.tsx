@@ -91,6 +91,7 @@ export function ProjectPage({ id, view = "overview" }: Props) {
     time,
     liveVersion,
     workingVersion,
+    leftOut,
   } = query.data;
   const onStop = () => setStoppingAt(project.updatedAt.getTime());
   // The project stays `failed` so a retry still starts, but a cancel is not a failure.
@@ -135,6 +136,7 @@ export function ProjectPage({ id, view = "overview" }: Props) {
           time={time}
           liveVersion={liveVersion}
           workingVersion={workingVersion}
+          leftOut={leftOut}
           request={request}
           onRequestChange={setRequest}
           onStop={onStop}
