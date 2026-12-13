@@ -442,6 +442,13 @@
       "when": 1797171877692,
       "tag": "0062_app_lifecycle",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1797173209784,
+      "tag": "0063_project_confirmations",
+      "breakpoints": true
     }
   ]
 }

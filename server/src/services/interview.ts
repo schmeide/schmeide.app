@@ -25,6 +25,7 @@ import {
 } from "../db/schema.ts";
 import { recordUsage, type RunUsage } from "./builds.ts";
 import { ConflictError, NotFoundError } from "./errors.ts";
+import { assertTextHeadsUpsAllowed } from "./headsUps.ts";
 import {
   answersEqual,
   computePlanDiff,
@@ -545,6 +546,18 @@ const takeTurn = async (
   return getInterview(db, project.id);
 };
 
+const answerTextOf = (answer: Answer): string | null => {
+  switch (answer.type) {
+    case "text":
+      return answer.value;
+    case "choices":
+      return answer.values.join("; ");
+    case "yes_no":
+    case "you_decide":
+      return null;
+  }
+};
+
 export const answerQuestion = async (
   deps: InterviewDeps,
   input: { readonly id: number; readonly questionId: number; readonly answer: Answer }
@@ -562,6 +575,14 @@ export const answerQuestion = async (
   if (question.answer) throw new ConflictError("That question has already been answered");
   if (!fits(question, input.answer)) {
     throw new ConflictError("That answer does not fit the question");
+  }
+  const text = answerTextOf(input.answer);
+  if (text) {
+    await assertTextHeadsUpsAllowed(
+      deps.dataDir,
+      { tenantId: project.tenantId, projectId: project.id },
+      { text, source: "interview" }
+    );
   }
   const source = input.answer.type === "you_decide" ? "schmeide" : "you";
   return takeTurn(
@@ -591,6 +612,11 @@ export const addNote = async (
   const project = await editableProject(deps.db, input.id);
   const interview = await getInterview(deps.db, input.id);
   const note = input.text.trim();
+  await assertTextHeadsUpsAllowed(
+    deps.dataDir,
+    { tenantId: project.tenantId, projectId: project.id },
+    { text: note, source: "interview" }
+  );
   return takeTurn(deps, project, interview, { note }, "you", async (tx) => {
     await tx.insert(interviewQuestions).values({
       projectId: input.id,
@@ -625,7 +651,7 @@ export type PreviewAnswerChangeResult =
 // plan or waiting question would change, applies the new answer immediately without a preview step;
 // otherwise stores the proposed turn as a pending change and returns the named diff for approval.
 export const previewAnswerChange = async (
-  { db, interviewer }: InterviewDeps,
+  { db, interviewer, dataDir }: InterviewDeps,
   input: { readonly id: number; readonly questionId: number; readonly answer: Answer }
 ): Promise<PreviewAnswerChangeResult> => {
   const project = await editableProject(db, input.id);
@@ -644,6 +670,14 @@ export const previewAnswerChange = async (
   }
   if (answersEqual(question.answer, input.answer)) {
     return { applied: true, unchanged: true, interview };
+  }
+  const answerText = answerTextOf(input.answer);
+  if (answerText) {
+    await assertTextHeadsUpsAllowed(
+      dataDir,
+      { tenantId: project.tenantId, projectId: project.id },
+      { text: answerText, source: "interview" }
+    );
   }
 
   const fingerprint = interviewFingerprint(interview);
@@ -857,12 +891,18 @@ export const addPlanItem = (
   db.transaction(async (transaction) => {
     const tx = transaction as unknown as Db;
     const project = await editableProject(tx, input.id);
+    const trimmed = input.text.trim();
+    await assertTextHeadsUpsAllowed(
+      options?.dataDir,
+      { tenantId: project.tenantId, projectId: project.id },
+      { text: trimmed, source: "plan" }
+    );
     const [item] = await tx
       .insert(planItems)
       .values({
         projectId: input.id,
         section: input.section,
-        text: input.text.trim(),
+        text: trimmed,
         phase: input.phase,
         source: "you",
       })
@@ -894,11 +934,19 @@ export const updatePlanItem = (
       .from(planItems)
       .where(and(eq(planItems.id, input.itemId), eq(planItems.projectId, input.id)));
     if (!before) throw new NotFoundError(`Plan item ${input.itemId} not found`);
+    const trimmed = input.text?.trim();
+    if (trimmed !== undefined) {
+      await assertTextHeadsUpsAllowed(
+        options?.dataDir,
+        { tenantId: project.tenantId, projectId: project.id },
+        { text: trimmed, source: "plan", planItemId: input.itemId }
+      );
+    }
     const [item] = await tx
       .update(planItems)
       .set({
         section: input.section,
-        text: input.text?.trim(),
+        text: trimmed,
         phase: input.phase,
         source: "you",
       })

@@ -177,5 +177,16 @@ export const formatAttentionItems = (
           to: pathTo("project", { id: item.projectId }),
         };
       }
+      case "checks_waiting": {
+        const name = appName({ name: item.projectName, pageTitle: item.projectPageTitle });
+        return {
+          id: `checks-waiting-${item.projectId}`,
+          tone: "warning",
+          summary: copy.list.attention.checksWaitingSummary(name, item.count),
+          instruction: copy.list.attention.checksWaitingAction,
+          actionLabel: copy.list.attention.openChecksApp(name),
+          to: pathTo("project", { id: item.projectId }),
+        };
+      }
     }
   });

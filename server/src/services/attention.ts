@@ -1,6 +1,7 @@
 import { desc, eq, ne } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { builds, projects, type Build, type Project } from "../db/schema.ts";
+import { getProjectHeadsUps } from "./headsUps.ts";
 import {
   alertCapUsd,
   currentMonthBuildingSpend,
@@ -23,6 +24,14 @@ export type AttentionItem =
       readonly failedAt: Date | null;
     }
   | {
+      readonly kind: "checks_waiting";
+      readonly projectId: number;
+      readonly projectName: string;
+      readonly projectPageTitle: string | null;
+      readonly projectSlug: string;
+      readonly count: number;
+    }
+  | {
       readonly kind: "spending_limit" | "spending_warning";
       readonly monthCostUsd: number;
       readonly effectiveLimitUsd: number;
@@ -38,6 +47,7 @@ export type AttentionProjectSnapshot = {
   readonly status: Project["status"];
   readonly latestBuildStatus: Build["status"] | null;
   readonly failedAt: Date | null;
+  readonly unconfirmedChecksCount?: number;
 };
 
 export type NeedsAttentionInput = {
@@ -100,15 +110,25 @@ export const buildNeedsAttention = (input: NeedsAttentionInput): readonly Attent
   }
 
   for (const project of input.projects) {
-    if (project.status !== "failed" || project.latestBuildStatus === "canceled") continue;
-    items.push({
-      kind: "failed_build",
-      projectId: project.id,
-      projectName: project.name,
-      projectPageTitle: project.pageTitle,
-      projectSlug: project.slug,
-      failedAt: project.failedAt,
-    });
+    if (project.status === "failed" && project.latestBuildStatus !== "canceled") {
+      items.push({
+        kind: "failed_build",
+        projectId: project.id,
+        projectName: project.name,
+        projectPageTitle: project.pageTitle,
+        projectSlug: project.slug,
+        failedAt: project.failedAt,
+      });
+    } else if (project.status === "spec_ready" && (project.unconfirmedChecksCount ?? 0) > 0) {
+      items.push({
+        kind: "checks_waiting",
+        projectId: project.id,
+        projectName: project.name,
+        projectPageTitle: project.pageTitle,
+        projectSlug: project.slug,
+        count: project.unconfirmedChecksCount ?? 0,
+      });
+    }
   }
 
   return items;
@@ -151,6 +171,16 @@ export const getNeedsAttention = async (
     currentMonthBuildingSpend(db, tenantId, undefined, now),
   ]);
 
+  const specReadyIds = rows.filter((row) => row.status === "spec_ready").map((row) => row.id);
+  const unconfirmedCounts = new Map<number, number>(
+    await Promise.all(
+      specReadyIds.map(async (projectId): Promise<readonly [number, number]> => {
+        const headsUps = await getProjectHeadsUps(db, projectId);
+        return [projectId, headsUps.unconfirmedChecks.length];
+      })
+    )
+  );
+
   return buildNeedsAttention({
     projects: rows.map((row) => ({
       id: row.id,
@@ -160,6 +190,7 @@ export const getNeedsAttention = async (
       status: row.status,
       latestBuildStatus: row.latestBuildStatus,
       failedAt: row.latestFinishedAt ?? row.latestStartedAt ?? null,
+      unconfirmedChecksCount: unconfirmedCounts.get(row.id) ?? 0,
     })),
     monthCostUsd,
     allowanceUsd: settings.allowanceUsd,
