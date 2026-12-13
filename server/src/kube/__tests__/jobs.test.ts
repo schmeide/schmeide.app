@@ -120,6 +120,15 @@ describe("runJob", () => {
       SCHMEIDE_REPO: agent.repo,
       SCHMEIDE_MODEL: "opus",
     });
+
+    const capped = runJob({
+      ...agent,
+      env: { SCHMEIDE_MODEL: "opus", SCHMEIDE_MAX_BUDGET_USD: "12.5" },
+    }) as JobShape;
+    expect(envOf(capped.spec.template.spec.containers[0])).toMatchObject({
+      SCHMEIDE_MODEL: "opus",
+      SCHMEIDE_MAX_BUDGET_USD: "12.5",
+    });
     expect(pod.volumes).toContainEqual(
       expect.objectContaining({ secret: expect.objectContaining({ secretName: "agent-12-0" }) })
     );

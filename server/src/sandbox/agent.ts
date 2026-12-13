@@ -157,12 +157,23 @@ export const uploadSession = async (
 
 const SESSION_UPLOAD_TIMEOUT_MS = 15_000;
 
+// Parses SCHMEIDE_MAX_BUDGET_USD from the pod environment; non-positive or invalid values are
+// ignored so the SDK only receives a positive finite budget cap (#196).
+export const parseMaxBudgetUsd = (raw: string | undefined): number | undefined => {
+  if (raw === undefined) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+};
+
 export type SandboxAgentDeps = {
   readonly cwd?: string;
   readonly runDir?: string;
   readonly attachmentsDir?: string;
   readonly claudeDir?: string;
   readonly model?: string;
+  readonly maxBudgetUsd?: number;
   readonly query?: typeof sdkQuery;
   readonly fetch?: typeof fetch;
   readonly git?: (...args: readonly string[]) => string;
@@ -177,6 +188,12 @@ export const runSandboxAgent = async (deps: SandboxAgentDeps = {}): Promise<bool
   const attachmentsDir = deps.attachmentsDir ?? POD_ATTACHMENTS_DIR;
   const claude = deps.claudeDir ?? defaultClaudeDir();
   const model = deps.model ?? process.env.SCHMEIDE_MODEL ?? "opus";
+  const maxBudgetUsd =
+    deps.maxBudgetUsd !== undefined
+      ? Number.isFinite(deps.maxBudgetUsd) && deps.maxBudgetUsd > 0
+        ? deps.maxBudgetUsd
+        : undefined
+      : parseMaxBudgetUsd(process.env.SCHMEIDE_MAX_BUDGET_USD);
   const runQuery = deps.query ?? sdkQuery;
   const call = deps.fetch ?? fetch;
   const log = deps.log ?? ((line: string) => console.log(line));
@@ -225,7 +242,9 @@ export const runSandboxAgent = async (deps: SandboxAgentDeps = {}): Promise<bool
           cwd,
           // The model gets the claude allow list and the pod's own test database, nothing else.
           { ...claudeEnv(), TEST_DATABASE_URL: process.env.TEST_DATABASE_URL ?? "" },
-          model
+          model,
+          undefined,
+          maxBudgetUsd
         ),
         tools: AGENT_TOOLS,
         allowedTools: AGENT_ALLOWED_TOOLS,

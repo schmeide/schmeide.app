@@ -4,11 +4,12 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { transcriptsDir } from "../../services/projects.ts";
 import {
   downloadAttachments,
   parseAttachmentsManifest,
+  parseMaxBudgetUsd,
   restoreSession,
   runSandboxAgent,
   uploadSession,
@@ -72,6 +73,7 @@ const makeTemp = (prefix: string) => {
 };
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   while (cleanupDirs.length > 0) {
     const dir = cleanupDirs.pop()!;
     try {
@@ -326,5 +328,66 @@ describe("sandbox/agent.ts", () => {
     } finally {
       await stub.close();
     }
+  });
+
+  it("parses SCHMEIDE_MAX_BUDGET_USD and passes maxBudgetUsd to query(), omitting when unset or invalid", async () => {
+    expect(parseMaxBudgetUsd(undefined)).toBeUndefined();
+    expect(parseMaxBudgetUsd("")).toBeUndefined();
+    expect(parseMaxBudgetUsd("   ")).toBeUndefined();
+    expect(parseMaxBudgetUsd("not-a-number")).toBeUndefined();
+    expect(parseMaxBudgetUsd("0")).toBeUndefined();
+    expect(parseMaxBudgetUsd("-3.5")).toBeUndefined();
+    expect(parseMaxBudgetUsd("Infinity")).toBeUndefined();
+    expect(parseMaxBudgetUsd("NaN")).toBeUndefined();
+    expect(parseMaxBudgetUsd("14.75")).toBe(14.75);
+    expect(parseMaxBudgetUsd(" 2.5 ")).toBe(2.5);
+
+    const runWithEnv = async (envValue: string | undefined): Promise<Options> => {
+      vi.unstubAllEnvs();
+      if (envValue === undefined) vi.stubEnv("SCHMEIDE_MAX_BUDGET_USD", "");
+      else vi.stubEnv("SCHMEIDE_MAX_BUDGET_USD", envValue);
+
+      const root = makeTemp("agent-budget-");
+      const cwd = join(root, "work");
+      const runDir = join(root, "run");
+      mkdirSync(cwd, { recursive: true });
+      mkdirSync(runDir, { recursive: true });
+      writeFileSync(join(runDir, "prompt"), "Build");
+
+      const seenOptions: Options[] = [];
+      await runSandboxAgent({
+        cwd,
+        runDir,
+        attachmentsDir: join(root, "attachments"),
+        claudeDir: join(root, "claude"),
+        model: "opus",
+        log: () => undefined,
+        git: (...args) => (args[0] === "rev-parse" ? "d".repeat(40) : ""),
+        query: (params) => {
+          seenOptions.push(params.options ?? {});
+          return (async function* () {
+            yield {
+              type: "result",
+              subtype: "success",
+              is_error: false,
+              session_id: "s-budget",
+            } as unknown as SDKMessage;
+          })() as never;
+        },
+      });
+      return seenOptions[0];
+    };
+
+    const withBudget = await runWithEnv("7.25");
+    expect(withBudget.maxBudgetUsd).toBe(7.25);
+
+    const withoutBudget = await runWithEnv(undefined);
+    expect("maxBudgetUsd" in withoutBudget).toBe(false);
+
+    const withInvalidBudget = await runWithEnv("not-a-number");
+    expect("maxBudgetUsd" in withInvalidBudget).toBe(false);
+
+    const withZeroBudget = await runWithEnv("0");
+    expect("maxBudgetUsd" in withZeroBudget).toBe(false);
   });
 });

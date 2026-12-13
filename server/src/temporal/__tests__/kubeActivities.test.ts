@@ -14,6 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { ApplicationFailure } from "@temporalio/common";
 import { MockActivityEnvironment } from "@temporalio/testing";
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
@@ -27,6 +28,7 @@ import {
   files,
   projectAcceptance,
   projects,
+  tenants,
   usage,
 } from "../../db/schema.ts";
 import type { Cluster, Job, Kube, LogLine, Pod } from "../../kube/client.ts";
@@ -46,6 +48,7 @@ import { appendEvent, getBuild, listEvents } from "../../services/builds.ts";
 import type { Forgejo } from "../../services/forgejo.ts";
 import type { AppDatabases } from "../../services/appDatabases.ts";
 import { createProject, transition } from "../../services/projects.ts";
+import { SPENDING_LIMIT_ERROR_TYPE, setTenantSpendingLimits } from "../../services/metering.ts";
 import { copyOf } from "../../services/resources.ts";
 import {
   ATTACHMENTS_REFUSED,
@@ -2217,5 +2220,144 @@ describe("the journeys on the cluster (#372)", () => {
     expect(git(repo, "show", "--name-status", "--format=", "staging")).toBe(
       "D\tjourneys/F1.1.spec.ts"
     );
+  });
+});
+
+describe("agent budget caps in Kubernetes mode (#196)", () => {
+  const jobEnv = (job: object | undefined): Record<string, string | undefined> => {
+    const spec = job as {
+      spec?: {
+        template?: {
+          spec?: { containers?: { env?: { name: string; value?: string }[] }[] };
+        };
+      };
+    };
+    const entries = spec?.spec?.template?.spec?.containers?.[0]?.env ?? [];
+    return Object.fromEntries(entries.map((entry) => [entry.name, entry.value]));
+  };
+
+  const tenantBuild = async (monthlyLimitUsd: number | null, priorSpendUsd = 0) => {
+    const [tenant] = await db
+      .insert(tenants)
+      .values({ slug: `kb-${randomUUID()}`, name: "Kube Budgeted" })
+      .returning();
+    if (monthlyLimitUsd !== null) {
+      await setTenantSpendingLimits(db, tenant.id, {
+        monthlyLimitUsd,
+        confirmAboveUsd: null,
+      });
+    }
+    const project = await createProject(db, { name: `kb ${randomUUID()}`, tenantId: tenant.id });
+    await transition(db, project.id, ["draft"], {
+      status: "building",
+      spec: "## Features\n- notes",
+    });
+    if (priorSpendUsd > 0) {
+      await db.insert(builds).values({
+        projectId: project.id,
+        kind: "initial",
+        request: "prior",
+        status: "passed",
+        startedAt: new Date(),
+        finishedAt: new Date(),
+        charged: true,
+        chargedUsd: priorSpendUsd,
+      });
+    }
+    const [build] = await db
+      .insert(builds)
+      .values({ projectId: project.id, kind: "initial", request: "spec", status: "running" })
+      .returning();
+    return { tenant, project, build };
+  };
+
+  it("passes SCHMEIDE_MAX_BUDGET_USD to the agent Job when limited, and omits it when unlimited", async () => {
+    const limited = await tenantBuild(15, 4.25);
+    const limitedName = `agent-${limited.build.id}-0`;
+    const unlimited = await tenantBuild(null);
+    const unlimitedName = `agent-${unlimited.build.id}-0`;
+    const scripted = setup({
+      [limitedName]: { lines: agentLines("a".repeat(40)), exit: 0 },
+      [unlimitedName]: { lines: agentLines("b".repeat(40)), exit: 0 },
+    });
+    const activities = createActivities(deps, scripted.config);
+    const env = new MockActivityEnvironment();
+
+    await env.run(activities.runAgent, { buildId: limited.build.id, round: 0 });
+    expect(jobEnv(scripted.kube.madeJobs.get(limitedName)).SCHMEIDE_MAX_BUDGET_USD).toBe("10.75");
+
+    await env.run(activities.runAgent, { buildId: unlimited.build.id, round: 0 });
+    expect("SCHMEIDE_MAX_BUDGET_USD" in jobEnv(scripted.kube.madeJobs.get(unlimitedName))).toBe(
+      false
+    );
+  });
+
+  it("stops cleanly with a warning event and SpendingLimitReached when the agent pod hits error_max_budget_usd", async () => {
+    const { build } = await tenantBuild(8, 3);
+    const name = `agent-${build.id}-0`;
+    const pushed = "d".repeat(40);
+    const scripted = setup({
+      [name]: {
+        lines: [
+          JSON.stringify({ type: "system", subtype: "init", model: "claude-test" }),
+          JSON.stringify({
+            type: "result",
+            subtype: "error_max_budget_usd",
+            is_error: false,
+            duration_ms: 4000,
+            num_turns: 3,
+            total_cost_usd: 5,
+            session_id: "pod-budget-session",
+            permission_denials: [],
+            modelUsage: {
+              "claude-test": {
+                inputTokens: 50,
+                outputTokens: 60,
+                cacheReadInputTokens: 0,
+                cacheCreationInputTokens: 0,
+                costUSD: 5,
+              },
+            },
+          }),
+          JSON.stringify({ type: "schmeide", pushed }),
+        ],
+        exit: 1,
+      },
+    });
+    const activities = createActivities(deps, scripted.config);
+    const env = new MockActivityEnvironment();
+
+    const caught = await env
+      .run(activities.runAgent, { buildId: build.id, round: 0 })
+      .catch((error: unknown) => error);
+
+    expect(jobEnv(scripted.kube.madeJobs.get(name)).SCHMEIDE_MAX_BUDGET_USD).toBe("5");
+    expect(caught).toBeInstanceOf(ApplicationFailure);
+    expect((caught as ApplicationFailure).type).toBe(SPENDING_LIMIT_ERROR_TYPE);
+    expect((caught as ApplicationFailure).nonRetryable).toBe(true);
+    expect(scripted.kube.deleted).toEqual([name]);
+    expect(scripted.forgejo.keys).toEqual([]);
+
+    const events = await listEvents(db, build.id, 0);
+    expect(events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "agent",
+          message: "Agent finished: error_max_budget_usd, 3 turns, $5.00",
+        }),
+        expect.objectContaining({
+          kind: "warning",
+          message: expect.stringContaining("Reached your monthly spending limit ($8.00)"),
+        }),
+        expect.objectContaining({
+          kind: "agent",
+          message: `Pushed ${pushed.slice(0, 12)} to staging`,
+        }),
+      ])
+    );
+    expect(events.some((entry) => entry.kind === "error")).toBe(false);
+    expect(await db.select().from(usage).where(eq(usage.buildId, build.id))).toEqual([
+      expect.objectContaining({ runKind: "initial", costUsd: 5 }),
+    ]);
   });
 });
