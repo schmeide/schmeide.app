@@ -19,6 +19,7 @@ import {
   type AppStatsProjectRecord,
   type AppStatsStateRecord,
   type AppStatsStore,
+  type AppTrafficDayRecord,
   type StoredAppStatsRow,
 } from "../appStats.ts";
 
@@ -33,6 +34,7 @@ const createMemoryStore = (
     readonly projects?: readonly AppStatsProjectRecord[];
     readonly states?: readonly AppStatsStateRecord[];
     readonly days?: readonly StoredAppStatsRow[];
+    readonly traffic?: readonly (AppTrafficDayRecord & { readonly projectId: number })[];
   } = {}
 ) => {
   const projectMap = new Map(
@@ -92,6 +94,10 @@ const createMemoryStore = (
     },
     listDays: async (projectId, from, to) =>
       [...dayMap.values()]
+        .filter((row) => row.projectId === projectId && row.day >= from && row.day <= to)
+        .sort((left, right) => left.day.localeCompare(right.day)),
+    listProductionTraffic: async (projectId, from, to) =>
+      (initial.traffic ?? [])
         .filter((row) => row.projectId === projectId && row.day >= from && row.day <= to)
         .sort((left, right) => left.day.localeCompare(right.day)),
   };
@@ -495,6 +501,54 @@ describe("collectAllLiveAppStatsWithStore and getProjectStatsWithStore", () => {
     expect(result.status).toBe("available");
     expect(result.days).toHaveLength(1);
     expect(result.days[0].day).toBe("2026-12-12");
+  });
+
+  it("joins ingress app_traffic_daily visits for days without data.visits and preserves explicit visits", async () => {
+    const t0 = new Date("2026-12-13T10:00:00Z");
+    const project: AppStatsProjectRecord = {
+      id: 16,
+      tenantId: 5,
+      status: "live",
+      previewUrl: "https://shop.apps.example",
+      productionCommit: "2".repeat(40),
+    };
+    const { store } = createMemoryStore({
+      projects: [project],
+      days: [
+        {
+          projectId: 16,
+          day: "2026-12-11",
+          data: { users: { total: 10, active: 4, new: 1, returning: 3 } },
+          fetchedAt: new Date("2026-12-11T23:00:00Z"),
+        },
+        {
+          projectId: 16,
+          day: "2026-12-12",
+          data: { visits: { total: 50, mobile: 30, desktop: 20 } },
+          fetchedAt: new Date("2026-12-12T23:00:00Z"),
+        },
+      ],
+      traffic: [
+        { projectId: 16, day: "2026-12-10", requests: 0, updatedAt: t0 },
+        { projectId: 16, day: "2026-12-11", requests: 22, updatedAt: t0 },
+        { projectId: 16, day: "2026-12-12", requests: 99, updatedAt: t0 },
+        { projectId: 16, day: "2026-12-13", requests: 14, updatedAt: t0 },
+      ],
+    });
+
+    const result = await getProjectStatsWithStore(
+      store,
+      16,
+      { from: "2026-12-10", to: "2026-12-13" },
+      { now: t0 }
+    );
+
+    expect(result.status).toBe("available");
+    expect(result.days.map((d) => ({ day: d.day, visits: d.data.visits }))).toEqual([
+      { day: "2026-12-11", visits: { total: 22, mobile: 0, desktop: 0 } },
+      { day: "2026-12-12", visits: { total: 50, mobile: 30, desktop: 20 } },
+      { day: "2026-12-13", visits: { total: 14, mobile: 0, desktop: 0 } },
+    ]);
   });
 });
 

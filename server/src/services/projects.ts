@@ -27,6 +27,7 @@ import {
   appInvites,
   appStats,
   appTakedowns,
+  appTrafficDaily,
   buildEvents,
   buildFiles,
   builds,
@@ -60,6 +61,7 @@ import type {
   restartWorkflow,
   stopWorkflow,
 } from "../temporal/workflows.ts";
+import { getProjectTrafficSummary } from "./activity.ts";
 import {
   appendEvent,
   builderRun,
@@ -535,6 +537,9 @@ export const getProject = async (
   // Latest known schmeide/template commit SHA, and whether an update is offered to this caller (#213).
   latestTemplateSha: string | null;
   templateUpdateAvailable: boolean;
+  // Production ingress traffic summary from app_traffic_daily (#334).
+  lastVisitAt: Date | null;
+  visitsLast30Days: number;
 }> => {
   const project = await findProject(db, id);
   const [latestBuild] = await db
@@ -623,6 +628,7 @@ export const getProject = async (
     hasApp &&
     project.status !== "taken_offline" &&
     isTemplateBehind(project.templateSha, latestTemplateSha);
+  const traffic = await getProjectTrafficSummary(db, id);
   return {
     project,
     latestBuild: latestBuild ?? null,
@@ -643,6 +649,8 @@ export const getProject = async (
     estimate,
     latestTemplateSha,
     templateUpdateAvailable,
+    lastVisitAt: traffic.lastVisitAt,
+    visitsLast30Days: traffic.visitsLast30Days,
   };
 };
 
@@ -1681,6 +1689,7 @@ export const deleteProjectRows = (db: Db, id: number): Promise<void> =>
     await tx.delete(appInvites).where(eq(appInvites.projectId, id));
     await tx.delete(projectAccess).where(eq(projectAccess.projectId, id));
     await tx.delete(appStats).where(eq(appStats.projectId, id));
+    await tx.delete(appTrafficDaily).where(eq(appTrafficDaily.projectId, id));
     await tx.delete(projectStatsState).where(eq(projectStatsState.projectId, id));
     await tx.delete(planItems).where(eq(planItems.projectId, id));
     await tx.delete(interviewQuestions).where(eq(interviewQuestions.projectId, id));

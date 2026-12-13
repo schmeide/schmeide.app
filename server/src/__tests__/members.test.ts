@@ -140,7 +140,7 @@ describe("an owner-only procedure", () => {
     expect(
       procedurePaths
         .filter((path) => path.startsWith("business."))
-        .filter((path) => !["business.get", "business.leave"].includes(path))
+        .filter((path) => !["business.get", "business.activity", "business.leave"].includes(path))
         .sort()
     ).toEqual([...OWNER_ONLY].sort());
   });

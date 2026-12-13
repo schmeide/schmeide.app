@@ -5,7 +5,15 @@ import { join } from "node:path";
 import { desc, eq, inArray } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { createDb } from "../../db/client.ts";
-import { adminActions, projectQuestions, sessions, users, websiteReads } from "../../db/schema.ts";
+import {
+  adminActions,
+  appTrafficDaily,
+  projectQuestions,
+  sessions,
+  users,
+  websiteReads,
+} from "../../db/schema.ts";
+import { utcDay } from "../activity.ts";
 import { DEMO_TENANT_ID } from "../../__tests__/testAuth.ts";
 import {
   approveSpec,
@@ -48,6 +56,7 @@ describe("RETENTION", () => {
         "project_questions",
         "website_reads",
         "sign_ins",
+        "app_traffic",
         "usage",
         "audit_log",
       ])
@@ -130,6 +139,29 @@ describe("sweepExpired", () => {
       ])
       .returning();
 
+    const oldTrafficDay = utcDay(past("app_traffic"));
+    const recentTrafficDay = utcDay(short("app_traffic"));
+    await db.insert(appTrafficDaily).values([
+      {
+        projectId: project.id,
+        copy: "production",
+        day: oldTrafficDay,
+        requests: 12,
+        distinctVisitors: 4,
+        botRequests: 1,
+        lastRequestAt: past("app_traffic"),
+      },
+      {
+        projectId: project.id,
+        copy: "production",
+        day: recentTrafficDay,
+        requests: 8,
+        distinctVisitors: 3,
+        botRequests: 0,
+        lastRequestAt: short("app_traffic"),
+      },
+    ]);
+
     const removed = await sweepExpired(db, dataDir, now, claude);
 
     expect(await readdir(join(dataDir, "logs"))).toEqual([`build-${young.id}.log`]);
@@ -174,11 +206,20 @@ describe("sweepExpired", () => {
           )
       ).map((row) => row.id)
     ).toEqual([questions[1].id]);
+    expect(
+      (
+        await db
+          .select({ day: appTrafficDaily.day })
+          .from(appTrafficDaily)
+          .where(eq(appTrafficDaily.projectId, project.id))
+      ).map((row) => row.day)
+    ).toEqual([recentTrafficDay]);
     expect(removed.build_logs).toBeGreaterThanOrEqual(2);
     expect(removed.agent_sessions).toBeGreaterThanOrEqual(1);
     expect(removed.project_questions).toBeGreaterThanOrEqual(1);
     expect(removed.website_reads).toBeGreaterThanOrEqual(1);
     expect(removed.sign_ins).toBeGreaterThanOrEqual(1);
+    expect(removed.app_traffic).toBeGreaterThanOrEqual(1);
 
     const [recorded] = await db
       .select()

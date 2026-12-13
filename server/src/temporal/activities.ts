@@ -107,6 +107,7 @@ import type { Acr } from "../services/acr.ts";
 import { contextTarFlags, taskYaml } from "../services/acr.ts";
 import { appDatabaseUrl, copyPassword, type AppDatabases } from "../services/appDatabases.ts";
 import { ensureProjectAccess } from "../services/appAccess.ts";
+import { collectAppTrafficFromFile } from "../services/activity.ts";
 import { collectAllLiveAppStats, ensureProjectStatsSecret } from "../services/appStats.ts";
 import { createLocalLogStore, type LogStore, type SessionStore } from "../services/blobStore.ts";
 import { createLocalFileStore, type FileStore } from "../services/fileStore.ts";
@@ -295,6 +296,10 @@ export type Config = {
   // Agent session transcript store (services/blobStore.ts). When set in Kubernetes mode, pods
   // restore and upload Claude session transcripts via short-lived SAS URLs so fix-up rounds resume.
   readonly sessions?: SessionStore;
+  // Optional path to Traefik JSON Lines access logs for daily app traffic collection (#334).
+  readonly traefikAccessLogPath?: string;
+  // Secret salt for daily hashed visitor counts (raw visitor IPs are never stored).
+  readonly trafficHashSalt?: string;
 };
 
 export type KubeRunner = {
@@ -4238,6 +4243,14 @@ export const createActivities = (
       return collectAllLiveAppStats(db, {
         fetchFn: config.fetch,
         kubernetes: Boolean(config.runner),
+      });
+    },
+
+    async collectAppTraffic() {
+      return collectAppTrafficFromFile(db, {
+        logPath: config.traefikAccessLogPath,
+        salt: config.trafficHashSalt,
+        appsDomain: config.runner?.hosting.domain,
       });
     },
   };

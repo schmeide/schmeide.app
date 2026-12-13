@@ -1650,3 +1650,52 @@ export const appDataAccessLog = pgTable(
 
 export type AppDataImportRow = typeof appDataImports.$inferSelect;
 export type AppDataAccessLogRow = typeof appDataAccessLog.$inferSelect;
+
+// Daily per-copy ingress traffic collected from Traefik JSON access logs (#334). Raw visitor IPs
+// are never stored: distinct visitors are counted via a daily salted SHA-256 HMAC. Rows older than
+// 365 days are removed by services/retention.ts, and deleting a project removes its rows at once.
+export const APP_TRAFFIC_COPIES = ["production", "staging"] as const;
+export type AppTrafficCopy = (typeof APP_TRAFFIC_COPIES)[number];
+
+export const appTrafficDaily = pgTable(
+  "app_traffic_daily",
+  {
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    copy: text("copy").$type<AppTrafficCopy>().notNull(),
+    // UTC calendar day in YYYY-MM-DD format.
+    day: text("day").notNull(),
+    // Non-probe, non-bot human requests on this UTC day.
+    requests: integer("requests").notNull().default(0),
+    // Count of unique daily salted-HMAC visitors (raw IPs are never stored).
+    distinctVisitors: integer("distinct_visitors").notNull().default(0),
+    // Known bot/crawler requests counted separately from human requests.
+    botRequests: integer("bot_requests").notNull().default(0),
+    // Latest non-probe human request timestamp on this UTC day; null when no human visits occurred.
+    lastRequestAt: timestamp("last_request_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.copy, table.day] }),
+    index("app_traffic_daily_day_idx").on(table.day),
+  ]
+);
+
+// Latest platform sign-in timestamp per user (#334), recorded when a non-impersonated session opens.
+export const userActivity = pgTable("user_activity", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  lastSignInAt: timestamp("last_sign_in_at", { withTimezone: true }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+});
+
+export type AppTrafficDailyRow = typeof appTrafficDaily.$inferSelect;
+export type UserActivityRow = typeof userActivity.$inferSelect;

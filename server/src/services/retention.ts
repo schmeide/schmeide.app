@@ -24,6 +24,7 @@ import {
   websiteReads,
 } from "../db/schema.ts";
 import type { LogStore, SessionStore } from "./blobStore.ts";
+import { APP_TRAFFIC_RETENTION_DAYS, sweepExpiredAppTraffic } from "./activity.ts";
 import { copyOf } from "./resources.ts";
 import { claudeDir, removePath, transcriptsDir } from "./projects.ts";
 
@@ -37,6 +38,8 @@ export const RETENTION = [
   { kind: "website_reads", days: 1 },
   // Sign-in sessions and provider sign-ins in progress, counted from when they expired.
   { kind: "sign_ins", days: 30 },
+  // Daily per-app ingress traffic counts (#334); raw visitor IPs are never stored.
+  { kind: "app_traffic", days: APP_TRAFFIC_RETENTION_DAYS },
   // Billing and the admin audit log: as long as the company's home country requires (HGB/AO).
   { kind: "usage", days: 3650 },
   { kind: "audit_log", days: 3650 },
@@ -170,6 +173,7 @@ export const sweepExpired = async (
           .where(lt(verifications.expiresAt, cutoff("sign_ins")))
           .returning({ id: verifications.id })
       )),
+    app_traffic: await sweepExpiredAppTraffic(db, now),
     usage: await rows(
       db
         .delete(usage)

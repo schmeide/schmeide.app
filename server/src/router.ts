@@ -115,6 +115,7 @@ import {
   type AppDbConnector,
 } from "./services/appData.ts";
 import { getProjectStats, statsQuerySchema } from "./services/appStats.ts";
+import { getBusinessActivity } from "./services/activity.ts";
 import { getNeedsAttention } from "./services/attention.ts";
 import { auditFilters, listAdminActions, withAudit, type Actor } from "./services/audit.ts";
 import {
@@ -902,6 +903,7 @@ export const appRouter = t.router({
   }),
   business: t.router({
     get: signedIn.query(({ ctx }) => getOwnBusiness(ctx.db, ctx.tenantId, ctx.person.id)),
+    activity: signedIn.query(({ ctx }) => getBusinessActivity(ctx.db, ctx.tenantId)),
     update: ownerOnly
       .input(updateBusinessSchema)
       .mutation(({ ctx, input }) => updateBusiness(ctx.db, ctx.tenantId, input)),
