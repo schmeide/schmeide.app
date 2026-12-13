@@ -29,7 +29,7 @@ export const REVIEW_DISPOSITIONS = [
 
 export type ReviewDisposition = (typeof REVIEW_DISPOSITIONS)[number];
 
-export const REVIEW_KINDS = ["request", "tier", "upload", "report", "repeated"] as const;
+export const REVIEW_KINDS = ["request", "tier", "upload", "report", "repeated", "appeal"] as const;
 export type ReviewKind = (typeof REVIEW_KINDS)[number];
 
 // How many refusals, across requests and uploads, put a business on the list.
@@ -65,12 +65,21 @@ export type NewTierChange = {
 };
 
 export type NewAppReport = {
+  readonly reportId?: number | null;
   readonly tenantId: number | null;
   readonly projectId: number | null;
   readonly address: string;
   readonly reason: string;
   readonly details: string;
   readonly replyEmail: string;
+};
+
+export type NewAppeal = {
+  readonly tenantId: number;
+  readonly projectId: number;
+  readonly takedownId: number;
+  readonly reason: string;
+  readonly appealText: string;
 };
 
 type Closure = {
@@ -103,6 +112,7 @@ export type ReviewItem = {
   readonly fileType: string | null;
   readonly address: string | null;
   readonly replyEmail: string | null;
+  readonly reportId: number | null;
   readonly count: number | null;
   readonly tenantId: number | null;
   readonly businessName: string | null;
@@ -114,6 +124,7 @@ export type ReviewItem = {
 type RequestSource = NewFlaggedRequest & { readonly id: string; readonly at: Date };
 type TierSource = NewTierChange & { readonly id: string; readonly at: Date };
 type ReportSource = NewAppReport & { readonly id: string; readonly at: Date };
+type AppealSource = NewAppeal & { readonly id: string; readonly at: Date };
 type UploadSource = {
   readonly id: string;
   readonly at: Date;
@@ -130,6 +141,7 @@ export type ReviewSources = {
   readonly tiers: readonly TierSource[];
   readonly uploads: readonly UploadSource[];
   readonly reports: readonly ReportSource[];
+  readonly appeals?: readonly AppealSource[];
   readonly closures: ReadonlyMap<string, Closure>;
 };
 
@@ -142,7 +154,7 @@ const stamp = (now: Date) => now.toISOString().replace(/[:.]/g, "-");
 const writeQueue = async (
   dataDir: string,
   kind: string,
-  body: NewFlaggedRequest | NewTierChange | NewAppReport,
+  body: NewFlaggedRequest | NewTierChange | NewAppReport | NewAppeal,
   now: Date
 ) => {
   const dir = queueDir(dataDir);
@@ -167,6 +179,10 @@ export const recordTierChange = (dataDir: string, input: NewTierChange, now = ne
 // #90 calls this when a report resolves to a project, or to none.
 export const recordAppReport = (dataDir: string, input: NewAppReport, now = new Date()) =>
   writeQueue(dataDir, "report", input, now);
+
+// #278 calls this when an owner appeals a takedown, reopening it in the review queue.
+export const reopenReviewForAppeal = (dataDir: string, input: NewAppeal, now = new Date()) =>
+  writeQueue(dataDir, "appeal", input, now);
 
 const readJsonDir = async (dir: string): Promise<readonly { id: string; value: unknown }[]> => {
   const names = await readdir(dir).catch(() => [] as string[]);
@@ -246,6 +262,7 @@ const tierOf = (id: string, value: unknown): TierSource | undefined => {
 const reportOf = (id: string, value: unknown): ReportSource | undefined => {
   if (!isRecord(value) || value.kind !== "report") return undefined;
   const at = atOf(value.at);
+  const reportId = value.reportId === undefined ? null : idOrNull(value.reportId);
   const tenantId = idOrNull(value.tenantId);
   const projectId = idOrNull(value.projectId);
   const address = text(value.address, 500);
@@ -254,6 +271,7 @@ const reportOf = (id: string, value: unknown): ReportSource | undefined => {
   const replyEmail = text(value.replyEmail, 254);
   if (
     !at ||
+    reportId === undefined ||
     tenantId === undefined ||
     projectId === undefined ||
     !address ||
@@ -262,7 +280,19 @@ const reportOf = (id: string, value: unknown): ReportSource | undefined => {
     !replyEmail
   )
     return undefined;
-  return { id, at, tenantId, projectId, address, reason, details, replyEmail };
+  return { id, at, reportId, tenantId, projectId, address, reason, details, replyEmail };
+};
+
+const appealOf = (id: string, value: unknown): AppealSource | undefined => {
+  if (!isRecord(value) || value.kind !== "appeal") return undefined;
+  const at = atOf(value.at);
+  const tenantId = positive(value.tenantId);
+  const projectId = positive(value.projectId);
+  const takedownId = positive(value.takedownId);
+  const reason = text(value.reason, 200);
+  const appealText = text(value.appealText);
+  if (!at || !tenantId || !projectId || !takedownId || !reason || !appealText) return undefined;
+  return { id, at, tenantId, projectId, takedownId, reason, appealText };
 };
 
 // The shape fileScan.ts writes. Extra keys (a spreadsheet, a table list) are not read.
@@ -326,6 +356,10 @@ export const readReviewSources = async (dataDir: string): Promise<ReviewSources>
     reports: queue.flatMap((file) => {
       const report = reportOf(file.id, file.value);
       return report ? [report] : [];
+    }),
+    appeals: queue.flatMap((file) => {
+      const appeal = appealOf(file.id, file.value);
+      return appeal ? [appeal] : [];
     }),
     closures: closed,
   };
@@ -417,6 +451,7 @@ const blank = {
   fileType: null,
   address: null,
   replyEmail: null,
+  reportId: null,
   count: null,
 } as const;
 
@@ -468,7 +503,18 @@ export const assembleReview = (
       rule: report.reason,
       address: report.address,
       replyEmail: report.replyEmail,
+      reportId: report.reportId ?? null,
       ...named(names, report.tenantId, report.projectId),
+    })),
+    ...(sources.appeals ?? []).map((appeal) => ({
+      ...blank,
+      id: appeal.id,
+      kind: "appeal" as const,
+      at: appeal.at,
+      ...closedAs(sources.closures, appeal.id, appeal.at, false),
+      requestText: appeal.appealText,
+      rule: appeal.reason,
+      ...named(names, appeal.tenantId, appeal.projectId),
     })),
   ];
 
@@ -538,6 +584,10 @@ export const listReviewItems = async (db: Db, dataDir: string): Promise<ReviewIt
   for (const report of sources.reports) {
     if (report.tenantId) tenantIds.add(report.tenantId);
     if (report.projectId) projectIds.add(report.projectId);
+  }
+  for (const appeal of sources.appeals ?? []) {
+    tenantIds.add(appeal.tenantId);
+    projectIds.add(appeal.projectId);
   }
   return assembleReview(sources, await lookupNames(db, [...tenantIds], [...projectIds]));
 };

@@ -13,6 +13,7 @@ import {
   anItem,
   aSummary,
   aProject,
+  aProjectModeration,
   ApiFailure,
   demoOwner,
   noUsage,
@@ -1737,5 +1738,33 @@ describe("ProjectPage spec review", () => {
     });
     expect(document.getElementById("plan-item-21")).not.toBeNull();
     await waitFor(() => expect(rewordButton).toHaveFocus());
+  });
+
+  it("shows the takedown notice and hides owner change and promote controls when taken offline", async () => {
+    renderWithApi(
+      <ProjectPage id={7} />,
+      projectServer({
+        project: aProject({
+          status: "taken_offline",
+          previewUrl: null,
+          stagingUrl: null,
+          stagingCommit: "a".repeat(40),
+        }),
+        hasBeenLive: true,
+        unreleased: 1,
+        moderation: aProjectModeration({
+          reason: "harmful",
+          explanation: "Removed after a confirmed report.",
+        }),
+      })
+    );
+
+    expect(
+      await screen.findByRole("heading", { name: copy.moderation.owner.title })
+    ).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(copy.status.taken_offline.label);
+    expect(screen.getByText("Removed after a confirmed report.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: copy.project.release.promote })).toBeNull();
+    expect(screen.queryByRole("heading", { name: copy.project.changeTitleForm })).toBeNull();
   });
 });

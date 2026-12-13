@@ -22,6 +22,7 @@ import { NotFoundPage } from "./NotFoundPage";
 import { PlaceholderPage } from "./PlaceholderPage";
 import { ProjectList } from "./ProjectList";
 import { ProjectPage } from "./ProjectPage";
+import { ReportStatsPanel } from "./ReportStatsPanel";
 import { SetPasswordPage } from "./SetPasswordPage";
 import { SignInPage } from "./SignInPage";
 import { SignUpPage } from "./SignUpPage";
@@ -66,7 +67,12 @@ const pages: Readonly<Record<RouteName, (params: RouteParams) => ReactNode>> = {
   terms: placeholder("terms"),
   privacy: placeholder("privacy"),
   acceptableUse: placeholder("acceptableUse"),
-  report: () => <PlaceholderPage title={copy.routes.report} note={copy.report.lookedAt} />,
+  report: () => (
+    <>
+      <PlaceholderPage title={copy.routes.report} note={copy.report.lookedAt} />
+      <ReportStatsPanel />
+    </>
+  ),
   devEmails: () => (import.meta.env.DEV ? <EmailPreviewPage /> : <NotFoundPage />),
 };
 

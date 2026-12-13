@@ -1,0 +1,121 @@
+.notice {
+  display: grid;
+  gap: var(--space-m);
+  margin: 0 0 var(--space-l);
+  padding: var(--space-gutter);
+  max-width: var(--prose-width);
+  background: var(--color-surface);
+  border-radius: var(--radius-card);
+  min-width: 0;
+}
+
+.notice[data-tone="danger"] {
+  background: var(--color-danger-bg);
+  box-shadow: inset 4px 0 0 var(--color-danger);
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-s) var(--space-m);
+}
+
+.title {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.badge {
+  padding: var(--space-xs) 0.75rem;
+  border-radius: var(--radius-badge);
+  background: var(--color-inset);
+  color: var(--color-fg);
+  font-size: var(--text-small);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.badge[data-status="offline"],
+.badge[data-status="upheld"] {
+  color: var(--color-danger);
+}
+
+.badge[data-status="appealed"] {
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+}
+
+.badge[data-status="restored"] {
+  color: var(--color-success);
+}
+
+.facts {
+  display: grid;
+  gap: var(--space-s);
+  margin: 0;
+}
+
+.fact {
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.fact dt {
+  color: var(--color-muted);
+  font-size: var(--text-label);
+  font-weight: 700;
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.fact dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.note,
+.copyingNote {
+  margin: 0;
+  font-size: var(--text-small);
+  color: var(--color-muted);
+}
+
+.copyingNote {
+  padding: var(--space-s) var(--space-m);
+  background: var(--color-inset);
+  border-radius: var(--radius-input);
+  color: var(--color-fg);
+}
+
+.pendingBox {
+  display: grid;
+  gap: var(--space-xs);
+  padding: var(--space-m);
+  background: var(--color-warning-bg);
+  border-radius: var(--radius-input);
+}
+
+.pendingBox h3,
+.pendingBox p {
+  margin: 0;
+}
+
+.form {
+  display: grid;
+  gap: var(--space-s);
+  padding-top: var(--space-m);
+  border-top: 1px solid var(--color-border);
+}
+
+.appealHeading {
+  margin: 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-s);
+}

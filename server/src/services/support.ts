@@ -531,6 +531,7 @@ export const submitAppReport = async (
     | { readonly limited: true }
     | {
         readonly limited: false;
+        readonly reportId: number;
         readonly resolved: { readonly projectId: number; readonly tenantId: number } | null;
       }
   >(async (tx) => {
@@ -546,7 +547,7 @@ export const submitAppReport = async (
         : [];
     const resolved = matchProjectByAppUrl(input.appUrl, matches);
 
-    await tx.insertReport({
+    const saved = await tx.insertReport({
       appUrl: input.appUrl,
       reason: input.reason,
       details: input.details,
@@ -555,7 +556,7 @@ export const submitAppReport = async (
       tenantId: resolved?.tenantId ?? null,
       createdAt: now,
     });
-    return { limited: false, resolved };
+    return { limited: false, reportId: saved.id, resolved };
   });
 
   if (outcome.limited) throw new TooManyRequestsError(APP_REPORT_RATE_LIMITED);
@@ -564,6 +565,7 @@ export const submitAppReport = async (
     await recordAppReport(
       options.dataDir,
       {
+        reportId: outcome.reportId,
         tenantId: outcome.resolved?.tenantId ?? null,
         projectId: outcome.resolved?.projectId ?? null,
         address: input.appUrl,

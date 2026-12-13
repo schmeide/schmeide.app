@@ -1,0 +1,46 @@
+.panel {
+  display: grid;
+  gap: var(--space-m);
+  margin-top: var(--space-l);
+  max-width: var(--prose-width);
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+}
+
+.intro {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
+  gap: var(--space-s);
+  margin: 0;
+}
+
+.tile {
+  padding: var(--space-m);
+  background: var(--color-surface);
+  border-radius: var(--radius-input);
+  min-width: 0;
+}
+
+.tile dt {
+  color: var(--color-muted);
+  font-size: var(--text-label);
+  font-weight: 700;
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.tile dd {
+  margin: var(--space-xs) 0 0;
+  font-size: var(--text-title);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}

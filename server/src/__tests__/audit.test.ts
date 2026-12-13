@@ -7,7 +7,7 @@ import superjson from "superjson";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { buildApp } from "../app.ts";
 import { createDb } from "../db/client.ts";
-import { adminActions, tenants, users } from "../db/schema.ts";
+import { adminActions, appTakedowns, projects, tenants, users } from "../db/schema.ts";
 import { adminMutation, appRouter, type AppContext, type Context } from "../router.ts";
 import {
   acceptInvite,
@@ -88,6 +88,45 @@ const walkInputs = async (): Promise<Readonly<Record<string, unknown>>> => {
     name: "Audit walk app",
     tenantId: owner.tenantId,
   });
+  const takeOfflineProject = await createProject(db, {
+    name: "Audit walk takedown app",
+    tenantId: owner.tenantId,
+  });
+  const restoreProject = await createProject(db, {
+    name: "Audit walk restore app",
+    tenantId: owner.tenantId,
+  });
+  await db
+    .update(projects)
+    .set({ status: "taken_offline" })
+    .where(eq(projects.id, restoreProject.id));
+  await db.insert(appTakedowns).values({
+    projectId: restoreProject.id,
+    tenantId: owner.tenantId,
+    reason: "other",
+    explanation: "Seeded for audit walk restore",
+    takenOfflineBy: "audit-walk-admin",
+    status: "offline",
+  });
+  const upholdProject = await createProject(db, {
+    name: "Audit walk appeal app",
+    tenantId: owner.tenantId,
+  });
+  await db
+    .update(projects)
+    .set({ status: "taken_offline" })
+    .where(eq(projects.id, upholdProject.id));
+  await db.insert(appTakedowns).values({
+    projectId: upholdProject.id,
+    tenantId: owner.tenantId,
+    reason: "harmful",
+    explanation: "Seeded for audit walk uphold",
+    takenOfflineBy: "audit-walk-admin",
+    status: "appealed",
+    appealText: "Please reconsider.",
+    appealedBy: "owner",
+    appealedAt: new Date("2026-04-03T10:00:00Z"),
+  });
   const incidentStartedAt = new Date("2026-04-02T10:00:00Z");
   const incidentDiscoveredAt = new Date("2026-04-03T10:00:00Z");
   const existingIncident = await recordSecurityIncident(
@@ -118,6 +157,19 @@ const walkInputs = async (): Promise<Readonly<Record<string, unknown>>> => {
     "admin.admins.revoke": { email: leavingAdmin.email, reason },
     "admin.review.close": { id: review.id, disposition: "no_action", reason },
     "admin.support.setNotice": { message: "Builds are slower than usual right now." },
+    "admin.moderation.takeOffline": {
+      projectId: takeOfflineProject.id,
+      reason: "other",
+      explanation: "Audit walk takedown",
+    },
+    "admin.moderation.restore": {
+      projectId: restoreProject.id,
+      outcome: "Audit walk restored",
+    },
+    "admin.moderation.upholdAppeal": {
+      projectId: upholdProject.id,
+      outcome: "Audit walk upheld",
+    },
     "admin.incidents.record": {
       title: "Audit walk record test",
       summary: "Synthetic incident recorded in audit walk.",

@@ -78,7 +78,9 @@ export function AddressStep({ project }: { readonly project: Project }) {
         </ul>
       ) : (
         <p className={stepStyles.muted}>
-          {project.status === "stopped" ? copyOf.offline : copyOf.notLiveYet}
+          {project.status === "stopped" || project.status === "taken_offline"
+            ? copyOf.offline
+            : copyOf.notLiveYet}
         </p>
       )}
       <p className={styles.note}>{copyOf.customDomainNote}</p>

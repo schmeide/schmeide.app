@@ -9,6 +9,7 @@ import {
   recordAppReport,
   recordFlaggedRequest,
   recordTierChange,
+  reopenReviewForAppeal,
   writeClosure,
   type ReviewSources,
 } from "../review.ts";
@@ -326,5 +327,35 @@ describe("review files", () => {
     );
     const again = await readReviewSources(dataDir);
     expect(assembleReview(again).find((entry) => entry.id === item.id)?.status).toBe("closed");
+  });
+
+  it("reopens an appeal in the review queue with the owner's explanation", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "schmeide-review-appeal-"));
+    const recorded = await reopenReviewForAppeal(
+      dataDir,
+      {
+        tenantId: 4,
+        projectId: 9,
+        takedownId: 12,
+        reason: "copies_my_work",
+        appealText: "We photographed those loaves ourselves in our kitchen.",
+      },
+      at("2026-11-06")
+    );
+
+    const read = await readReviewSources(dataDir);
+    expect(read.appeals).toHaveLength(1);
+    const items = assembleReview(read);
+    expect(items).toEqual([
+      expect.objectContaining({
+        id: recorded.id,
+        kind: "appeal",
+        status: "open",
+        tenantId: 4,
+        projectId: 9,
+        rule: "copies_my_work",
+        requestText: "We photographed those loaves ourselves in our kitchen.",
+      }),
+    ]);
   });
 });

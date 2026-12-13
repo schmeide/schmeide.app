@@ -48,7 +48,7 @@ export function Release({
       onSettled: refresh,
     })
   );
-  const idle = project.status !== "building";
+  const idle = project.status !== "building" && project.status !== "taken_offline";
   const pending = promote.isPending || discard.isPending;
   const offline = project.previewUrl === null;
   const canPromote = idle && project.stagingCommit !== null && (unreleased > 0 || offline);

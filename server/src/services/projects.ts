@@ -25,6 +25,7 @@ import {
   agentRuns,
   appInvites,
   appStats,
+  appTakedowns,
   buildEvents,
   buildFiles,
   builds,
@@ -72,6 +73,7 @@ import {
   BUILDS_OFF,
   BadInputError,
   ConflictError,
+  ForbiddenError,
   NotFoundError,
   UploadRefusedError,
 } from "./errors.ts";
@@ -123,6 +125,13 @@ const assertBuildsOn = ({ buildsOff }: Pick<Deps, "buildsOff">): void => {
 
 type Status = Project["status"];
 
+export const TAKEN_OFFLINE_ERROR =
+  "This app was taken offline by Schmeide and cannot be changed or put live.";
+
+const assertNotTakenOffline = (project: Pick<Project, "status">): void => {
+  if (project.status === "taken_offline") throw new ForbiddenError(TAKEN_OFFLINE_ERROR);
+};
+
 // A status as the page names it (`copy.status[status].label` in data/copy.ts; keep the two the
 // same), quoted, so an error never shows the enum value.
 export const statusWord = (status: Status): string =>
@@ -135,6 +144,7 @@ export const statusWord = (status: Status): string =>
       live: "Live",
       failed: "Build failed",
       stopped: "Offline",
+      taken_offline: "Taken offline",
     }[status]
   }”`;
 
@@ -609,6 +619,7 @@ export const getProject = async (
   const templateUpdateAvailable =
     (options?.canUpdateTemplate ?? true) &&
     hasApp &&
+    project.status !== "taken_offline" &&
     isTemplateBehind(project.templateSha, latestTemplateSha);
   return {
     project,
@@ -847,6 +858,7 @@ export const requestChange = (
   deps.db.transaction(async (raw) => {
     const tx = raw as unknown as Db;
     const project = await lockProject(tx, input.id);
+    assertNotTakenOffline(project);
     const fileIds = [...new Set(input.fileIds ?? [])];
     const attached = fileIds.length
       ? await tx
@@ -899,6 +911,7 @@ export const updateProjectTemplate = (
     assertBuildsOn(deps);
     const tx = raw as unknown as Db;
     const project = await lockProject(tx, input.id);
+    assertNotTakenOffline(project);
     await assertActive(tx, project.tenantId);
     const latestSha = input.latestTemplateSha;
     if (!isValidSha(latestSha)) {
@@ -950,6 +963,7 @@ export const setSite = (
   deps.db.transaction(async (raw) => {
     const tx = raw as unknown as Db;
     const current = await lockProject(tx, input.id);
+    assertNotTakenOffline(current);
     const [project] = await tx
       .update(projects)
       .set({ pageTitle: input.title || null })
@@ -1056,6 +1070,7 @@ export const setProjectLook = async (
   const result = await deps.db.transaction(async (raw) => {
     const tx = raw as unknown as Db;
     const current = await lockProject(tx, input.id);
+    assertNotTakenOffline(current);
     const nextBrandColors = updateBrandColors(current.brandColors, input.brandColor);
     const [project] =
       input.brandColor !== undefined
@@ -1172,6 +1187,7 @@ const startRelease = (
     assertBuildsOn(deps);
     const tx = raw as unknown as Db;
     const project = await lockProject(tx, input.id);
+    assertNotTakenOffline(project);
     await assertActive(tx, project.tenantId);
     if (project.status === "building" || (await hasRunningBuild(tx, project.id)))
       throw new ConflictError(
@@ -1269,6 +1285,7 @@ export const rollBackProduction = (
     assertBuildsOn(deps);
     const tx = raw as unknown as Db;
     const project = await lockProject(tx, input.id);
+    assertNotTakenOffline(project);
     await assertActive(tx, project.tenantId);
     if (project.status === "building" || (await hasRunningBuild(tx, project.id)))
       throw new ConflictError(
@@ -1379,6 +1396,7 @@ export const workFromVersion = (
     assertBuildsOn(deps);
     const tx = raw as unknown as Db;
     const project = await lockProject(tx, input.id);
+    assertNotTakenOffline(project);
     await assertActive(tx, project.tenantId);
     const isBuilding = project.status === "building" || (await hasRunningBuild(tx, project.id));
     const hasQueued =
@@ -1418,6 +1436,7 @@ export const bringBackVersion = (
     assertBuildsOn(deps);
     const tx = raw as unknown as Db;
     const project = await lockProject(tx, input.id);
+    assertNotTakenOffline(project);
     await assertActive(tx, project.tenantId);
     const versions = await numberedVersions(tx, project.id);
     const { request } = validateBringBack({
@@ -1488,6 +1507,7 @@ export const buildWaitingChanges = (deps: Deps, projectId: number): Promise<Buil
     assertBuildsOn(deps);
     const tx = raw as unknown as Db;
     const project = await lockProject(tx, projectId);
+    assertNotTakenOffline(project);
     if (project.status === "building" || (await hasRunningBuild(tx, projectId)))
       throw new ConflictError(
         "A change is being built, and the waiting changes follow it by themselves. This page updates as they start."
@@ -1552,6 +1572,7 @@ export const stopProject = async (
 ): Promise<Project> => {
   assertBuildsOn({ buildsOff });
   const project = await findProject(db, id);
+  assertNotTakenOffline(project);
   if (project.status === "building") {
     const [build] = await db
       .select()
@@ -1582,6 +1603,7 @@ export const startProject = async (
 ): Promise<Project> => {
   assertBuildsOn({ buildsOff });
   const project = await findProject(db, id);
+  assertNotTakenOffline(project);
   if (project.status !== "stopped")
     throw new ConflictError(
       `There is nothing to put back online: the app is ${statusWord(project.status)} now.`
@@ -1651,6 +1673,7 @@ export const deleteProjectRows = (db: Db, id: number): Promise<void> =>
     await tx.delete(projectAcceptance).where(eq(projectAcceptance.projectId, id));
     await tx.delete(projectMovingOver).where(eq(projectMovingOver.projectId, id));
     await tx.delete(projectQuestions).where(eq(projectQuestions.projectId, id));
+    await tx.delete(appTakedowns).where(eq(appTakedowns.projectId, id));
     await tx.delete(appInvites).where(eq(appInvites.projectId, id));
     await tx.delete(projectAccess).where(eq(projectAccess.projectId, id));
     await tx.delete(appStats).where(eq(appStats.projectId, id));

@@ -169,7 +169,7 @@ export const copy = {
     removeMemberAction: "Remove from this business",
     noMembers: "Nobody is in this business.",
     projectsTitle: "Apps",
-    projectColumns: ["App", "State"],
+    projectColumns: ["App", "State", "Actions"],
     noProjects: "This business has no apps.",
   },
   people: {
@@ -332,6 +332,7 @@ export const copy = {
       upload: "Refused upload",
       report: "Report about an app",
       repeated: "Repeated refusals",
+      appeal: "Appeal of a takedown",
     },
     request: "Request",
     rule: "Rule",
@@ -360,6 +361,7 @@ export const copy = {
     actions: "What you can do",
     changeTier: "Change the tier",
     takeOffline: "Take the app offline",
+    reviewAppeal: "Review the appeal",
     suspend: "Suspend the business",
     viewAs: "View as the customer",
     fileNamed: (name: string, type: string) => `${name} (${type})`,
@@ -467,9 +469,74 @@ export const copy = {
     detailGuidance: "Owner guidance",
     detailApps: "Affected apps snapshot",
   },
-  // Stated on the report form (#68). The form itself is still a placeholder.
+  // Stated on the report form (#68) and yearly transparency counts (#278).
   report: {
     lookedAt: "We look at a report within two working days.",
+    statsTitle: (year: number) => `Reports in ${year}`,
+    statsIntro:
+      "Each year we publish how many reports about hosted apps arrived, how many we upheld, and how many owners appealed.",
+    received: "Reports received",
+    upheld: "Upheld",
+    appealed: "Appealed",
+  },
+  // Acting on a reported app: takedown notice, owner appeal, and admin controls (#278).
+  moderation: {
+    reasons: {
+      copies_my_work: "Copies someone else’s work",
+      impersonation: "Pretends to be another business",
+      harmful: "Harmful or against the rules",
+      other: "Against Schmeide’s rules",
+    },
+    owner: {
+      title: "Taken offline by Schmeide",
+      resolvedTitle: "Moderation decision",
+      reasonLabel: "Reason",
+      explanationLabel: "What Schmeide found",
+      dataKept:
+        "Your app’s saved information has not been deleted. You cannot change this app or put it live while it is taken offline.",
+      copyingNotice:
+        "If you own this material or have permission to use it, include a counter-notice in your appeal explaining your right to use it.",
+      appealTitle: "Appeal this decision",
+      appealLabel: "Your appeal",
+      appealPlaceholder:
+        "Explain why this was a mistake, or how you have permission to use the material.",
+      appealMissing: "Write your appeal before sending it.",
+      appealAction: "Send appeal",
+      appealing: "Sending appeal…",
+      appealPendingTitle: "Appeal under review",
+      appealPendingBody:
+        "We received your appeal and reopened this report for review. We will email you once a decision is made.",
+      yourAppealLabel: "What you wrote",
+      outcomeLabel: "Decision",
+      statusLabels: {
+        offline: "Taken offline",
+        appealed: "Appeal under review",
+        upheld: "Kept offline",
+        restored: "Restored",
+      },
+    },
+    admin: {
+      takeOffline: "Take offline",
+      takeOfflineHint:
+        "Takes both copies offline while keeping stored data intact, tells the owner, and notifies the reporter if linked to a report.",
+      reasonLabel: "Category",
+      explanationLabel: "What you found (sent to the owner)",
+      explanationMissing: "Write what you found before taking the app offline.",
+      takeOfflineAction: "Take app offline",
+      restore: "Restore app",
+      restoreHint:
+        "Marks the takedown as no longer upheld, returns the app with its data intact, and emails the owner.",
+      outcomeLabel: "Explanation (sent to the owner)",
+      outcomeMissing: "Write an explanation for the owner first.",
+      restoreAction: "Restore",
+      upholdAppeal: "Uphold appeal",
+      upholdHint: "Keeps the app taken offline and records your explanation for the owner.",
+      upholdAction: "Keep offline",
+      appealBadge: "Appeal waiting",
+      appealLabel: "Owner appeal",
+      done: "Saved.",
+      working: "Saving…",
+    },
   },
   // Help page (/help), contact form, known-problem notice, and unbuildable requests (#67).
   help: {
@@ -2101,6 +2168,10 @@ export const copy = {
     stopped: {
       label: "Offline",
       hint: "Your app is offline. Put it back online from Settings, or put a version live.",
+    },
+    taken_offline: {
+      label: "Taken offline",
+      hint: "Schmeide took this app offline. Read why below and send an appeal if you believe this was a mistake.",
     },
   },
   errors: {

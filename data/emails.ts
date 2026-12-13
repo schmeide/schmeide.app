@@ -799,6 +799,168 @@ export const emailTemplates = {
       appsUrl: "https://schmeide.app/",
     },
   }),
+
+  appTakenOffline: defineEmail({
+    group: "account",
+    name: "App taken offline",
+    delivery: { kind: "always", reason: "legal" },
+    content: ({
+      appName,
+      businessName,
+      reasonLabel,
+      explanation,
+      whatYouCanDo,
+      appUrl,
+    }: {
+      readonly appName: string;
+      readonly businessName: string;
+      readonly reasonLabel: string;
+      readonly explanation: string;
+      readonly whatYouCanDo: string;
+      readonly appUrl: string;
+    }) => ({
+      subject: `${appName} was taken offline`,
+      body: [
+        `Schmeide took ${appName} for ${businessName} offline after reviewing a report.`,
+        `What we found: ${explanation}`,
+        `What you can do: ${whatYouCanDo}`,
+      ],
+      details: [
+        { label: "App", value: appName },
+        { label: "Reason", value: reasonLabel },
+      ],
+      action: { label: "Review and appeal", url: appUrl },
+      note: "Your app's saved information has not been deleted. You cannot put the app back online or change it until Schmeide restores it.",
+    }),
+    sample: {
+      appName: "Order book",
+      businessName: "Ada's bakery",
+      reasonLabel: "Copies someone else's work",
+      explanation:
+        "The storefront page uses product photos copied from another bakery's catalog without permission.",
+      whatYouCanDo:
+        "Open your app's home page to send an appeal if you believe this was a mistake or if you have permission to use the material.",
+      appUrl: "https://schmeide.app/projects/7",
+    },
+  }),
+
+  appealOutcome: defineEmail({
+    group: "account",
+    name: "Appeal decision",
+    delivery: { kind: "always", reason: "legal" },
+    content: ({
+      appName,
+      decisionLabel,
+      outcome,
+      appUrl,
+    }: {
+      readonly appName: string;
+      readonly decisionLabel: string;
+      readonly outcome: string;
+      readonly appUrl: string;
+    }) => ({
+      subject: `Update on your appeal for ${appName}`,
+      body: [
+        `We reviewed your appeal for ${appName}.`,
+        `Decision: ${decisionLabel}`,
+        `Details: ${outcome}`,
+      ],
+      action: { label: "Open your app", url: appUrl },
+    }),
+    sample: {
+      appName: "Order book",
+      decisionLabel: "Restored",
+      outcome:
+        "You provided proof that you own the photos. Your app has been restored with all of its saved information intact.",
+      appUrl: "https://schmeide.app/projects/7",
+    },
+  }),
+
+  businessRepeatWarning: defineEmail({
+    group: "account",
+    name: "Repeat policy warning",
+    delivery: { kind: "always", reason: "legal" },
+    content: ({
+      businessName,
+      upheldCount,
+      suspensionThreshold,
+      helpUrl,
+    }: {
+      readonly businessName: string;
+      readonly upheldCount: number;
+      readonly suspensionThreshold: number;
+      readonly helpUrl: string;
+    }) => ({
+      subject: `Warning for ${businessName}: repeated policy notices`,
+      body: [
+        `${businessName} now has ${upheldCount} upheld policy notices or refused requests on Schmeide.`,
+        `If ${businessName} reaches ${suspensionThreshold}, we will suspend the business so no new apps or changes can be built.`,
+      ],
+      action: { label: "Open Help", url: helpUrl },
+      note: "Review Schmeide's acceptable use rules before building further apps or changes.",
+    }),
+    sample: {
+      businessName: "Ada's bakery",
+      upheldCount: 2,
+      suspensionThreshold: 3,
+      helpUrl: "https://schmeide.app/help",
+    },
+  }),
+
+  businessSuspendedForReports: defineEmail({
+    group: "account",
+    name: "Business suspended for repeated violations",
+    delivery: { kind: "always", reason: "legal" },
+    content: ({
+      businessName,
+      upheldCount,
+      helpUrl,
+    }: {
+      readonly businessName: string;
+      readonly upheldCount: number;
+      readonly helpUrl: string;
+    }) => ({
+      subject: `${businessName} has been suspended`,
+      body: [
+        `${businessName} has been suspended after ${upheldCount} upheld policy notices or refused requests on Schmeide.`,
+        "While suspended, members cannot open the business or build changes. Reach out through Help if you believe this was a mistake.",
+      ],
+      action: { label: "Open Help", url: helpUrl },
+    }),
+    sample: {
+      businessName: "Ada's bakery",
+      upheldCount: 3,
+      helpUrl: "https://schmeide.app/help",
+    },
+  }),
+
+  reportDecision: defineEmail({
+    group: "account",
+    name: "Decision on your report",
+    delivery: { kind: "always", reason: "legal" },
+    content: ({
+      appAddress,
+      decision,
+      reportUrl,
+    }: {
+      readonly appAddress: string;
+      readonly decision: string;
+      readonly reportUrl: string;
+    }) => ({
+      subject: `Update on your report about ${appAddress}`,
+      body: [
+        `Thank you for reporting ${appAddress}. We have finished reviewing your report.`,
+        `Decision: ${decision}`,
+      ],
+      action: { label: "Read about reporting", url: reportUrl },
+      note: "For privacy reasons, we do not share details about the person or business behind an app.",
+    }),
+    sample: {
+      appAddress: "https://example-shop.apps.schmeide.app",
+      decision: "We upheld the report and took the app offline.",
+      reportUrl: "https://schmeide.app/report",
+    },
+  }),
 } as const;
 
 export type EmailId = keyof typeof emailTemplates;

@@ -342,7 +342,8 @@
   color: var(--color-warning);
 }
 
-.status[data-status="failed"] {
+.status[data-status="failed"],
+.status[data-status="taken_offline"] {
   background: var(--color-danger-bg);
   color: var(--color-danger);
 }

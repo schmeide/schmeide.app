@@ -4078,7 +4078,12 @@ export const createActivities = (
       }
       await db
         .update(projects)
-        .set({ status: "stopped", previewUrl: null, stagingUrl: null })
+        .set({
+          // Preserve a moderation takedown so stopping containers never lets the owner restart it.
+          status: sql`case when ${projects.status} = 'taken_offline' then 'taken_offline'::project_status else 'stopped'::project_status end`,
+          previewUrl: null,
+          stagingUrl: null,
+        })
         .where(eq(projects.id, projectId));
     },
 

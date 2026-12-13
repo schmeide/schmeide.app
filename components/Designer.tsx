@@ -107,6 +107,7 @@ export function Designer({
   onRequestChange,
   onStop,
 }: Props) {
+  const takenOffline = project.status === "taken_offline";
   const note = frameNote(project, latestBuild);
   const staging = useStagingFeatures(project, latestBuild);
   const notWorking = staging.features
@@ -232,18 +233,22 @@ export function Designer({
                   <p>
                     {project.status === "building" ? (
                       <Working size="page">{copy.project.designer.buildingNoApp}</Working>
+                    ) : takenOffline ? (
+                      copy.status.taken_offline.hint
                     ) : (
                       copy.project.designer.offline
                     )}
                   </p>
-                  <Release
-                    project={project}
-                    unreleased={unreleased}
-                    notWorking={notWorking}
-                    leftOut={leftOut}
-                    liveVersion={liveVersion}
-                    workingVersion={workingVersion}
-                  />
+                  {!takenOffline && (
+                    <Release
+                      project={project}
+                      unreleased={unreleased}
+                      notWorking={notWorking}
+                      leftOut={leftOut}
+                      liveVersion={liveVersion}
+                      workingVersion={workingVersion}
+                    />
+                  )}
                 </>
               )}
             </section>
@@ -251,17 +256,19 @@ export function Designer({
         </div>
 
         <div className={styles.changes}>
-          <section aria-labelledby="request-change" className={stepStyles.step}>
-            <h2 id="request-change">{copy.project.changeTitleForm}</h2>
-            <ChangeForm
-              project={project}
-              request={request}
-              onRequestChange={onRequestChange}
-              note={copy.project.designer.buildsToStaging}
-              focusSignal={fixAsked}
-            />
-            {noChanges && <p className={stepStyles.muted}>{copy.project.designer.noChanges}</p>}
-          </section>
+          {!takenOffline && (
+            <section aria-labelledby="request-change" className={stepStyles.step}>
+              <h2 id="request-change">{copy.project.changeTitleForm}</h2>
+              <ChangeForm
+                project={project}
+                request={request}
+                onRequestChange={onRequestChange}
+                note={copy.project.designer.buildsToStaging}
+                focusSignal={fixAsked}
+              />
+              {noChanges && <p className={stepStyles.muted}>{copy.project.designer.noChanges}</p>}
+            </section>
+          )}
           {project.spec && <AskPanel project={project} onSuggestChange={askForFix} />}
           {latestBuild && !progress && (
             <BuildStep
@@ -324,13 +331,15 @@ export function Designer({
             )}
           </section>
         )}
-        <LookStep project={project} />
-        <TemplateUpdateStep
-          project={project}
-          available={templateUpdateAvailable}
-          latestBuild={latestBuild}
-          queued={queued}
-        />
+        {!takenOffline && <LookStep project={project} />}
+        {!takenOffline && (
+          <TemplateUpdateStep
+            project={project}
+            available={templateUpdateAvailable}
+            latestBuild={latestBuild}
+            queued={queued}
+          />
+        )}
         <UsageSummary
           usage={usage}
           time={time}
