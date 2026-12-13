@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { connect, type Socket } from "node:net";
 import { join } from "node:path";
-import { crc32, deflateRawSync, inflateSync } from "node:zlib";
+import { inflateSync } from "node:zlib";
 import { eq } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import {
@@ -19,7 +19,7 @@ import {
 import { DamagedFileError, UploadRefusedError } from "./errors.ts";
 import type { FileStore } from "./fileStore.ts";
 import { decodeText, decodeXml, delimiterOf, parseCsv } from "./spreadsheet.ts";
-import { readZipEntry, zipEntries } from "./zip.ts";
+import { readZipEntry, writeZip, zipEntries } from "./zip.ts";
 
 // The EICAR test string: harmless on its own, and the file every scanner is built to refuse.
 export const EICAR = "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*";
@@ -278,69 +278,6 @@ const prefixSheet = (xml: string): string =>
       return whole;
     }
   );
-
-const u16le = (value: number): Buffer => {
-  const bytes = Buffer.alloc(2);
-  bytes.writeUInt16LE(value);
-  return bytes;
-};
-const u32le = (value: number): Buffer => {
-  const bytes = Buffer.alloc(4);
-  bytes.writeUInt32LE(value);
-  return bytes;
-};
-
-const writeZip = (parts: readonly { readonly name: string; readonly data: Buffer }[]): Buffer => {
-  const packed = parts.map((part) => ({ ...part, body: deflateRawSync(part.data) }));
-  const offsets = packed.map((_, index) =>
-    packed
-      .slice(0, index)
-      .reduce((total, part) => total + 30 + Buffer.byteLength(part.name) + part.body.length, 0)
-  );
-  const shared = (part: (typeof packed)[number]) =>
-    Buffer.concat([
-      u16le(0),
-      u16le(8),
-      u16le(0),
-      u16le(0),
-      u32le(crc32(part.data)),
-      u32le(part.body.length),
-      u32le(part.data.length),
-      u16le(Buffer.byteLength(part.name)),
-      u16le(0),
-    ]);
-  const locals = packed.map((part) =>
-    Buffer.concat([u32le(0x04034b50), u16le(20), shared(part), Buffer.from(part.name), part.body])
-  );
-  const central = packed.map((part, index) =>
-    Buffer.concat([
-      u32le(0x02014b50),
-      u16le(20),
-      u16le(20),
-      shared(part),
-      u16le(0),
-      u16le(0),
-      u16le(0),
-      u32le(0),
-      u32le(offsets[index] ?? 0),
-      Buffer.from(part.name),
-    ])
-  );
-  const directory = Buffer.concat(central);
-  const start = Buffer.concat(locals).length;
-  return Buffer.concat([
-    ...locals,
-    directory,
-    u32le(0x06054b50),
-    u16le(0),
-    u16le(0),
-    u16le(parts.length),
-    u16le(parts.length),
-    u32le(directory.length),
-    u32le(start),
-    u16le(0),
-  ]);
-};
 
 const isShared = (name: string) => name.toLowerCase() === "xl/sharedstrings.xml";
 const isSheet = (name: string) => /^xl\/worksheets\/.+\.xml$/i.test(name);

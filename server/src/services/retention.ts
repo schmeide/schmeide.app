@@ -2,8 +2,10 @@
 // periods are a starting point until a lawyer has read them; docs/mvp.md lists them for people.
 // A deleted project's records go with it at once (removeProjectFiles, deleteProjectRows), including
 // its daily app user stats (`app_stats`), stats state (`project_stats_state`, #350), app access
-// settings (`project_access`), and invited-people list (`app_invites`, #84), which are kept as
-// long as the project exists.
+// settings (`project_access`), invited-people list (`app_invites`, #84), and spreadsheet import
+// batches (`app_data_imports`, #85), which are kept as long as the project exists.
+// App database access logs (`app_data_access_log`, #85) are kept as an audit record when a project
+// or business is deleted (`project_id` and `tenant_id` are set to null).
 // Security incident records (`security_incidents` and `security_incident_targets`, #279) are
 // append-only and kept permanently: neither project deletion nor retention sweeps ever remove them.
 import { readdir, stat } from "node:fs/promises";

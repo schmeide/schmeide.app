@@ -3,6 +3,7 @@ import { fromNodeHeaders } from "better-auth/node";
 import Fastify from "fastify";
 import { ACCESS_REQUEST_PATH, MARKETING_ORIGIN, registerAccessRequests } from "./accessRequests.ts";
 import { registerCodeExport } from "./codeExport.ts";
+import { registerDataExport } from "./dataExport.ts";
 import { clientAddress } from "./services/accessRequests.ts";
 import { registerPlans } from "./plans.ts";
 import { appRouter, BUSINESS_HEADER, type AppContext, type Context } from "./router.ts";
@@ -66,6 +67,7 @@ export const buildApp = (
   app.get("/healthz", async () => ({ ok: true }));
   registerPlans(app);
   registerCodeExport(app, context);
+  registerDataExport(app, context);
   registerUploads(app, context, uploadLimits, { scanner, recordUploadRefusal });
   registerAccessRequests(app, context.db);
   app.register(fastifyTRPCPlugin, {

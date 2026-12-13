@@ -1566,3 +1566,60 @@ export const reportStatsSchema = z
   .default({});
 
 export type AppTakedownRow = typeof appTakedowns.$inferSelect;
+
+// Recorded spreadsheet imports into a built app's database (#85), keeping the exact primary keys
+// added in each batch so the owner can undo the latest import without touching other rows.
+// Kept with the project and deleted when the project is deleted.
+export const appDataImports = pgTable(
+  "app_data_imports",
+  {
+    id: serial("id").primaryKey(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    tableName: text("table_name").notNull(),
+    fileName: text("file_name").notNull(),
+    insertedCount: integer("inserted_count").notNull(),
+    skippedCount: integer("skipped_count").notNull().default(0),
+    primaryKeyColumn: text("primary_key_column").notNull(),
+    insertedKeys: jsonb("inserted_keys").$type<readonly string[]>().notNull(),
+    undoneAt: timestamp("undone_at", { withTimezone: true }),
+    createdBy: text("created_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("app_data_imports_project_table_idx").on(table.projectId, table.tableName)]
+);
+
+export const APP_DATA_ACCESS_ACTIONS = [
+  "describe",
+  "preview_import",
+  "import",
+  "undo_import",
+  "export_csv",
+  "export_dump",
+  "browse",
+] as const;
+export type AppDataAccessAction = (typeof APP_DATA_ACCESS_ACTIONS)[number];
+
+// Append-only audit log of every inspection, import, undo, browse, and export of a built app's
+// database (#85). Kept when a project or business is deleted (`project_id`/`tenant_id` set null).
+export const appDataAccessLog = pgTable(
+  "app_data_access_log",
+  {
+    id: serial("id").primaryKey(),
+    projectId: integer("project_id").references(() => projects.id, { onDelete: "set null" }),
+    tenantId: integer("tenant_id").references(() => tenants.id, { onDelete: "set null" }),
+    userId: text("user_id").notNull(),
+    action: text("action").$type<AppDataAccessAction>().notNull(),
+    tableName: text("table_name"),
+    detail: jsonb("detail").$type<Readonly<Record<string, unknown>> | null>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("app_data_access_log_project_created_at_idx").on(table.projectId, table.createdAt),
+    index("app_data_access_log_tenant_created_at_idx").on(table.tenantId, table.createdAt),
+  ]
+);
+
+export type AppDataImportRow = typeof appDataImports.$inferSelect;
+export type AppDataAccessLogRow = typeof appDataAccessLog.$inferSelect;
