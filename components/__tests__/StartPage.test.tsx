@@ -1,8 +1,9 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { copy } from "../../data/copy";
 import { readCarried, writeCarried } from "../../utils/carried";
+import { clearPendingInputs, consumePendingInputs } from "../../utils/uploads";
 import { StartPage } from "../StartPage";
 import {
   ApiFailure,
@@ -26,6 +27,7 @@ const submit = () => userEvent.click(screen.getByRole("button", { name: copy.sta
 describe("StartPage", () => {
   beforeEach(() => {
     window.history.replaceState(null, "", "/new");
+    clearPendingInputs(12);
   });
 
   it("fills the box from an idea carried in this tab, and forgets it once the app is started", async () => {
@@ -188,5 +190,31 @@ describe("StartPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(copy.errors.serverDownLocal);
     expect(field()).toHaveValue("I need to track jobs");
     expect(window.location.pathname).toBe("/new");
+  });
+
+  it("queues attached pictures and website address on start and hands them to the new project", async () => {
+    const calls = renderWithApi(<StartPage />, server());
+
+    const pic = new File([new Uint8Array(64)], "invoice.png", { type: "image/png" });
+    fireEvent.change(screen.getByLabelText(copy.attachments.chooseFiles), {
+      target: { files: [pic] },
+    });
+    await userEvent.click(screen.getByRole("button", { name: copy.attachments.whose.mine }));
+    await userEvent.type(
+      screen.getByLabelText(copy.attachments.website.label),
+      "https://plumbing.example"
+    );
+    await userEvent.type(field(), "Invoice app");
+    await submit();
+
+    await waitFor(() => expect(window.location.pathname).toBe("/projects/12"));
+    expect(calls).toContainEqual({
+      path: "projects.create",
+      input: { need: "Invoice app" },
+    });
+    const pending = consumePendingInputs(12);
+    expect(pending?.website).toBe("https://plumbing.example");
+    expect(pending?.files).toHaveLength(1);
+    expect(pending?.files[0]).toMatchObject({ displayName: "invoice.png", owner: "mine" });
   });
 });

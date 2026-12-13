@@ -1853,4 +1853,99 @@ export const copy = {
     frameTitle: (name: string) => `HTML preview for ${name}`,
     sampleValues: "Sample values",
   },
+  // Pictures, documents, and website addresses as input (#70).
+  attachments: {
+    sectionTitle: "Show a picture or website",
+    sectionTitleStart: "Show a picture or website (optional)",
+    sectionTitleChange: "Attach pictures (optional)",
+    picturesHeading: "Pictures",
+    picturesIntro:
+      "Add screenshots, photos of paper forms, sketches, or spreadsheets. You can choose files, drag and drop them here, or paste from your clipboard.",
+    picturesChangeIntro:
+      "Add screenshots or photos to show what looks wrong or what you want. You can choose files, drag and drop them here, or paste from your clipboard.",
+    dropHint: "Drop pictures here, paste from your clipboard, or choose files",
+    choosePictures: "Choose pictures",
+    chooseFiles: "Choose pictures or files",
+    acceptedAll:
+      "PNG, JPEG, or WebP pictures up to 5 MB, or PDF, CSV, or Excel (XLSX) files up to 10 MB.",
+    acceptedPicturesOnly: "PNG, JPEG, or WebP pictures up to 5 MB.",
+    tooMany: (limit: number) =>
+      `You can attach at most ${limit} pictures at a time. Remove one before adding another.`,
+    nameLabel: "Picture name",
+    nameSave: "Save name",
+    nameSaved: "Name saved.",
+    remove: "Remove",
+    removeName: (name: string) => `Remove ${name}`,
+    retryRead: "Try reading again",
+    uploading: "Uploading…",
+    readingPicture: "Reading your picture…",
+    readingFile: "Reading your file…",
+    readingWebsite: "Reading that website…",
+    readyAttached: "Attached",
+    purposeReference: "For reference",
+    purposeInApp: "For your app",
+    inAppCheckbox: "Put this picture into my app (I own it)",
+    inAppHint:
+      "Leave unticked to use it as a reference only. Only your own pictures can go into your app.",
+    startDefaultNeed: "Start from the picture or website I shared.",
+    whose: {
+      title: "Whose is it?",
+      forItem: (label: string) => `Before we read ${label}, whose is it?`,
+      mine: "It's mine",
+      mineHint: "We read everything in it and may use your name, logo, colors, and wording.",
+      someoneElse: "It's someone else's, and I like how it works",
+      someoneElseHint:
+        "We read it to understand what features you want and will not reuse its text, pictures, or layout.",
+      cancel: "Cancel",
+      mineCheckNote:
+        "Check: you confirmed this is yours, so Schmeide may use its name, logo, colors, and wording.",
+      mineDomainNote:
+        "We recognized this as your website from your sign-in email, so Schmeide may use its name, logo, colors, and wording.",
+      someoneElseNote:
+        "Note: this belongs to someone else, so Schmeide reads how it works and does not reuse its text, pictures, or layout.",
+    },
+    results: {
+      title: "Here's what we read",
+      fromSource: (source: string) => `From ${source}`,
+      intro: "Untick anything that is wrong, then add the rest to your plan.",
+      businessDetails: "Business details",
+      addToPlan: "Add to my plan",
+      adding: "Adding to your plan…",
+      added: (count: number) =>
+        count === 1 ? "Added 1 item to your plan." : `Added ${count} items to your plan.`,
+      dismiss: "Skip these",
+      noneTicked: "Tick at least one item to add, or press “Skip these”.",
+    },
+    website: {
+      label: "Website address",
+      hint: "Optional. Share your own website or one whose features you like.",
+      placeholder: "https://yourbusiness.com",
+      read: "Read website",
+      reading: "Reading that website…",
+      missing: "Enter a website address first.",
+      colorsSavedNote: "Your brand colors were also saved for your app's look.",
+    },
+    errors: {
+      empty: "This file is empty. Choose another one.",
+      unsupportedAll:
+        "This kind of file is not accepted. Send a PNG, JPEG, or WebP picture of at most 5 MB, or a PDF, CSV, or Excel (XLSX) file of at most 10 MB.",
+      unsupportedPictures:
+        "This kind of file is not accepted. Send a PNG, JPEG, or WebP picture of at most 5 MB.",
+      tooLargeAll:
+        "This file is too large. Send a PNG, JPEG, or WebP picture of at most 5 MB, or a PDF, CSV, or Excel (XLSX) file of at most 10 MB.",
+      tooLargePictures:
+        "This picture is too large. Send a PNG, JPEG, or WebP picture of at most 5 MB.",
+      uploadFailed: "We couldn't upload this file right now. Try again in a moment.",
+      unreadablePicture: "We couldn't read this picture. Try a closer or sharper one.",
+      unreadableFile: "We couldn't open this file. Save it again, then send it again.",
+      nothingFoundFile:
+        "We didn't find anything in this to add to your plan. You can carry on without it.",
+      unavailableFile:
+        "We couldn't read this just now. Try again in a moment, or carry on without it.",
+      websiteBlocked: "We couldn't read that page. Upload a screenshot of it instead.",
+      websiteUnreachable: "We couldn't reach that address. Check it and try again.",
+      websiteNothingFound:
+        "We didn't find anything on that page to add to your plan. You can carry on without it.",
+    },
+  },
 } as const;

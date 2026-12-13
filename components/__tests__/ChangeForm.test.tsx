@@ -1,11 +1,11 @@
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 
 import { copy } from "../../data/copy";
 import type { Project } from "../../trpc";
 import { ChangeForm } from "../ChangeForm";
-import { aBuild, aProject, renderWithApi } from "./fakeApi";
+import { aBuild, aFile, aProject, renderWithApi } from "./fakeApi";
 
 function Harness({
   project = aProject({ status: "live" }),
@@ -116,5 +116,43 @@ describe("ChangeForm", () => {
       path: "projects.estimateChange",
       input: { id: 7, request: "Add a due date to each invoice" },
     });
+  });
+
+  it("attaches pictures only (no website input) and passes fileIds in projects.requestChange", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          file: {
+            ...aFile({ id: 501, purpose: "in_app", owner: "mine", displayName: "logo.png" }),
+          },
+        }),
+        { status: 201, headers: { "content-type": "application/json" } }
+      )
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const calls = renderWithApi(<Harness />, {
+      "projects.requestChange": () => ({ project: aProject(), build: aBuild() }),
+    });
+
+    expect(screen.queryByLabelText(copy.attachments.website.label)).toBeNull();
+
+    const logo = new File([new Uint8Array(64)], "logo.png", { type: "image/png" });
+    fireEvent.change(screen.getByLabelText(copy.attachments.choosePictures), {
+      target: { files: [logo] },
+    });
+    await userEvent.click(screen.getByRole("checkbox", { name: copy.attachments.inAppCheckbox }));
+    await userEvent.click(screen.getByRole("button", { name: copy.attachments.whose.mine }));
+    expect(await screen.findByText(copy.attachments.purposeInApp)).toBeVisible();
+
+    await userEvent.type(field(), "Put my logo in the header");
+    await userEvent.click(submit());
+
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        path: "projects.requestChange",
+        input: { id: 7, request: "Put my logo in the header", fileIds: [501] },
+      })
+    );
+    vi.unstubAllGlobals();
   });
 });

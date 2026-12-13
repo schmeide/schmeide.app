@@ -6,6 +6,8 @@ import { useTRPC, type ProjectStatus } from "../trpc";
 import { clearCarried, IDEA_MAX, readCarried } from "../utils/carried";
 import { pathTo } from "../utils/routes";
 import { appName } from "../utils/appName";
+import type { PendingStartInputs } from "../utils/uploads";
+import { AttachmentInput } from "./AttachmentInput";
 import { ErrorNote } from "./ErrorNote";
 import { Link } from "./Link";
 import { StartWays } from "./StartWays";
@@ -23,6 +25,7 @@ export function StartPage() {
   const field = useRef<HTMLTextAreaElement>(null);
   const [need, setNeed] = useState(() => readCarried() ?? "");
   const [missing, setMissing] = useState(false);
+  const [pending, setPending] = useState<PendingStartInputs>({ files: [], website: "" });
   const list = useQuery(trpc.projects.list.queryOptions());
   const { start, busy, error } = useStartApp();
   const unfinished = (list.data ?? []).filter((project) => UNBUILT.includes(project.status));
@@ -30,14 +33,16 @@ export function StartPage() {
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const text = need.trim();
-    setMissing(!text);
-    if (!text) {
+    const hasAttachments = pending.files.length > 0 || pending.website.trim() !== "";
+    setMissing(!text && !hasAttachments);
+    if (!text && !hasAttachments) {
       field.current?.focus();
       return;
     }
     clearCarried();
-    const point = copy.start.points.find((entry) => entry.need === text);
-    start({ need: text, ...(point ? { name: point.name } : {}) });
+    const effectiveNeed = text || copy.attachments.startDefaultNeed;
+    const point = copy.start.points.find((entry) => entry.need === effectiveNeed);
+    start({ need: effectiveNeed, ...(point ? { name: point.name } : {}) }, pending);
   };
 
   return (
@@ -91,6 +96,8 @@ export function StartPage() {
             ))}
           </ul>
         </section>
+
+        <AttachmentInput mode="start" allowWebsite disabled={busy} onPendingChange={setPending} />
 
         <div className={styles.actions}>
           <button type="submit" data-variant="primary" disabled={busy}>

@@ -1,0 +1,112 @@
+.card {
+  display: grid;
+  gap: var(--space-s);
+  padding: var(--space-m);
+  background: var(--color-inset);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-input);
+  min-width: 0;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-xs) var(--space-m);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 700;
+}
+
+.source {
+  color: var(--color-muted);
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+
+.note {
+  margin: 0;
+  padding: var(--space-s) var(--space-m);
+  background: var(--color-surface);
+  border-radius: var(--radius-input);
+  font-size: var(--text-small);
+}
+
+.intro {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+
+.group {
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.groupTitle {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-label);
+  font-weight: 700;
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.list {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  gap: var(--space-s);
+  align-items: center;
+  min-height: var(--hit-target);
+  padding: var(--space-xs) var(--space-s);
+  background: var(--color-field);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-input);
+  font-weight: 500;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.item input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  min-height: 0;
+  padding: 0;
+  accent-color: var(--color-accent);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-s) var(--space-m);
+}
+
+.status {
+  margin: 0;
+  color: var(--color-success);
+  font-weight: 600;
+  font-size: var(--text-small);
+}
+
+.error {
+  margin: 0;
+  padding: var(--space-s) var(--space-m);
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+  border-radius: var(--radius-input);
+  font-size: var(--text-small);
+}

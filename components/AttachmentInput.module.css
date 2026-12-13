@@ -1,0 +1,174 @@
+.container {
+  display: grid;
+  gap: var(--space-m);
+  padding: var(--space-m);
+  background: var(--color-inset);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-input);
+  min-width: 0;
+}
+
+.heading {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 700;
+}
+
+.intro {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+
+.dropzone {
+  display: grid;
+  gap: var(--space-s);
+  padding: var(--space-m);
+  background: var(--color-field);
+  border: 2px dashed var(--color-field-border);
+  border-radius: var(--radius-input);
+  min-width: 0;
+  transition-property: background-color, border-color;
+  transition-duration: var(--duration-quick);
+  transition-timing-function: var(--ease-gentle);
+}
+
+.dropzone[data-dragging] {
+  background: var(--color-surface);
+  border-color: var(--color-accent);
+}
+
+.dropHint {
+  margin: 0;
+  font-weight: 600;
+}
+
+.accepted {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+
+.pickerLabel {
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.pickerLabel input[type="file"] {
+  padding: var(--space-s);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.list {
+  display: grid;
+  gap: var(--space-s);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  display: grid;
+  gap: var(--space-s);
+  padding: var(--space-s);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-input);
+  min-width: 0;
+}
+
+.cardRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-s);
+  align-items: center;
+  min-width: 0;
+}
+
+.thumb {
+  flex: none;
+  width: 3.5rem;
+  height: 3.5rem;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: var(--radius-highlight);
+  border: 1px solid var(--color-border);
+  background: var(--color-inset);
+}
+
+.docBadge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: var(--radius-highlight);
+  border: 1px solid var(--color-border);
+  background: var(--color-inset);
+  color: var(--color-muted);
+  font-size: var(--text-label);
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.nameField {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-s);
+}
+
+.badge {
+  display: inline-block;
+  padding: 0 var(--space-s);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-badge);
+  background: var(--color-inset);
+  color: var(--color-muted);
+  font-size: var(--text-label);
+  font-weight: 600;
+}
+
+.status {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+
+.error {
+  margin: 0;
+  padding: 0.75rem var(--space-m);
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+  border-radius: var(--radius-input);
+  font-size: var(--text-small);
+}
+
+.note {
+  margin: 0;
+  padding: 0.75rem var(--space-m);
+  background: var(--color-inset);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-input);
+  font-size: var(--text-small);
+}
+
+.cardActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-s);
+}
+
+.divider {
+  border: 0;
+  border-top: 1px solid var(--color-border);
+  margin: 0;
+}

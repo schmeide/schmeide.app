@@ -1,7 +1,8 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { copy } from "../../data/copy";
+import { clearPendingInputs, consumePendingInputs } from "../../utils/uploads";
 import { TodayPage } from "../TodayPage";
 import { aProject, aQuestion, anInterview, renderWithApi, type Handlers } from "./fakeApi";
 
@@ -24,6 +25,7 @@ const submit = () => userEvent.click(screen.getByRole("button", { name: copy.sta
 describe("TodayPage", () => {
   beforeEach(() => {
     window.history.replaceState(null, "", "/new/existing");
+    clearPendingInputs(12);
   });
 
   it("is the second way in, and asks what the person uses today", () => {
@@ -121,5 +123,27 @@ describe("TodayPage", () => {
       "href",
       "/"
     );
+  });
+
+  it("accepts pictures and a website address and carries them into the new project", async () => {
+    renderWithApi(<TodayPage />, server());
+
+    await tick(today.uses.website.label);
+    await userEvent.type(fix(), "Need online bookings beside our site");
+    const shot = new File([new Uint8Array(64)], "site.png", { type: "image/png" });
+    fireEvent.change(screen.getByLabelText(copy.attachments.chooseFiles), {
+      target: { files: [shot] },
+    });
+    await userEvent.click(screen.getByRole("button", { name: copy.attachments.whose.mine }));
+    await userEvent.type(
+      screen.getByLabelText(copy.attachments.website.label),
+      "https://salon.example"
+    );
+    await submit();
+
+    await waitFor(() => expect(window.location.pathname).toBe("/projects/12"));
+    const pending = consumePendingInputs(12);
+    expect(pending?.website).toBe("https://salon.example");
+    expect(pending?.files).toHaveLength(1);
   });
 });
