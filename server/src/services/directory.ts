@@ -11,12 +11,14 @@ import {
   builds,
   memberships,
   projects,
+  projectTiers,
   tenants,
   users,
   type adminListSchema,
 } from "../db/schema.ts";
 import { NotFoundError } from "./errors.ts";
 import { readResources, STAGING_PORT_OFFSET, type ResourceReader } from "./resources.ts";
+import type { ProjectTier } from "./tierRules.ts";
 
 type ListQuery = z.infer<typeof adminListSchema>;
 
@@ -173,6 +175,7 @@ export const listHostedProjects = async (db: Db, query: ListQuery) => {
       name: projects.name,
       slug: projects.slug,
       status: projects.status,
+      tier: sql<ProjectTier>`coalesce(${projectTiers.tier}, 'build')`,
       webPort: projects.webPort,
       stagingWebPort: sql`${projects.webPort} + ${STAGING_PORT_OFFSET}`.mapWith(Number),
       business: { id: tenants.id, name: tenants.name },
@@ -186,6 +189,7 @@ export const listHostedProjects = async (db: Db, query: ListQuery) => {
     })
     .from(projects)
     .innerJoin(tenants, eq(tenants.id, projects.tenantId))
+    .leftJoin(projectTiers, eq(projectTiers.projectId, projects.id))
     .leftJoin(last, eq(last.projectId, projects.id))
     .where(
       pattern

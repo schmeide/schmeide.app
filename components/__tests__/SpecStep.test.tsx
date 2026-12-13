@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { copy } from "../../data/copy";
 import type { BuildEstimate, PlannedFeature, SpecSections } from "../../trpc";
 import { SpecStep } from "../SpecStep";
-import { aProject, projectServer, renderWithApi } from "./fakeApi";
+import { aProject, aProjectTier, projectServer, renderWithApi } from "./fakeApi";
 
 const SECTIONS: SpecSections = {
   whatItDoes: [
@@ -325,6 +325,78 @@ describe("SpecStep", () => {
     ).toBeTruthy();
     // Single primary action invariant still holds with LookStep and MockupsStep visible.
     expect(document.querySelectorAll('[data-variant="primary"]')).toHaveLength(1);
+    expect(approve).toHaveAttribute("data-variant", "primary");
+  });
+
+  it("shows the tier summary under Before you approve and blocks approval for cant_build", async () => {
+    const onChangeFeatures = vi.fn();
+    const project = aProject({ status: "spec_ready", spec: MARKDOWN_SPEC });
+    const cantBuildTier = aProjectTier({
+      projectId: project.id,
+      tier: "cant_build",
+      causes: [
+        {
+          ruleId: "data.clinical_records",
+          tier: "cant_build",
+          category: "data",
+          label: "Clinical records, diagnoses, prescriptions, or dosing",
+          explanation: "Schmeide cannot build apps that keep clinical medical records.",
+          matchedText: "Patient diagnoses and prescriptions",
+          source: "plan_item",
+          planItemId: 31,
+          alternative:
+            "Build an appointment scheduler that leaves clinical records in a medical system.",
+        },
+      ],
+    });
+    renderWithApi(
+      <SpecStep
+        project={project}
+        tier={cantBuildTier}
+        onChangeFeatures={onChangeFeatures}
+        onFixItem={vi.fn()}
+      />,
+      projectServer({ project, tier: cantBuildTier })
+    );
+
+    const tierRegion = screen.getByRole("region", { name: copy.project.tier.title });
+    expect(within(tierRegion).getByText(copy.project.tier.labels.cant_build)).toBeVisible();
+    expect(screen.getByRole("button", { name: copy.project.approve })).toBeDisabled();
+
+    const changeButton = screen.getByRole("button", { name: copy.project.changeFeatures });
+    expect(changeButton).toHaveAttribute("data-variant", "primary");
+    expect(document.querySelectorAll('[data-variant="primary"]')).toHaveLength(1);
+    await userEvent.click(changeButton);
+    expect(onChangeFeatures).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows approval for guardrails tier while explaining the included guardrails", () => {
+    const project = aProject({ status: "spec_ready", spec: MARKDOWN_SPEC });
+    const guardrailsTier = aProjectTier({
+      projectId: project.id,
+      tier: "guardrails",
+      causes: [
+        {
+          ruleId: "data.customer_contacts",
+          tier: "guardrails",
+          category: "data",
+          label: "Customer or client contact details",
+          explanation: "This app keeps customer contact details.",
+          matchedText: "Client email addresses",
+          source: "plan_item",
+          planItemId: 23,
+        },
+      ],
+    });
+    renderWithApi(
+      <SpecStep project={project} tier={guardrailsTier} onChangeFeatures={vi.fn()} />,
+      projectServer({ project, tier: guardrailsTier })
+    );
+
+    const tierRegion = screen.getByRole("region", { name: copy.project.tier.title });
+    expect(within(tierRegion).getByText(copy.project.tier.summary.guardrails)).toBeVisible();
+    const approve = screen.getByRole("button", { name: copy.project.approve });
+    expect(approve).toBeEnabled();
     expect(approve).toHaveAttribute("data-variant", "primary");
   });
 });

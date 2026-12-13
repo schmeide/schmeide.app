@@ -561,6 +561,7 @@ const aHostedProject = (overrides: Partial<HostedProject> = {}): HostedProject =
   name: "Invoices",
   slug: "invoices",
   status: "live",
+  tier: "build",
   webPort: 8101,
   stagingWebPort: 18101,
   business: { id: 4, name: "Ada's bakery" },
@@ -587,10 +588,9 @@ describe("AdminProjectsPage", () => {
     const table = await screen.findByRole("table", { name: copy.hosting.caption });
     const [row] = within(table).getAllByRole("row").slice(1);
     expect(await within(row).findByText("3.0 MiB")).toBeInTheDocument();
-    expect(cellsOf(row)).toEqual([
-      "Invoices",
-      "Ada's bakery",
-      copy.status.live.label,
+    expect(cellsOf(row).slice(0, 3)).toEqual(["Invoices", "Ada's bakery", copy.status.live.label]);
+    expect(cellsOf(row)[3]).toContain(copy.hosting.tier.labels.build);
+    expect(cellsOf(row).slice(4)).toEqual([
       copy.hosting.ports(8101, 18101),
       `${copy.project.buildStatus.passed}Nov 1, 2026${copy.hosting.skills(["schmeide:mobile-first", "schmeide:better-ui"])}`,
       "2",
@@ -627,7 +627,7 @@ describe("AdminProjectsPage", () => {
     const rows = within(await screen.findByRole("table"))
       .getAllByRole("row")
       .slice(1);
-    expect(cellsOf(rows[1])[4]).toBe(
+    expect(cellsOf(rows[1])[5]).toBe(
       `${copy.project.buildStatus.passed}Nov 1, 2026${copy.hosting.noDesignSkills}`
     );
   });
@@ -649,7 +649,7 @@ describe("AdminProjectsPage", () => {
     const table = await screen.findByRole("table");
     const [row] = within(table).getAllByRole("row").slice(1);
     expect(await within(row).findAllByText(copy.resources.unknown)).toHaveLength(3);
-    expect(cellsOf(row)[4]).toBe(copy.hosting.neverBuilt);
+    expect(cellsOf(row)[5]).toBe(copy.hosting.neverBuilt);
   });
 
   it("says when nothing matches, and searches by what is typed", async () => {
@@ -813,6 +813,66 @@ describe("AdminProjectsPage", () => {
     expect(
       within(panel).getByRole("button", { name: copy.hosting.templates.upgradeAll })
     ).toBeDisabled();
+  });
+
+  it("opens the Change tier form from query params, validates reason, and saves the override", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/admin/projects?project=7&reason=Review+tier-1%3A+customer+contacts"
+    );
+    try {
+      const calls = renderWithApi(
+        <AdminProjectsPage />,
+        {
+          "admin.projects.list": () => ({
+            entries: [aHostedProject({ id: 7, tier: "guardrails" })],
+            nextCursor: null,
+          }),
+          "admin.projects.resources": () => [figures()],
+          "admin.projects.setTier": (input) => ({
+            projectId: Number(input.projectId),
+            tier: input.tier,
+            ruleVersion: "2026-04-v1",
+            causes: [],
+            overriddenBy: "admin-grace",
+            overrideReason: String(input.reason),
+            updatedAt: created,
+          }),
+        },
+        admin
+      );
+
+      const table = await screen.findByRole("table", { name: copy.hosting.caption });
+      const [row] = within(table).getAllByRole("row").slice(1);
+      expect(within(row).getByLabelText(copy.hosting.tier.selectLabel)).toHaveValue("guardrails");
+
+      const reasonInput = within(row).getByLabelText(copy.hosting.tier.reasonLabel);
+      expect(reasonInput).toHaveValue("Review tier-1: customer contacts");
+
+      await userEvent.clear(reasonInput);
+      await userEvent.click(within(row).getByRole("button", { name: copy.hosting.tier.action }));
+      expect(await within(row).findByRole("alert")).toHaveTextContent(
+        copy.hosting.tier.reasonMissing
+      );
+      expect(calls.filter(({ path }) => path === "admin.projects.setTier")).toEqual([]);
+
+      await userEvent.type(reasonInput, "Review tier-1: customer contacts");
+      await userEvent.selectOptions(
+        within(row).getByLabelText(copy.hosting.tier.selectLabel),
+        "build"
+      );
+      await userEvent.click(within(row).getByRole("button", { name: copy.hosting.tier.action }));
+
+      expect(await within(row).findByText(copy.hosting.tier.done)).toBeVisible();
+      expect(calls.find(({ path }) => path === "admin.projects.setTier")?.input).toEqual({
+        projectId: 7,
+        tier: "build",
+        reason: "Review tier-1: customer contacts",
+      });
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
   });
 });
 

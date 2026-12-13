@@ -7,7 +7,8 @@ import { escapeHtml } from "./site.ts";
 // cannot remove them. Filled from data only: what the business has not provided says so.
 //
 // ponytail: one fixed English text for every country, pending the lawyer's wording (#267). An app
-// "keeps personal details" when its migrations create a table; swap for the guardrails tier (#259).
+// receives a privacy notice when its tier is `guardrails` (`forceNotice`, #263) or when its
+// migrations create a table or usage log.
 
 // Served as a static file, so it is public even on an invite-only app.
 export const PRIVACY_FILE = "privacy.html";
@@ -61,6 +62,8 @@ export type PrivacyFacts = {
   // Whether the app keeps the first-party usage log (schmeide/template#100); detected from the
   // migration tables when omitted.
   readonly usageLog?: boolean;
+  // Set for projects classified in the guardrails tier (#263), so they always get a privacy notice.
+  readonly forceNotice?: boolean;
 };
 
 const CREATE_TABLE = /\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?"?([\w.]+)"?/gi;
@@ -150,7 +153,7 @@ export const writePrivacy = async (workspace: string, facts: PrivacyFacts): Prom
     await Promise.all(names.sort().map((name) => readFile(join(drizzle, name), "utf8")))
   );
   const usageLog = facts.usageLog ?? hasUsageLog(tables);
-  const hasNotice = tables.length > 0 || usageLog;
+  const hasNotice = Boolean(facts.forceNotice) || tables.length > 0 || usageLog;
   const frontend = join(workspace, "frontend");
   const page = join(frontend, "public", PRIVACY_FILE);
   if (hasNotice) {

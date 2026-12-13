@@ -1,8 +1,8 @@
-import { useInfiniteQuery, useQueries } from "@tanstack/react-query";
-import { useState } from "react";
+import { useInfiniteQuery, useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
+import { useId, useState, type FormEvent } from "react";
 
 import { copy } from "../data/copy";
-import { useTRPC } from "../trpc";
+import { useTRPC, useTRPCClient, type ProjectTier } from "../trpc";
 import {
   describeFigure,
   formatBytes,
@@ -19,9 +19,95 @@ import { ErrorNote } from "./ErrorNote";
 import { Link } from "./Link";
 import { useSession } from "./SessionProvider";
 
+import pageStyles from "./AdminProjectsPage.module.css";
 import styles from "./AdminTable.module.css";
+import errorStyles from "./ErrorNote.module.css";
 
 const day = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
+
+const TIER_OPTIONS: readonly ProjectTier[] = ["build", "guardrails", "cant_build", "needs_review"];
+
+function ChangeTierForm({
+  projectId,
+  currentTier,
+  defaultReason,
+}: {
+  readonly projectId: number;
+  readonly currentTier: ProjectTier;
+  readonly defaultReason?: string;
+}) {
+  const trpc = useTRPC();
+  const client = useTRPCClient();
+  const queryClient = useQueryClient();
+  const fieldId = useId();
+  const [tier, setTier] = useState<ProjectTier>(currentTier);
+  const [reason, setReason] = useState(defaultReason ?? "");
+  const [missing, setMissing] = useState(false);
+
+  const mutation = useMutation({
+    mutationFn: (input: { readonly tier: ProjectTier; readonly reason: string }) =>
+      client.admin.projects.setTier.mutate({
+        projectId,
+        tier: input.tier,
+        reason: input.reason,
+      }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: trpc.admin.pathKey() }),
+  });
+
+  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmed = reason.trim();
+    if (!trimmed) {
+      setMissing(true);
+      return;
+    }
+    setMissing(false);
+    mutation.mutate({ tier, reason: trimmed });
+  };
+
+  const text = copy.hosting.tier;
+  return (
+    <form onSubmit={onSubmit} noValidate className={pageStyles.tierForm}>
+      <label htmlFor={`${fieldId}-tier`}>{text.selectLabel}</label>
+      <select
+        id={`${fieldId}-tier`}
+        className={pageStyles.tierSelect}
+        value={tier}
+        disabled={mutation.isPending}
+        onChange={(event) => setTier(event.target.value as ProjectTier)}
+      >
+        {TIER_OPTIONS.map((option) => (
+          <option key={option} value={option}>
+            {text.labels[option]}
+          </option>
+        ))}
+      </select>
+      <label htmlFor={`${fieldId}-reason`}>{text.reasonLabel}</label>
+      <input
+        id={`${fieldId}-reason`}
+        value={reason}
+        maxLength={500}
+        disabled={mutation.isPending}
+        aria-invalid={missing || undefined}
+        aria-describedby={missing ? `${fieldId}-error` : undefined}
+        onChange={(event) => {
+          setReason(event.target.value);
+          setMissing(false);
+        }}
+      />
+      {missing && (
+        <p id={`${fieldId}-error`} role="alert" className={errorStyles.error}>
+          {text.reasonMissing}
+        </p>
+      )}
+      <button type="submit" data-variant="primary" disabled={mutation.isPending}>
+        {mutation.isPending ? text.working : text.action}
+      </button>
+      <ErrorNote error={mutation.error} />
+      {mutation.isSuccess && <output className={pageStyles.done}>{text.done}</output>}
+    </form>
+  );
+}
 
 // Every hosted project across businesses. The rows come first; what each takes up is a second,
 // slower read that fills in its columns when it answers.
@@ -29,6 +115,9 @@ export function AdminProjectsPage() {
   const trpc = useTRPC();
   const [search, setSearch] = useState("");
   const { session } = useSession();
+  const carried = new URLSearchParams(window.location.search);
+  const carriedProject = Number(carried.get("project")) || null;
+  const carriedReason = carried.get("reason") ?? undefined;
   const list = useInfiniteQuery(
     trpc.admin.projects.list.infiniteQueryOptions(
       { search: search || undefined },
@@ -81,6 +170,7 @@ export function AdminProjectsPage() {
         <AdminTable caption={copy.hosting.caption} columns={copy.hosting.columns}>
           {entries.map((project) => {
             const figures = figuresById.get(project.id) ?? {};
+            const isCarried = carriedProject === project.id;
             return (
               <tr key={project.id}>
                 <td>{project.name}</td>
@@ -90,6 +180,19 @@ export function AdminProjectsPage() {
                   </Link>
                 </td>
                 <td>{copy.status[project.status].label}</td>
+                <td>
+                  <div className={pageStyles.tierCell}>
+                    <span>{copy.hosting.tier.labels[project.tier]}</span>
+                    <details className={pageStyles.tierDetails} open={isCarried || undefined}>
+                      <summary>{copy.hosting.tier.change}</summary>
+                      <ChangeTierForm
+                        projectId={project.id}
+                        currentTier={project.tier}
+                        defaultReason={isCarried ? carriedReason : undefined}
+                      />
+                    </details>
+                  </div>
+                </td>
                 <td>{copy.hosting.ports(project.webPort, project.stagingWebPort)}</td>
                 <td>
                   {project.lastBuild ? (

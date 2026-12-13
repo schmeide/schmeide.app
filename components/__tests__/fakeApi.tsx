@@ -46,6 +46,7 @@ import type {
   ProjectLook,
   ProjectModeration,
   ProjectStatsResult,
+  ProjectTierInfo,
   Question,
   ReadBack,
   SecurityIncidentEntry,
@@ -183,6 +184,7 @@ const defaultSupportHandlers: Handlers = {
   "projects.needsAttention": () => [] as readonly ServerAttentionItem[],
   "projects.securityNotices": () => [] as readonly TenantSecurityNotice[],
   "projects.look": () => aProjectLook(),
+  "projects.tier": () => aProjectTier(),
   "projects.setLook": (input) =>
     aProjectLook({
       brandColor: input.brandColor === undefined ? null : (input.brandColor as string | null),
@@ -415,6 +417,17 @@ export const aProjectLook = (overrides: Partial<ProjectLook> = {}): ProjectLook 
   hasLogo: false,
   logoMime: null,
   logoDataUrl: null,
+  ...overrides,
+});
+
+export const aProjectTier = (overrides: Partial<ProjectTierInfo> = {}): ProjectTierInfo => ({
+  projectId: 7,
+  tier: "build",
+  ruleVersion: "2026-04-v1",
+  causes: [],
+  overriddenBy: null,
+  overrideReason: null,
+  updatedAt: at,
   ...overrides,
 });
 
@@ -842,6 +855,7 @@ export const projectServer = (state: {
   results?: Readonly<Record<number, readonly VersionFeature[]>>;
   specSections?: SpecSections | null;
   estimate?: BuildEstimate | null;
+  tier?: ProjectTierInfo;
   latestTemplateSha?: string | null;
   templateUpdateAvailable?: boolean;
   lastVisitAt?: Date | null;
@@ -875,6 +889,7 @@ export const projectServer = (state: {
     "projects.needsAttention": () => [] as readonly ServerAttentionItem[],
     "projects.securityNotices": () => [] as readonly TenantSecurityNotice[],
     "projects.look": () => lookState,
+    "projects.tier": () => state.tier ?? aProjectTier({ projectId: state.project.id }),
     "projects.setLook": (input) => {
       const nextColor =
         input.brandColor === undefined ? lookState.brandColor : (input.brandColor as string | null);
@@ -911,6 +926,7 @@ export const projectServer = (state: {
       specSections: state.specSections ?? state.project.specSections ?? null,
       specError: state.project.specError,
       estimate: state.estimate ?? null,
+      tier: state.tier ?? aProjectTier({ projectId: state.project.id }),
       latestTemplateSha: state.latestTemplateSha ?? null,
       templateUpdateAvailable: state.templateUpdateAvailable ?? false,
       lastVisitAt: state.lastVisitAt ?? null,

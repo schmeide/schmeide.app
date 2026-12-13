@@ -42,6 +42,7 @@ type ProjectRow = {
   readonly id: number;
   readonly name: string;
   readonly status: string;
+  readonly tier: string;
   readonly webPort: number;
   readonly business: { readonly id: number; readonly name: string };
   readonly lastBuild: { readonly status: string; readonly startedAt: string } | null;
@@ -54,7 +55,11 @@ const running = (figures: Readonly<Record<string, RuntimeFigures>>) =>
 describe("the hosting procedures", () => {
   it("are on the admin base, which admin.test.ts walks as an owner and as nobody", () => {
     expect(adminPaths).toEqual(
-      expect.arrayContaining(["admin.projects.list", "admin.projects.resources"])
+      expect.arrayContaining([
+        "admin.projects.list",
+        "admin.projects.resources",
+        "admin.projects.setTier",
+      ])
     );
   });
 });
@@ -90,6 +95,7 @@ describe("listing projects", () => {
         name,
         slug: project.slug,
         status: "draft",
+        tier: "build",
         webPort: project.webPort,
         stagingWebPort: project.webPort + 10_000,
         business: { id: owner.tenantId, name: "Olive’s business" },

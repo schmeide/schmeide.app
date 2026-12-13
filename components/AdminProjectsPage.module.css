@@ -1,0 +1,33 @@
+.tierCell {
+  display: grid;
+  gap: var(--space-xs);
+}
+
+.tierDetails {
+  font-size: var(--text-small);
+}
+
+.tierForm {
+  display: grid;
+  gap: var(--space-s);
+  margin-top: var(--space-s);
+  min-width: 14rem;
+  max-width: 22rem;
+}
+
+.tierSelect {
+  width: 100%;
+  min-height: var(--hit-target);
+  padding: 0.5rem 0.75rem;
+  background: var(--color-field);
+  border: 2px solid var(--color-field-border);
+  border-radius: var(--radius-input);
+  font: inherit;
+  color: inherit;
+}
+
+.done {
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--color-success);
+}

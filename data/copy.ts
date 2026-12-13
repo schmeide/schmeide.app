@@ -222,6 +222,7 @@ export const copy = {
       "App",
       "Business",
       "State",
+      "Tier",
       "Ports",
       "Last build",
       "Containers",
@@ -229,6 +230,21 @@ export const copy = {
       "CPU",
       "Workspace",
     ],
+    tier: {
+      labels: {
+        build: "Build",
+        guardrails: "Guardrails",
+        cant_build: "Can't build",
+        needs_review: "Needs review",
+      },
+      change: "Change tier",
+      selectLabel: "Tier",
+      reasonLabel: "Reason",
+      reasonMissing: "Enter a reason for changing the tier.",
+      action: "Save tier",
+      working: "Saving…",
+      done: "Tier updated.",
+    },
     ports: (live: number, staging: number) => `${live} live, ${staging} being worked on`,
     neverBuilt: "Never built",
     empty: "No app matches.",
@@ -1441,6 +1457,40 @@ export const copy = {
     },
     approve: "Approve and build",
     approving: "Starting the build…",
+    tier: {
+      title: "Before you approve",
+      labels: {
+        build: "Standard app",
+        guardrails: "Built with guardrails",
+        cant_build: "Can't build as planned",
+        needs_review: "Needs review before building",
+      },
+      summary: {
+        build: "Standard app — ready to build.",
+        guardrails:
+          "This app keeps personal or business details, so Schmeide includes private sign-in by default and a built-in privacy notice.",
+        cant_build:
+          "Schmeide cannot build this app as planned. Remove or change the items below in your plan, then write the spec again.",
+        needs_review:
+          "Schmeide couldn't finish checking this plan automatically. It needs a quick review before it can be built.",
+      },
+      causesHeading: {
+        guardrails: "Items that add guardrails",
+        cant_build: "What prevents Schmeide from building this",
+        needs_review: "Details",
+      },
+      alternativesHeading: "What you could build instead",
+      sources: {
+        plan_item: "From your plan",
+        spec: "From the spec",
+        spreadsheet_column: "From a spreadsheet column",
+        request: "From your request",
+        admin_override: "Set by Schmeide",
+      },
+      causeMatch: (source: string, matched: string) => `${source}: “${matched}”`,
+      blockedNote: "Edit your plan to remove the items above before approving and building.",
+      reviewNote: "Once the review is complete, you can come back here to approve and build.",
+    },
     // The acceptance checks under each feature of the spec (#357).
     specChecks: {
       intro:

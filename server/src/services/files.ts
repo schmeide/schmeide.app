@@ -32,6 +32,7 @@ import {
   type NewUploadRefusal,
 } from "./fileScan.ts";
 import { stripMetadata } from "./stripMetadata.ts";
+import { recomputeProjectTier } from "./tiers.ts";
 
 const MB = 1024 * 1024;
 export const MAX_PICTURE_BYTES = 5 * MB;
@@ -90,7 +91,11 @@ export const cleanName = (name: string): string => {
   return [...base].slice(0, FILE_NAME_MAX).join("") || "file";
 };
 
-export type FileDeps = { readonly db: Db; readonly files: FileStore };
+export type FileDeps = {
+  readonly db: Db;
+  readonly files: FileStore;
+  readonly dataDir?: string;
+};
 
 type ScanDeps = {
   readonly scanner?: FileScanner;
@@ -253,13 +258,20 @@ export const renameFile = async (
 };
 
 export const deleteFile = async (
-  { db, files: store }: FileDeps,
+  { db, files: store, dataDir }: FileDeps,
   input: { readonly id: number; readonly fileId: number }
 ): Promise<FileRow> => {
   const { tenantId } = await findProject(db, input.id);
   const [file] = await db.delete(files).where(inProject(input)).returning();
   if (!file) throw missing(input.fileId);
   await store.remove({ tenantId, projectId: input.id, fileId: file.id });
+  if (file.type === "csv" || file.type === "xlsx") {
+    await recomputeProjectTier(db, input.id, {
+      dataDir,
+      tenantId,
+      removedFileId: file.id,
+    });
+  }
   return file;
 };
 
@@ -315,7 +327,7 @@ const readTable = async (file: FileRow, bytes: Buffer): Promise<ReadResult> => {
 };
 
 export const readFileIntoProposals = async (
-  { db, files: store, reader }: FileDeps & { readonly reader: FileReader },
+  { db, files: store, reader, dataDir }: FileDeps & { readonly reader: FileReader },
   input: { readonly id: number; readonly fileId: number }
 ): Promise<ReadResult> => {
   const project = await findProject(db, input.id);
@@ -326,7 +338,18 @@ export const readFileIntoProposals = async (
     projectId: project.id,
     fileId: file.id,
   });
-  if (file.type === "csv" || file.type === "xlsx") return readTable(file, bytes);
+  if (file.type === "csv" || file.type === "xlsx") {
+    const result = await readTable(file, bytes);
+    if (result.status === "read" && result.table) {
+      // Spreadsheet column names count as "what it keeps" without sending row contents to a model (#263).
+      await recomputeProjectTier(db, project.id, {
+        dataDir,
+        tenantId: project.tenantId,
+        spreadsheetFile: { fileId: file.id, columns: result.table.columns },
+      });
+    }
+    return result;
+  }
   try {
     const { reading, usage } = await reader({ project, file, bytes });
     await recordUsage(db, usage);
