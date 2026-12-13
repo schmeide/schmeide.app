@@ -42,6 +42,7 @@ import {
   projectAccess,
   projectDesigns,
   projectIcons,
+  projectLifecycle,
   projectMockups,
   projectMovingOver,
   projectQuestions,
@@ -53,6 +54,7 @@ import {
   type Build,
   type DatabaseCopy,
   type Project,
+  type ProjectOfflineReason,
   type Today,
 } from "../db/schema.ts";
 import type {
@@ -561,6 +563,11 @@ export const getProject = async (
   visitsLast30Days: number;
   // Project classification tier and causes (#263).
   tier: ProjectTierInfo;
+  // Daily lifecycle state (#335): why and when the app was taken offline by the sweeper.
+  lifecycle: {
+    readonly offlineReason: ProjectOfflineReason | null;
+    readonly offlineSince: Date | null;
+  } | null;
 }> => {
   const project = await findProject(db, id);
   const [latestBuild] = await db
@@ -649,10 +656,18 @@ export const getProject = async (
     hasApp &&
     project.status !== "taken_offline" &&
     isTemplateBehind(project.templateSha, latestTemplateSha);
-  const [traffic, tier] = await Promise.all([
+  const [traffic, tier, lifecycleRows] = await Promise.all([
     getProjectTrafficSummary(db, id),
     getProjectTier(db, id),
+    db
+      .select({
+        offlineReason: projectLifecycle.offlineReason,
+        offlineSince: projectLifecycle.offlineSince,
+      })
+      .from(projectLifecycle)
+      .where(eq(projectLifecycle.projectId, id)),
   ]);
+  const [lifecycleRow] = lifecycleRows;
   return {
     project,
     latestBuild: latestBuild ?? null,
@@ -676,6 +691,12 @@ export const getProject = async (
     lastVisitAt: traffic.lastVisitAt,
     visitsLast30Days: traffic.visitsLast30Days,
     tier,
+    lifecycle: lifecycleRow
+      ? {
+          offlineReason: lifecycleRow.offlineReason ?? null,
+          offlineSince: lifecycleRow.offlineSince ?? null,
+        }
+      : null,
   };
 };
 
@@ -1786,6 +1807,17 @@ export const startProject = async (
     args: [id],
   });
   await handle.result();
+  await db
+    .update(projectLifecycle)
+    .set({
+      state: "active",
+      offlineReason: null,
+      offlineSince: null,
+      offlineWarnedAt: null,
+      deleteWarnedAt: null,
+      updatedAt: new Date(),
+    })
+    .where(eq(projectLifecycle.projectId, id));
   return findProject(db, id);
 };
 
@@ -1845,6 +1877,7 @@ export const deleteProjectRows = (db: Db, id: number): Promise<void> =>
     await tx.delete(appTrafficDaily).where(eq(appTrafficDaily.projectId, id));
     await tx.delete(projectStatsState).where(eq(projectStatsState.projectId, id));
     await tx.delete(projectTiers).where(eq(projectTiers.projectId, id));
+    await tx.delete(projectLifecycle).where(eq(projectLifecycle.projectId, id));
     await tx.delete(planItems).where(eq(planItems.projectId, id));
     await tx.delete(interviewQuestions).where(eq(interviewQuestions.projectId, id));
     await tx.delete(interviews).where(eq(interviews.projectId, id));

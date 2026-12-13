@@ -48,6 +48,7 @@ import { createMockupGenerator } from "./services/mockups.ts";
 import { createKubeAppDbConnector } from "./services/appData.ts";
 import { ensureAppTrafficSchedule } from "./services/activity.ts";
 import { ensureAppStatsSchedule } from "./services/appStats.ts";
+import { ensureLifecycleSchedule } from "./services/lifecycle.ts";
 import { createInterviewer, createReadBackWriter } from "./services/interviewer.ts";
 import { createUsageAlertChecker } from "./services/metering.ts";
 import { createCloudInventory, ensureOrphanReconcileSchedule } from "./services/orphans.ts";
@@ -277,6 +278,8 @@ const startWorker = async () => {
         openBrowser: openChromium,
         notifyBuild: emailService.notifyBuild(publicUrl),
         checkUsageAlerts: createUsageAlertChecker(db, emailService, publicUrl),
+        email: emailService,
+        publicUrl,
         traefikAccessLogPath: env.SCHMEIDE_TRAEFIK_ACCESS_LOG?.trim() || undefined,
         trafficHashSalt: env.SCHMEIDE_TRAFFIC_HASH_SALT ?? authConfig?.secret,
       },
@@ -311,6 +314,13 @@ const startWorker = async () => {
       }
     );
     if (trafficStatus) console.log(`App traffic schedule: ${trafficStatus}.`);
+    const lifecycleStatus = await ensureLifecycleSchedule(client.schedule, taskQueue).catch(
+      (error: unknown) => {
+        console.error("Failed to register lifecycle sweep schedule:", error);
+        return undefined;
+      }
+    );
+    if (lifecycleStatus) console.log(`Lifecycle sweep schedule: ${lifecycleStatus}.`);
   }
   // On the worker, which keeps the build logs: at start and each day after (services/retention.ts).
   const sweep = () =>

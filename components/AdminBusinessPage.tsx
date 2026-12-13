@@ -205,6 +205,7 @@ export function AdminBusinessPage({ id }: { readonly id: number }) {
     );
 
   const { business, members, projects } = query.data;
+  const lifecycleExemption = query.data.lifecycleExemption ?? null;
   const suspended = business.state === "suspended";
   const carried = new URLSearchParams(window.location.search);
   const carriedReason = carried.get("reason") ?? undefined;
@@ -262,6 +263,20 @@ export function AdminBusinessPage({ id }: { readonly id: number }) {
               )}
             </dd>
           </div>
+          <div>
+            <dt>{copy.business.lifecycle}</dt>
+            <dd>
+              {lifecycleExemption ? copy.business.lifecycleExempt : copy.business.lifecycleStandard}
+              {lifecycleExemption && (
+                <span className={styles.stacked}>
+                  {copy.business.stateWhy(
+                    lifecycleExemption.reason,
+                    day.format(lifecycleExemption.createdAt)
+                  )}
+                </span>
+              )}
+            </dd>
+          </div>
         </dl>
         {suspended ? (
           <details key="restore" className={styles.action}>
@@ -288,6 +303,33 @@ export function AdminBusinessPage({ id }: { readonly id: number }) {
               defaultReason={carriedReason}
               run={({ reason }) =>
                 client.admin.businesses.suspend.mutate({ id, reason }).then(() => null)
+              }
+            />
+          </details>
+        )}
+        {lifecycleExemption ? (
+          <details key="unexempt" className={styles.action}>
+            <summary>{copy.business.removeExemption}</summary>
+            <AdminActionForm
+              hint={copy.business.removeExemptionHint}
+              action={copy.business.removeExemptionAction}
+              run={({ reason }) =>
+                client.admin.lifecycle.setExempt
+                  .mutate({ tenantId: id, exempt: false, reason })
+                  .then(() => null)
+              }
+            />
+          </details>
+        ) : (
+          <details key="exempt" className={styles.action}>
+            <summary>{copy.business.exemptBusiness}</summary>
+            <AdminActionForm
+              hint={copy.business.exemptBusinessHint}
+              action={copy.business.exemptBusinessAction}
+              run={({ reason }) =>
+                client.admin.lifecycle.setExempt
+                  .mutate({ tenantId: id, exempt: true, reason })
+                  .then(() => null)
               }
             />
           </details>

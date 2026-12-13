@@ -26,6 +26,7 @@ export type BuildEstimate = NonNullable<Outputs["projects"]["get"]["estimate"]>;
 export type ProjectTierInfo = Outputs["projects"]["tier"];
 export type ProjectTier = ProjectTierInfo["tier"];
 export type TierCause = ProjectTierInfo["causes"][number];
+export type ProjectLifecycle = Outputs["projects"]["get"]["lifecycle"];
 export type ProjectStatus = Project["status"];
 export type PlannedFeature = Outputs["projects"]["checks"][number];
 export type VersionFeature = Outputs["builds"]["acceptance"][number];

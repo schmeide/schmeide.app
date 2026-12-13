@@ -65,3 +65,30 @@
 .accessNotice p {
   margin: 0;
 }
+
+.lifecycleNotice {
+  display: grid;
+  gap: var(--space-s);
+  margin-bottom: var(--space-m);
+  padding: var(--space-m) var(--space-gutter);
+  background: var(--color-warning-bg);
+  border-radius: var(--radius-input);
+  box-shadow: inset 4px 0 0 var(--color-warning);
+  overflow-wrap: anywhere;
+}
+
+.lifecycleNotice h2 {
+  margin: 0;
+  font-size: var(--text-body);
+}
+
+.lifecycleNotice p {
+  margin: 0;
+}
+
+.lifecycleActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-s) var(--space-m);
+}

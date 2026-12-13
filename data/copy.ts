@@ -172,6 +172,17 @@ export const copy = {
     projectsTitle: "Apps",
     projectColumns: ["App", "State", "Actions"],
     noProjects: "This business has no apps.",
+    lifecycle: "Lifecycle policy",
+    lifecycleStandard: "Standard policy",
+    lifecycleExempt: "Exempt from automatic offline and deletion",
+    exemptBusiness: "Exempt from lifecycle policy",
+    exemptBusinessHint:
+      "Keeps this business's apps out of daily inactivity and scheduled deletion sweeps.",
+    exemptBusinessAction: "Mark as exempt",
+    removeExemption: "Remove lifecycle exemption",
+    removeExemptionHint:
+      "Returns this business's apps to the standard daily inactivity and deletion policy.",
+    removeExemptionAction: "Remove exemption",
   },
   people: {
     intro: "Everyone with an account, and every approved email, newest first.",
@@ -1153,6 +1164,18 @@ export const copy = {
       settings: "Settings",
     },
     viewTitle: (view: string, name: string) => `${view} · ${name}`,
+    // Owner notice on the app's home when taken offline by the daily lifecycle sweeper (#335).
+    lifecycle: {
+      inactiveTitle: "This app went offline for inactivity",
+      inactiveSince: (date: string) => `Offline since ${date} because nobody used it for 6 months.`,
+      inactiveGeneric: "Offline because nobody used it for 6 months.",
+      canceledTitle: "This app is offline",
+      canceledSince: (date: string) => `Offline since ${date} because this business is closing.`,
+      canceledGeneric: "Offline because this business is closing.",
+      bringBack: "Bring it back",
+      bringingBack: "Putting your app back online…",
+      businessLink: "Open business settings",
+    },
     // "Your users" view (#351): plain-language summary of who uses the app, who comes back, and
     // what they do.
     users: {

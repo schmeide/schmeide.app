@@ -158,6 +158,7 @@ describe("one business", () => {
         { name: "Stella", email: staff.email, role: "editor", admin: true },
       ],
       projects: [{ id: project.id, name: "Invoices", status: "draft" }],
+      lifecycleExemption: null,
     });
     expectNoSecrets(data, await secretsOf(owner.email, ""));
   });

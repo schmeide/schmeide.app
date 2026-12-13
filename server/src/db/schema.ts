@@ -1812,3 +1812,58 @@ export const deleteBusinessNowSchema = z.object({
 
 export type BusinessClosureRow = typeof businessClosures.$inferSelect;
 export type BusinessExitFeedbackRow = typeof businessExitFeedback.$inferSelect;
+
+// Daily app and business lifecycle state (#335): warning timestamps, offline reasons, and
+// business-level exemptions. Kept in separate tables from `projects` and `tenants` so historical
+// migration tests stay untouched and deleting a project or tenant cascades cleanly.
+export const PROJECT_LIFECYCLE_STATES = [
+  "active",
+  "warned_offline",
+  "offline_inactive",
+  "offline_canceled",
+  "warned_delete",
+  "due_delete",
+] as const;
+export type ProjectLifecycleState = (typeof PROJECT_LIFECYCLE_STATES)[number];
+
+export const PROJECT_OFFLINE_REASONS = ["inactive", "canceled"] as const;
+export type ProjectOfflineReason = (typeof PROJECT_OFFLINE_REASONS)[number];
+
+export const projectLifecycle = pgTable("project_lifecycle", {
+  projectId: integer("project_id")
+    .primaryKey()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  state: text("state").$type<ProjectLifecycleState>().notNull().default("active"),
+  offlineReason: text("offline_reason").$type<ProjectOfflineReason>(),
+  offlineSince: timestamp("offline_since", { withTimezone: true }),
+  offlineWarnedAt: timestamp("offline_warned_at", { withTimezone: true }),
+  deleteWarnedAt: timestamp("delete_warned_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+});
+
+export const businessLifecycleExemptions = pgTable("business_lifecycle_exemptions", {
+  tenantId: integer("tenant_id")
+    .primaryKey()
+    .references(() => tenants.id, { onDelete: "cascade" }),
+  reason: text("reason").notNull(),
+  exemptedBy: text("exempted_by").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const runLifecycleSweepSchema = z
+  .object({
+    dryRun: z.boolean().default(false),
+  })
+  .default({ dryRun: false });
+
+export const setLifecycleExemptSchema = z.object({
+  tenantId: createSelectSchema(tenants).shape.id,
+  exempt: z.boolean(),
+  reason: z.string().trim().max(500).optional(),
+});
+
+export type ProjectLifecycleRow = typeof projectLifecycle.$inferSelect;
+export type BusinessLifecycleExemptionRow = typeof businessLifecycleExemptions.$inferSelect;
