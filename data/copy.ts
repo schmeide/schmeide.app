@@ -29,6 +29,7 @@ export const copy = {
     tagline: "Coming soon.",
   },
   loading: "Loading…",
+  framedRefusal: "Schmeide cannot be opened inside another site.",
   siteTitle: "Schmeide",
   pageTitle: (page: string) => `${page} · Schmeide`,
   shell: {

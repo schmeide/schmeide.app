@@ -302,7 +302,7 @@ console.log(
 );
 if (runner)
   console.log(
-    `Runner kubernetes: the agent and the checks run as Jobs in ${runner.kube.namespace} from ${runner.image}; code lives on Forgejo.${runner.untrustedRuntimeClass ? ` Untrusted pool runtime: ${runner.untrustedRuntimeClass}.` : ""}`
+    `Runner kubernetes: the agent and the checks run as Jobs in ${runner.kube.namespace} from ${runner.image}; code lives on Forgejo.${runner.untrustedRuntimeClass ? ` Untrusted pool runtime: ${runner.untrustedRuntimeClass}.` : ""}${runner.hosting.frameAncestors ? ` Frame ancestors: ${runner.hosting.frameAncestors}.` : ""}`
   );
 // Loopback unless told otherwise: a hosted server sits behind a proxy that ends https.
 const host = env.SCHMEIDE_HOST ?? "127.0.0.1";

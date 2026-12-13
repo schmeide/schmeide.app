@@ -147,6 +147,22 @@ describe("an app", () => {
     });
   });
 
+  it("lets only schmeide.app frame it by default", () => {
+    const deployment = objects.find(({ kind }) => kind === "Deployment");
+    expect(deployment?.spec?.template).toMatchObject({
+      spec: {
+        containers: expect.arrayContaining([
+          expect.objectContaining({
+            name: "web",
+            env: expect.arrayContaining([
+              { name: "FRAME_ANCESTORS", value: "https://schmeide.app" },
+            ]),
+          }),
+        ]),
+      },
+    });
+  });
+
   it("serves only its own pods, at an address no other app shares", () => {
     const service = objects.find(({ kind }) => kind === "Service");
     expect(service?.spec?.selector).toMatchObject({ "schmeide.app/tenant": String(A) });

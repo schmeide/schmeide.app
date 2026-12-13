@@ -5,7 +5,10 @@
 import { randomInt } from "node:crypto";
 import type { Copy } from "../services/resources.ts";
 import type { DeploymentStatus } from "./client.ts";
+import { DEFAULT_FRAME_ANCESTORS } from "./headers.ts";
 import { LABELS, restricted, untrustedPod } from "./jobs.ts";
+
+export { DEFAULT_FRAME_ANCESTORS };
 
 export const COPY_LABEL = "schmeide.app/copy";
 // The worker's service account (schmeide/iac gitops/schmeide/apps/schmeide-worker.yaml), which
@@ -53,6 +56,9 @@ export type AppCopy = {
   // When set (SCHMEIDE_UNTRUSTED_RUNTIME_CLASS, such as kata-mshv-vm-isolation), schedules the pod
   // on the tainted untrusted pool under this RuntimeClass.
   readonly untrustedRuntimeClass?: string;
+  // Origin(s) allowed to frame the deployed app (Content-Security-Policy frame-ancestors).
+  // Defaults to https://schmeide.app.
+  readonly frameAncestors?: string;
 };
 
 export const copyUrl = (app: Pick<AppCopy, "host" | "domain" | "copy">): string =>
@@ -236,7 +242,10 @@ export const appObjects = (app: AppCopy, replicas = 1): readonly object[] => {
                 // nginx: the built frontend, and /api/ proxied to the api on 127.0.0.1.
                 name: "web",
                 image: `${app.registry}/${repos.web}:${app.commit}`,
-                env: [{ name: "API_UPSTREAM", value: `http://127.0.0.1:${API_PORT}` }],
+                env: [
+                  { name: "API_UPSTREAM", value: `http://127.0.0.1:${API_PORT}` },
+                  { name: "FRAME_ANCESTORS", value: app.frameAncestors ?? DEFAULT_FRAME_ANCESTORS },
+                ],
                 ports: [{ name: "http", containerPort: WEB_PORT }],
                 readinessProbe: { httpGet: { path: "/", port: WEB_PORT }, periodSeconds: 5 },
                 securityContext: user(WEB_UID),

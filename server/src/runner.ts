@@ -11,6 +11,7 @@ import {
   KubeError,
   SERVICE_ACCOUNT_DIR,
 } from "./kube/client.ts";
+import { parseFrameAncestors } from "./kube/headers.ts";
 import { ANTHROPIC_SECRET, BUILDS_NAMESPACE, POSTGRES_IMAGE } from "./kube/jobs.ts";
 import { createAcr } from "./services/acr.ts";
 import { APP_DATABASE_TEMPLATE, createAppDatabases } from "./services/appDatabases.ts";
@@ -98,6 +99,7 @@ export const runnerFromEnv = (env: Env): KubeRunner => {
       domain: value("SCHMEIDE_APPS_DOMAIN"),
       registry: value("SCHMEIDE_ACR_LOGIN_SERVER"),
       databaseHost: value("SCHMEIDE_APP_DATABASE_HOST"),
+      frameAncestors: parseFrameAncestors(env.SCHMEIDE_FRAME_ANCESTORS),
     },
   };
 };

@@ -281,6 +281,7 @@ const setup = (scripts: Readonly<Record<string, Script>> = {}) => {
   writeFileSync(join(template, "AGENTS.md"), "# rules\n");
   mkdirSync(join(template, "backend"), { recursive: true });
   for (const file of PLATFORM_FILES) writeFileSync(join(template, file), `template ${file}\n`);
+  writeFileSync(join(template, "frontend", "nginx.conf"), "server {\n  listen 8080;\n}\n");
   writeFileSync(
     join(template, "frontend", "index.html"),
     "<html>\n  <head>\n    <title>Notes</title>\n  </head>\n</html>\n"
@@ -318,8 +319,14 @@ const setup = (scripts: Readonly<Record<string, Script>> = {}) => {
     makeBin: "make",
     builderPlugin: join(root, "builder-plugin"),
     runner,
-    // Every app answers.
-    fetch: async () => new Response("ok"),
+    // Every app answers with the platform's framing and indexing headers.
+    fetch: async () =>
+      new Response("ok", {
+        headers: {
+          "content-security-policy": "frame-ancestors https://schmeide.app",
+          "x-robots-tag": "noindex",
+        },
+      }),
   };
   return { config, runner, kube, forgejo, hosting, root };
 };
@@ -810,6 +817,8 @@ describe("kubernetes mode", () => {
     expect(hosting.builds[0].files).toMatchObject({
       "app.ts": expect.stringMatching(/^export \{\};/),
       "frontend/Dockerfile": "template frontend/Dockerfile\n",
+      "frontend/nginx.conf":
+        'server {\n  add_header Content-Security-Policy "frame-ancestors ${FRAME_ANCESTORS};" always;\n  add_header X-Robots-Tag "noindex" always;\n  listen 8080;\n}\n',
       ".dockerignore": "template .dockerignore\n",
     });
     expect(hosting.builds[0].yaml).toContain(
@@ -898,6 +907,83 @@ describe("kubernetes mode", () => {
           `/apis/apps/v1/namespaces/tenant-${project.tenantId}/deployments/app-${project.id}${suffix}`
         )
       ).toMatchObject({ spec: { template: { spec: expectedPlacement } } });
+    }
+  });
+
+  it("fails the deploy when the app answers without frame-ancestors or X-Robots-Tag noindex", async () => {
+    for (const badHeaders of [
+      {},
+      { "x-robots-tag": "noindex" },
+      { "content-security-policy": "frame-ancestors *", "x-robots-tag": "noindex" },
+      {
+        "content-security-policy": "frame-ancestors https://schmeide.app https://evil.example",
+        "x-robots-tag": "noindex",
+      },
+      { "content-security-policy": "frame-ancestors https://schmeide.app" },
+      {
+        "content-security-policy": "frame-ancestors https://schmeide.app",
+        "x-robots-tag": "index",
+      },
+    ] as readonly Record<string, string>[]) {
+      const { config, forgejo, root } = setup();
+      const { project, build } = await newBuild();
+      const activities = createActivities(deps, {
+        ...config,
+        fetch: async () => new Response("ok", { headers: badHeaders }),
+      });
+      const env = new MockActivityEnvironment();
+      await env.run(activities.prepareWorkspace, build.id);
+      builderCommit(root, forgejo.bare(`t${project.tenantId}`, project.slug));
+
+      await expect(env.run(activities.deploy, build.id)).rejects.toThrow(
+        /required security headers.*frontend\/nginx\.conf/
+      );
+      const [row] = await db.select().from(projects).where(eq(projects.id, project.id));
+      expect(row.stagingUrl).toBeNull();
+      expect(row.previewUrl).toBeNull();
+    }
+  });
+
+  it("passes configured frameAncestors to nginx and checks the deployed app against it", async () => {
+    const { config, runner, forgejo, hosting, root } = setup();
+    const { project, build } = await newBuild();
+    const allowed = "https://schmeide.app http://localhost:5173";
+    const activities = createActivities(deps, {
+      ...config,
+      runner: { ...runner, hosting: { ...hosting.hosting, frameAncestors: allowed } },
+      fetch: async () =>
+        new Response("ok", {
+          headers: {
+            "content-security-policy": `frame-ancestors ${allowed}`,
+            "x-robots-tag": "noindex",
+          },
+        }),
+    });
+    const env = new MockActivityEnvironment();
+    await env.run(activities.prepareWorkspace, build.id);
+    builderCommit(root, forgejo.bare(`t${project.tenantId}`, project.slug));
+
+    await env.run(activities.deploy, build.id);
+
+    for (const suffix of ["", "-staging"]) {
+      expect(
+        hosting.objects.get(
+          `/apis/apps/v1/namespaces/tenant-${project.tenantId}/deployments/app-${project.id}${suffix}`
+        )
+      ).toMatchObject({
+        spec: {
+          template: {
+            spec: {
+              containers: expect.arrayContaining([
+                expect.objectContaining({
+                  name: "web",
+                  env: expect.arrayContaining([{ name: "FRAME_ANCESTORS", value: allowed }]),
+                }),
+              ]),
+            },
+          },
+        },
+      });
     }
   });
 
@@ -1258,6 +1344,25 @@ describe("kubernetes mode", () => {
       status: "live",
       previewUrl: "https://k-shop.apps.example",
       stagingUrl: "https://k-shop--staging.apps.example",
+    });
+  });
+
+  it("puts pre-#91 offline copies back online even when older images omit security headers", async () => {
+    const { config } = setup();
+    const { project } = await newBuild();
+    await transition(db, project.id, ["building"], { status: "stopped", host: "k-legacy" });
+    const activities = createActivities(deps, {
+      ...config,
+      fetch: async () => new Response("ok"),
+    });
+
+    await new MockActivityEnvironment().run(activities.startDeployment, project.id);
+
+    const [row] = await db.select().from(projects).where(eq(projects.id, project.id));
+    expect(row).toMatchObject({
+      status: "live",
+      previewUrl: "https://k-legacy.apps.example",
+      stagingUrl: "https://k-legacy--staging.apps.example",
     });
   });
 

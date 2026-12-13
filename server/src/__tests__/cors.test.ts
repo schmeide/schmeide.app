@@ -37,6 +37,9 @@ describe("a hosted API on another origin", () => {
     expect(response.headers["access-control-allow-credentials"]).toBe("true");
     // Nothing caches an answer, so one origin's answer is never handed to another.
     expect(response.headers["cache-control"]).toBe("no-store");
+    // The platform's own API refuses to be framed by any site.
+    expect(response.headers["x-frame-options"]).toBe("DENY");
+    expect(response.headers["content-security-policy"]).toBe("frame-ancestors 'none'");
   });
 
   it("gives no other origin leave to read its answers", async () => {

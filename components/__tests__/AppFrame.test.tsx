@@ -25,6 +25,8 @@ describe("AppFrame", () => {
     expect(toggle()).not.toBeChecked();
     expect(notice()).toBeNull();
     expect(frame()).toHaveAttribute("src", URL);
+    expect(frame()).toHaveAttribute("sandbox", "allow-scripts allow-same-origin allow-forms");
+    expect(frame()).toHaveAttribute("referrerpolicy", "no-referrer");
   });
 
   it("with reloading off, says a new version is ready instead of reloading, until it is reloaded", async () => {

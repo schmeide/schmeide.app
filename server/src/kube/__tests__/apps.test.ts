@@ -202,10 +202,27 @@ describe("appObjects", () => {
       });
   });
 
-  it("points nginx at the api in the same pod", () => {
+  it("points nginx at the api in the same pod and restricts framing to schmeide.app by default", () => {
     expect(pod.containers[0].env).toEqual([
       { name: "API_UPSTREAM", value: "http://127.0.0.1:3000" },
+      { name: "FRAME_ANCESTORS", value: "https://schmeide.app" },
     ]);
+  });
+
+  it("forwards a configured frame-ancestors list to nginx on both copies", () => {
+    for (const copy of ["production", "staging"] as const) {
+      const { spec } = byKind(
+        appObjects({
+          ...app,
+          copy,
+          frameAncestors: "https://schmeide.app http://localhost:5173",
+        })
+      ).Deployment as DeploymentShape;
+      expect(spec.template.spec.containers[0].env).toEqual([
+        { name: "API_UPSTREAM", value: "http://127.0.0.1:3000" },
+        { name: "FRAME_ANCESTORS", value: "https://schmeide.app http://localhost:5173" },
+      ]);
+    }
   });
 
   it("meets the restricted pod security level with only /tmp and nginx's conf.d writable", () => {
