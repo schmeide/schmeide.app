@@ -21,7 +21,9 @@ import { createInsertSchema, createSelectSchema } from "drizzle-zod";
 import { z } from "zod";
 import { VERDICTS, type AcceptancePlan } from "../services/acceptance.ts";
 import { DESIGN_CHOOSERS, type DesignBrief } from "../services/designBrief.ts";
+import type { BuildEstimate } from "../services/estimate.ts";
 import type { PendingAnswerChange } from "../services/interviewReconcile.ts";
+import type { SpecSections } from "../services/spec.ts";
 
 // Tables are the single source: validation and API types derive from them.
 
@@ -81,6 +83,9 @@ export const projects = pgTable(
     need: text("need").notNull().default(""),
     features: text("features").notNull().default(""),
     spec: text("spec"),
+    // Structured spec sections matching the plan, each line linked to its plan item (#81).
+    // Kept in sync with `spec` markdown; null until a spec is generated.
+    specSections: jsonb("spec_sections").$type<SpecSections | null>(),
     // Null unless the last spec run failed; cleared when a run starts or writes the spec.
     specError: varchar("spec_error", { length: 32 }).$type<SpecFailure>(),
     webPort: integer("web_port").notNull().unique(),
@@ -173,6 +178,8 @@ export const builds = pgTable(
     // A `change` build started by "Bring this change back" (#231): the version number whose
     // request and diff against its parent are passed to the builder as read-only reference.
     fromVersion: integer("from_version"),
+    // Cost and time estimate computed when the build was created (#81), for comparing with actuals.
+    estimate: jsonb("estimate").$type<BuildEstimate | null>(),
     byUserId: text("by_user_id").references(() => users.id, { onDelete: "set null" }),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
@@ -584,6 +591,11 @@ export const changeRequestSchema = createInsertSchema(builds, {
 })
   .pick({ request: true })
   .extend({ id: projectId, fileIds: z.array(fileId).max(MAX_ATTACHED_FILES).optional() });
+
+export const estimateChangeSchema = z.object({
+  id: projectId,
+  request: z.string().trim().min(1).max(5000),
+});
 
 const buildId = createSelectSchema(builds).shape.id;
 

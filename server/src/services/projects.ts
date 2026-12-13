@@ -62,7 +62,9 @@ import {
 } from "./builds.ts";
 import { assertActive, businessSuspended } from "./businesses.ts";
 import { BUILDS_OFF, ConflictError, NotFoundError } from "./errors.ts";
+import { estimateChangeRequest, estimateInitialBuild, type BuildEstimate } from "./estimate.ts";
 import { copyOf } from "./resources.ts";
+import { parseSpecSections, type SpecSections } from "./spec.ts";
 import {
   changesOnBranch,
   commitLineOf,
@@ -411,6 +413,12 @@ export const getProject = async (
   workingVersion: number | null;
   // Live versions that putting the version being worked on live would leave out (#231).
   leftOut: readonly LeftOutVersion[];
+  // Structured spec sections matching the plan, each line linked to its plan item (#81).
+  specSections: SpecSections | null;
+  // Why the last spec run failed (#37, #81); mirrors `project.specError`.
+  specError: Project["specError"];
+  // Cost and time estimate for the next initial build while the spec is ready to review (#81).
+  estimate: BuildEstimate | null;
 }> => {
   const project = await findProject(db, id);
   const [latestBuild] = await db
@@ -462,6 +470,22 @@ export const getProject = async (
   const versions = await numberedVersions(db, id);
   const versionOf = (commit: string | null) =>
     commit === null ? null : (versions.find((row) => row.commit === commit)?.version ?? null);
+  const specSections =
+    project.specSections ??
+    (project.spec !== null
+      ? parseSpecSections(
+          project.spec,
+          await db
+            .select()
+            .from(planItems)
+            .where(eq(planItems.projectId, id))
+            .orderBy(asc(planItems.id))
+        )
+      : null);
+  const estimate =
+    project.status === "spec_ready"
+      ? await estimateInitialBuild(db, project.spec, specSections)
+      : null;
   return {
     project,
     latestBuild: latestBuild ?? null,
@@ -476,6 +500,9 @@ export const getProject = async (
     liveVersion: versionOf(project.productionCommit),
     workingVersion: versionOf(project.stagingCommit),
     leftOut: leftOutByPromote(versions, project.productionCommit, project.stagingCommit),
+    specSections,
+    specError: project.specError,
+    estimate,
   };
 };
 
@@ -507,6 +534,7 @@ export const setFeatures = (
     status: "draft",
     features: input.features,
     spec: null,
+    specSections: null,
   });
 
 export const generateSpec = async (
@@ -588,14 +616,20 @@ const startBuild = async (
   request: (project: Project) => string,
   values: Pick<
     typeof builds.$inferInsert,
-    "commit" | "byUserId" | "fromCopyId" | "fromVersion"
+    "commit" | "byUserId" | "fromCopyId" | "fromVersion" | "estimate"
   > = {}
 ): Promise<{ project: Project; build: Build }> => {
   // ponytail: builds of different projects run side by side on one worker; a task queue per tenant in production
   const project = await transition(tx, id, from, { status: "building" });
+  const estimate =
+    values.estimate !== undefined
+      ? values.estimate
+      : kind === "initial"
+        ? await estimateInitialBuild(tx, project.spec, project.specSections)
+        : null;
   const [build] = await tx
     .insert(builds)
-    .values({ projectId: id, kind, request: request(project), ...values })
+    .values({ projectId: id, kind, request: request(project), ...values, estimate })
     .returning();
   await startWorkflow(deps, tx, project, build);
   return { project, build };
@@ -623,19 +657,29 @@ const startOrQueue = async (
   kind: Build["kind"],
   request: string,
   byUserId: string | null = null,
-  fromVersion: number | null = null
+  fromVersion: number | null = null,
+  estimate: BuildEstimate | null = null
 ): Promise<{ project: Project; build: Build }> => {
   assertBuildsOn(deps);
   if (project.status === "building" || (await hasRunningBuild(tx, project.id))) {
     const [build] = await tx
       .insert(builds)
-      .values({ projectId: project.id, kind, request, status: "queued", byUserId, fromVersion })
+      .values({
+        projectId: project.id,
+        kind,
+        request,
+        status: "queued",
+        byUserId,
+        fromVersion,
+        estimate,
+      })
       .returning();
     return { project, build };
   }
   return startBuild(deps, tx, project.id, ["live", "failed", "stopped"], kind, () => request, {
     byUserId,
     fromVersion,
+    estimate,
   });
 };
 
@@ -663,7 +707,17 @@ export const requestChange = (
       : [];
     const unknown = fileIds.find((fileId) => !attached.some(({ id }) => id === fileId));
     if (unknown !== undefined) throw new NotFoundError(`File ${unknown} not found`);
-    const started = await startOrQueue(deps, tx, project, "change", input.request, input.byUserId);
+    const estimate = await estimateChangeRequest(tx, input.request);
+    const started = await startOrQueue(
+      deps,
+      tx,
+      project,
+      "change",
+      input.request,
+      input.byUserId,
+      null,
+      estimate
+    );
     if (attached.length) {
       await tx
         .insert(buildFiles)

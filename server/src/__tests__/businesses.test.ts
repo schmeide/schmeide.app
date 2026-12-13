@@ -100,6 +100,7 @@ const everyCall = (id: number, buildId: number): Readonly<Record<string, unknown
   "projects.checks": { id },
   "projects.acceptance": { id },
   "projects.requestChange": { id, request: "Take over" },
+  "projects.estimateChange": { id, request: "Add a filter" },
   "projects.setSite": { id, title: "Taken over" },
   "projects.promote": { id },
   "projects.discard": { id },

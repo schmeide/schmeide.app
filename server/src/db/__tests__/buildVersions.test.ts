@@ -7,7 +7,7 @@ import { eq, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, describe, expect, it } from "vitest";
 import { createDb } from "../client.ts";
-import { builds, projects, tenants } from "../schema.ts";
+import { builds } from "../schema.ts";
 
 const drizzle = fileURLToPath(new URL("../../../drizzle", import.meta.url));
 const name = `versions_${randomUUID().replaceAll("-", "")}`;
@@ -48,16 +48,20 @@ describe("build version backfill", () => {
   it("numbers passed builds that have their own commit, skipping failed, queued, and copies", async () => {
     await admin.execute(sql.raw(`CREATE DATABASE "${name}"`));
     await migrate(empty, { migrationsFolder: migrationsBeforeVersions() });
-    const [tenant] = await empty.insert(tenants).values({ slug: "acme", name: "Acme" }).returning();
-    const [project] = await empty
-      .insert(projects)
-      .values({ tenantId: tenant.id, slug: "notes", name: "Notes", webPort: 8100 })
-      .returning();
-    const [other] = await empty
-      .insert(projects)
-      .values({ tenantId: tenant.id, slug: "tasks", name: "Tasks", webPort: 8101 })
-      .returning();
-    // Raw SQL: these rows predate the version columns, which 0032 adds.
+    // Raw SQL: these rows predate columns added in 0032 and later migrations.
+    const [tenant] = (
+      await empty.execute<{ id: number }>(
+        sql`insert into tenants (slug, name) values ('acme', 'Acme') returning id`
+      )
+    ).rows;
+    const insertProject = async (slug: string, projectName: string, webPort: number) =>
+      (
+        await empty.execute<{ id: number }>(
+          sql`insert into projects (tenant_id, slug, name, web_port) values (${tenant.id}, ${slug}, ${projectName}, ${webPort}) returning id`
+        )
+      ).rows[0];
+    const project = await insertProject("notes", "Notes", 8100);
+    const other = await insertProject("tasks", "Tasks", 8101);
     const insertBuild = (projectId: number, kind: string, status: string, commit: string | null) =>
       empty.execute(
         sql`insert into builds (project_id, kind, request, status, commit) values (${projectId}, ${kind}, 'x', ${status}, ${commit})`

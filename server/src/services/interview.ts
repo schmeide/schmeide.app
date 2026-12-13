@@ -39,6 +39,12 @@ import {
   type ReconcileContext,
 } from "./interviewReconcile.ts";
 import { findProject, statusWord, transition } from "./projects.ts";
+import {
+  applyPlanItemToSpec,
+  hasDayOneSpecLines,
+  renderSpecMarkdown,
+  type PlanItemSpecChange,
+} from "./spec.ts";
 
 // After this many questions the interview ends whatever the model says, so it cannot run on. The
 // person picks the depth: a quick sketch of about five minutes, or the thorough interview of about
@@ -231,7 +237,36 @@ export const editableProject = async (db: Db, id: number): Promise<Project> => {
 export const planChanged = async (db: Db, id: number): Promise<Project> => {
   await db.delete(readBacks).where(eq(readBacks.projectId, id));
   await db.update(interviews).set({ pendingChange: null }).where(eq(interviews.projectId, id));
-  return transition(db, id, EDITABLE, { status: "draft", spec: null });
+  return transition(db, id, EDITABLE, { status: "draft", spec: null, specSections: null });
+};
+
+// When a single plan item changes on a `spec_ready` project that has structured `specSections`,
+// update only the affected section(s) in place rather than throwing the whole spec away (#81).
+// Falls back to `planChanged` when there is no structured spec or no day-one lines remain.
+const syncSpecForPlanItem = async (
+  tx: Db,
+  project: Project,
+  change: PlanItemSpecChange
+): Promise<void> => {
+  if (project.status === "spec_ready" && project.specSections !== null) {
+    const next = applyPlanItemToSpec(project.specSections, change);
+    if (hasDayOneSpecLines(next.sections)) {
+      await tx.delete(readBacks).where(eq(readBacks.projectId, project.id));
+      await tx
+        .update(interviews)
+        .set({ pendingChange: null })
+        .where(eq(interviews.projectId, project.id));
+      await tx
+        .update(projects)
+        .set({
+          spec: renderSpecMarkdown(next.sections),
+          specSections: next.sections,
+        })
+        .where(eq(projects.id, project.id));
+      return;
+    }
+  }
+  await planChanged(tx, project.id);
 };
 
 export const planItemsOf = (db: Db, projectId: number): Promise<readonly PlanItem[]> =>
@@ -806,7 +841,7 @@ export const addPlanItem = (
 ): Promise<PlanItem> =>
   db.transaction(async (transaction) => {
     const tx = transaction as unknown as Db;
-    await planChanged(tx, input.id);
+    const project = await editableProject(tx, input.id);
     const [item] = await tx
       .insert(planItems)
       .values({
@@ -817,6 +852,7 @@ export const addPlanItem = (
         source: "you",
       })
       .returning();
+    await syncSpecForPlanItem(tx, project, { kind: "add", item });
     return item;
   });
 
@@ -832,6 +868,12 @@ export const updatePlanItem = (
 ): Promise<PlanItem> =>
   db.transaction(async (transaction) => {
     const tx = transaction as unknown as Db;
+    const project = await editableProject(tx, input.id);
+    const [before] = await tx
+      .select()
+      .from(planItems)
+      .where(and(eq(planItems.id, input.itemId), eq(planItems.projectId, input.id)));
+    if (!before) throw new NotFoundError(`Plan item ${input.itemId} not found`);
     const [item] = await tx
       .update(planItems)
       .set({
@@ -842,8 +884,7 @@ export const updatePlanItem = (
       })
       .where(and(eq(planItems.id, input.itemId), eq(planItems.projectId, input.id)))
       .returning();
-    if (!item) throw new NotFoundError(`Plan item ${input.itemId} not found`);
-    await planChanged(tx, input.id);
+    await syncSpecForPlanItem(tx, project, { kind: "update", before, after: item });
     return item;
   });
 
@@ -853,12 +894,13 @@ export const removePlanItem = (
 ): Promise<PlanItem> =>
   db.transaction(async (transaction) => {
     const tx = transaction as unknown as Db;
+    const project = await editableProject(tx, input.id);
     const [item] = await tx
       .delete(planItems)
       .where(and(eq(planItems.id, input.itemId), eq(planItems.projectId, input.id)))
       .returning();
     if (!item) throw new NotFoundError(`Plan item ${input.itemId} not found`);
-    await planChanged(tx, input.id);
+    await syncSpecForPlanItem(tx, project, { kind: "remove", item });
     return item;
   });
 

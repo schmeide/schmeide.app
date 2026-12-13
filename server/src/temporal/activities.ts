@@ -136,7 +136,8 @@ import {
   type Audit,
 } from "../services/packageChecks.ts";
 import { THEMES } from "../services/designStyles.ts";
-import { planBrief, planItemsOf } from "../services/interview.ts";
+import { planItemsOf } from "../services/interview.ts";
+import { parseStructuredSpec, planBriefWithIds } from "../services/spec.ts";
 import {
   NARROWEST_PHONE_PX,
   builtApp,
@@ -537,7 +538,7 @@ export const specFailure = (error: unknown): SpecFailure => {
   return "unknown";
 };
 
-const SPEC_FORMAT = `Write a short plain-language spec for it in markdown with exactly three sections: "## Features", "## Screens", and "## Data it stores". Use short bullet points a non-technical reader understands. No code, no technology names, no title. Reply with only the markdown.`;
+const SPEC_FORMAT = `Write a short plain-language spec as a JSON object with exactly five keys: "whoUsesIt", "whatItDoes", "screens", "whatItKeeps", and "later". Each key holds an array of objects with { "text": string, "planItemId": number | null }. Use short sentences a non-technical reader understands; no code, no technology names. When a line comes from a tagged plan item like "[#12]", set "planItemId" to 12; otherwise set "planItemId" to null. Reply with only the JSON object.`;
 
 // A project is described by typed requests, by the plan from the interview, or by both. With a
 // plan, the plan leads and the typed requests are added to it.
@@ -547,7 +548,7 @@ export const specPrompt = (features: string, plan: string): string =>
 
 ${plan}
 ${features.trim() ? `\nThey also asked for these, in their own words, one per line:\n\n${features.trim()}\n` : ""}
-${SPEC_FORMAT} Leave out everything listed as wanted later.`
+${SPEC_FORMAT} Leave out everything listed as wanted later. Put those items only in the "later" array.`
     : `A non-technical customer wants a small web app with these features, one per line:
 
 ${features}
@@ -2793,14 +2794,15 @@ export const createActivities = (
   return {
     async generateSpec(projectId: number): Promise<void> {
       const project = await findProject(db, projectId);
+      const items = await planItemsOf(db, projectId);
       const prompt = specPrompt(
         [project.need.trim(), project.features.trim()].filter(Boolean).join("\n"),
-        planBrief(await planItemsOf(db, projectId))
+        planBriefWithIds(items)
       );
       await mkdir(config.dataDir, { recursive: true });
       try {
         await refuseIfSuspended(project);
-        const spec = config.agentCmd
+        const raw = config.agentCmd
           ? await runAgentCmd(project, "spec", prompt, config.dataDir)
           : await withHeartbeat(async (signal) => {
               const abortController = new AbortController();
@@ -2827,10 +2829,11 @@ export const createActivities = (
                   const said = message.subtype === "success" ? `: ${message.result}` : "";
                   throw new Error(`Spec generation failed: ${message.subtype}${said}`);
                 }
-                return message.result.replace(/^```(?:markdown)?\n|\n```\s*$/g, "").trim();
+                return message.result.trim();
               }
               throw new Error("Claude ended without a result");
             });
+        const { spec, sections } = parseStructuredSpec(raw, items);
         // The checks the spec will be held to, written now so the owner reads them under each
         // feature before approving (#357). Soft: a spec whose checks cannot be written is ready
         // without them, and its first build writes them.
@@ -2841,6 +2844,7 @@ export const createActivities = (
         await transition(db, projectId, ["spec_generating"], {
           status: "spec_ready",
           spec,
+          specSections: sections,
           specError: null,
         });
       } catch (error) {

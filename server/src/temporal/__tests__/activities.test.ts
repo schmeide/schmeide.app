@@ -1048,6 +1048,50 @@ describe("why a spec run failed", () => {
     await new MockActivityEnvironment().run(activities.generateSpec, project.id);
     expect(await after(project.id)).toMatchObject({ status: "spec_ready", specError: null });
   });
+
+  it("persists structured specSections and synced markdown when the model returns JSON", async () => {
+    const { config } = setup();
+    const project = await generating();
+    const structured = JSON.stringify({
+      whoUsesIt: [{ text: "Only the bakery owner", planItemId: null }],
+      whatItDoes: [{ text: "Log daily pastry orders", planItemId: null }],
+      screens: [{ text: "Orders board", planItemId: null }],
+      whatItKeeps: [{ text: "Customer name and pickup time", planItemId: null }],
+      later: [{ text: "Online card checkout", planItemId: null }],
+    });
+    const jsonQuery = (() =>
+      (async function* (): AsyncGenerator<SDKMessage> {
+        yield {
+          type: "result",
+          subtype: "success",
+          is_error: false,
+          duration_ms: 800,
+          num_turns: 1,
+          total_cost_usd: 0.01,
+          session_id: "session-spec",
+          result: structured,
+          permission_denials: [],
+          modelUsage: {},
+        } as unknown as SDKMessage;
+      })()) as unknown as Query;
+    const activities = createActivities(deps, config, jsonQuery);
+
+    await new MockActivityEnvironment().run(activities.generateSpec, project.id);
+
+    const saved = await after(project.id);
+    expect(saved.status).toBe("spec_ready");
+    expect(saved.specError).toBeNull();
+    expect(saved.specSections).toEqual({
+      whoUsesIt: [{ text: "Only the bakery owner", planItemId: null }],
+      whatItDoes: [{ text: "Log daily pastry orders", planItemId: null }],
+      screens: [{ text: "Orders board", planItemId: null }],
+      whatItKeeps: [{ text: "Customer name and pickup time", planItemId: null }],
+      later: [{ text: "Online card checkout", planItemId: null }],
+    });
+    expect(saved.spec).toContain("## Who uses it\n- Only the bakery owner");
+    expect(saved.spec).toContain("## What it does\n- Log daily pastry orders");
+    expect(saved.spec).not.toContain("Online card checkout");
+  });
 });
 
 describe("a suspended business", () => {

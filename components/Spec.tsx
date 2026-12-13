@@ -14,17 +14,19 @@ const inline = (text: string) =>
     .split(/\*\*(.+?)\*\*/)
     .map((part, index) => (index % 2 ? <strong key={index}>{part}</strong> : part));
 
-// The list under the "Features" heading, which the checks are written one entry per item for.
+// The list under the "Features" / "What it does" heading, which the checks are written one entry per item for.
+const FEATURES_HEADINGS = new Set(["features", "what it does"]);
+
 const featuresList = (blocks: readonly Block[]): number =>
-  blocks.findIndex(
-    (block, index) =>
-      block.kind === "list" &&
-      [...blocks.slice(0, index)]
-        .reverse()
-        .find((before) => before.kind === "heading")
-        ?.text.trim()
-        .toLowerCase() === "features"
-  );
+  blocks.findIndex((block, index) => {
+    if (block.kind !== "list") return false;
+    const heading = [...blocks.slice(0, index)]
+      .reverse()
+      .find((before) => before.kind === "heading")
+      ?.text.trim()
+      .toLowerCase();
+    return heading !== undefined && FEATURES_HEADINGS.has(heading);
+  });
 
 // A feature's acceptance checks, folded away under "How we will know it works".
 function HowWeWillKnow({ feature }: { readonly feature: PlannedFeature }) {
