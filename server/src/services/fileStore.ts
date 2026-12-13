@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BLOB_CONTAINERS, type BlobClient } from "./blobStore.ts";
 
@@ -11,6 +11,8 @@ export type FileStore = {
   readonly get: (key: FileKey) => Promise<Buffer>;
   readonly remove: (key: FileKey) => Promise<void>;
   readonly removeProject: (key: ProjectKey) => Promise<void>;
+  // Lists `files/<tenantId>/<projectId>` prefixes present in storage, for orphan reconciliation.
+  readonly listPrefixes?: () => Promise<readonly string[]>;
   // Present on blob-backed stores: mints a short-lived read-only SAS URL for a build pod.
   readonly readUrl?: (key: FileKey, ttlSeconds: number) => Promise<string>;
 };
@@ -31,13 +33,23 @@ export const createBlobFileStore = (
   removeProject: async (key) => {
     await client.removePrefix(container, projectBlobPrefix(key));
   },
+  listPrefixes: async () => {
+    const entries = await client.list(container);
+    const prefixes = new Set<string>();
+    for (const entry of entries) {
+      const match = /^([1-9]\d*)\/([1-9]\d*)\//.exec(entry.name);
+      if (match) prefixes.add(`files/${match[1]}/${match[2]}`);
+    }
+    return [...prefixes];
+  },
   readUrl: (key, ttlSeconds) =>
     client.sasUrl(container, fileBlobName(key), { permissions: "r", ttlSeconds }),
 });
 
 export const createLocalFileStore = (dataDir: string): FileStore => {
+  const filesRoot = join(dataDir, "files");
   const projectDir = ({ tenantId, projectId }: ProjectKey) =>
-    join(dataDir, "files", String(Math.trunc(tenantId)), String(Math.trunc(projectId)));
+    join(filesRoot, String(Math.trunc(tenantId)), String(Math.trunc(projectId)));
   const pathOf = (key: FileKey) => join(projectDir(key), String(Math.trunc(key.fileId)));
   return {
     put: async (key, bytes) => {
@@ -53,5 +65,20 @@ export const createLocalFileStore = (dataDir: string): FileStore => {
     get: (key) => readFile(pathOf(key)),
     remove: (key) => rm(pathOf(key), { force: true }),
     removeProject: (key) => rm(projectDir(key), { recursive: true, force: true }),
+    listPrefixes: async () => {
+      const tenantDirs = await readdir(filesRoot, { withFileTypes: true }).catch(() => []);
+      const prefixes: string[] = [];
+      for (const tenantEntry of tenantDirs) {
+        if (!tenantEntry.isDirectory() || !/^[1-9]\d*$/.test(tenantEntry.name)) continue;
+        const projectDirs = await readdir(join(filesRoot, tenantEntry.name), {
+          withFileTypes: true,
+        }).catch(() => []);
+        for (const projectEntry of projectDirs) {
+          if (!projectEntry.isDirectory() || !/^[1-9]\d*$/.test(projectEntry.name)) continue;
+          prefixes.push(`files/${tenantEntry.name}/${projectEntry.name}`);
+        }
+      }
+      return prefixes;
+    },
   };
 };

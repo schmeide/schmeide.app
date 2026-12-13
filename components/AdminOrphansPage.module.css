@@ -1,0 +1,106 @@
+.intro {
+  max-width: var(--prose-width);
+  font-size: var(--text-lead);
+  color: var(--color-muted);
+}
+
+.policy {
+  max-width: var(--prose-width);
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-m);
+  margin: var(--space-m) 0 var(--space-l);
+}
+
+.summary {
+  margin: 0;
+  font-weight: 600;
+}
+
+.scanResult {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+
+.controls {
+  margin: var(--space-l) 0;
+}
+
+.controlsHint {
+  margin: var(--space-xs) 0 var(--space-m);
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+
+.toggles {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  gap: var(--space-s);
+}
+
+.toggleCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-m);
+  padding: var(--space-m);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+
+.toggleLabel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-s);
+  min-width: 0;
+  cursor: pointer;
+}
+
+.checkbox {
+  width: 1.25rem;
+  height: 1.25rem;
+  min-height: 1.25rem;
+  padding: 0;
+  flex: 0 0 auto;
+  accent-color: var(--color-accent);
+  cursor: pointer;
+}
+
+.badge {
+  flex: 0 0 auto;
+  padding: var(--space-xs) var(--space-s);
+  border-radius: var(--radius-badge);
+  font-size: var(--text-label);
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--color-inset);
+  color: var(--color-muted);
+}
+
+.badgeOn {
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+}
+
+.code {
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+  word-break: break-all;
+}
+
+.number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

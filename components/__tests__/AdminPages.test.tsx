@@ -18,13 +18,14 @@ import { AdminAdminsPage } from "../AdminAdminsPage";
 import { AdminAuditPage } from "../AdminAuditPage";
 import { AdminBusinessPage } from "../AdminBusinessPage";
 import { AdminBusinessesPage } from "../AdminBusinessesPage";
+import { AdminOrphansPage } from "../AdminOrphansPage";
 import { AdminPage } from "../AdminPage";
 import { AdminPeoplePage } from "../AdminPeoplePage";
 import { AdminProjectsPage } from "../AdminProjectsPage";
 import { AdminReviewPage } from "../AdminReviewPage";
 import { AdminUsagePage } from "../AdminUsagePage";
 import { ViewAsForm } from "../ViewAsForm";
-import { ApiFailure, renderWithApi, type Call } from "./fakeApi";
+import { anOrphanList, ApiFailure, renderWithApi, type Call } from "./fakeApi";
 
 const admin: Session = {
   person: { name: "Grace", email: "grace@example.com", role: "admin" },
@@ -76,6 +77,7 @@ describe("AdminPage", () => {
       [copy.routes.adminUsage, "/admin/usage"],
       [copy.routes.adminAudit, "/admin/audit"],
       [copy.routes.adminReview, "/admin/review"],
+      [copy.routes.adminOrphans, "/admin/orphans"],
     ]);
     expect(
       screen.getAllByRole("link").filter((link) => link.getAttribute("href") === "/admin/view-as")
@@ -1387,5 +1389,131 @@ describe("AdminReviewPage", () => {
     );
     expect(await screen.findByRole("alert")).toHaveTextContent(copy.errors.notFound);
     expect(screen.queryByRole("article")).toBeNull();
+  });
+});
+
+describe("AdminOrphansPage", () => {
+  it("says when no orphaned cloud resources are detected", async () => {
+    renderWithApi(<AdminOrphansPage />, { "admin.orphans.list": () => anOrphanList() }, admin);
+    expect(await screen.findByText(copy.orphans.empty)).toBeInTheDocument();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("lists detected orphans with age, runs seen, and total estimated monthly cost", async () => {
+    const firstSeen = new Date("2026-12-01T00:00:00Z");
+    const lastSeen = new Date("2026-12-09T00:00:00Z");
+    renderWithApi(
+      <AdminOrphansPage />,
+      {
+        "admin.orphans.list": () =>
+          anOrphanList({
+            totalEstimatedMonthlyUsd: 5.0,
+            orphans: [
+              {
+                id: 1,
+                kind: "kube_app",
+                identifier: "tenant-42/app-99",
+                estimatedMonthlyUsd: 4,
+                firstSeenAt: firstSeen,
+                lastSeenAt: lastSeen,
+                seenCount: 3,
+                ageDays: 8,
+                eligibleForDeletion: false,
+              },
+              {
+                id: 2,
+                kind: "app_database",
+                identifier: "app_99",
+                estimatedMonthlyUsd: 1,
+                firstSeenAt: firstSeen,
+                lastSeenAt: lastSeen,
+                seenCount: 3,
+                ageDays: 8,
+                eligibleForDeletion: true,
+              },
+            ],
+            config: [
+              { kind: "kube_namespace", deleteEnabled: false, updatedAt: null },
+              { kind: "kube_app", deleteEnabled: false, updatedAt: null },
+              { kind: "app_database", deleteEnabled: true, updatedAt: lastSeen },
+              { kind: "forgejo_repo", deleteEnabled: false, updatedAt: null },
+              { kind: "acr_repo", deleteEnabled: false, updatedAt: null },
+              { kind: "file_prefix", deleteEnabled: false, updatedAt: null },
+            ],
+          }),
+      },
+      admin
+    );
+
+    expect(await screen.findByText(copy.orphans.summary(2, "$5.00"))).toBeInTheDocument();
+
+    const table = screen.getByRole("table", { name: copy.orphans.caption });
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows.map(cellsOf)).toEqual([
+      [
+        copy.orphans.kinds.kube_app,
+        "tenant-42/app-99",
+        copy.orphans.age(8),
+        "3",
+        "$4.00",
+        copy.orphans.statusReportOnly,
+      ],
+      [
+        copy.orphans.kinds.app_database,
+        "app_99",
+        copy.orphans.age(8),
+        "3",
+        "$1.00",
+        copy.orphans.statusEligible,
+      ],
+    ]);
+  });
+
+  it("toggles per-kind auto-delete and triggers an on-demand scan", async () => {
+    let dbEnabled = false;
+    const calls = renderWithApi(
+      <AdminOrphansPage />,
+      {
+        "admin.orphans.list": () =>
+          anOrphanList({
+            config: [
+              { kind: "kube_namespace", deleteEnabled: false, updatedAt: null },
+              { kind: "kube_app", deleteEnabled: false, updatedAt: null },
+              { kind: "app_database", deleteEnabled: dbEnabled, updatedAt: null },
+              { kind: "forgejo_repo", deleteEnabled: false, updatedAt: null },
+              { kind: "acr_repo", deleteEnabled: false, updatedAt: null },
+              { kind: "file_prefix", deleteEnabled: false, updatedAt: null },
+            ],
+          }),
+        "admin.orphans.setDeleteEnabled": (input) => {
+          dbEnabled = Boolean(input.enabled);
+          return { kind: input.kind, deleteEnabled: dbEnabled };
+        },
+        "admin.orphans.scan": () => ({
+          scannedKinds: ["app_database"],
+          activeCount: 1,
+          deletedCount: 0,
+          deleted: [],
+        }),
+      },
+      admin
+    );
+
+    const dbToggle = await screen.findByRole("checkbox", {
+      name: copy.orphans.kinds.app_database,
+    });
+    expect(dbToggle).not.toBeChecked();
+
+    await userEvent.click(dbToggle);
+    await waitFor(() =>
+      expect(calls.find(({ path }) => path === "admin.orphans.setDeleteEnabled")?.input).toEqual({
+        kind: "app_database",
+        enabled: true,
+      })
+    );
+    await waitFor(() => expect(dbToggle).toBeChecked());
+
+    await userEvent.click(screen.getByRole("button", { name: copy.orphans.scan }));
+    expect(await screen.findByRole("status")).toHaveTextContent(copy.orphans.scanDone(1, 0));
   });
 });

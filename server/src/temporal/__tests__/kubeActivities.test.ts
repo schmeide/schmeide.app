@@ -177,6 +177,7 @@ const fakeForgejo = (root: string) => {
     deleteRepo: async (org: string, repo: string) => {
       deletedRepos.push(`${org}/${repo}`);
     },
+    listRepos: async () => [],
     fileAt: async (org: string, repo: string, ref: string, path: string) => {
       try {
         return git(bare(org, repo), "show", `${ref}:${path}`);
@@ -244,6 +245,7 @@ const fakeHosting = (root: string) => {
     },
     listPods: async () => [],
     podLog: async () => "",
+    list: async () => [],
   } satisfies Cluster;
   const hosting: Hosting = {
     cluster,
@@ -274,6 +276,7 @@ const fakeHosting = (root: string) => {
         dropped.push(name);
         databases.delete(name);
       },
+      list: async () => [...databases.keys()],
       rights: async () => ({ createDb: true, createRole: true, template: true, open: [] }),
     } satisfies AppDatabases,
     domain: "apps.example",

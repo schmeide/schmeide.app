@@ -46,6 +46,7 @@ import { createForgejo } from "./services/forgejo.ts";
 import { createAsker } from "./services/ask.ts";
 import { createInterviewer, createReadBackWriter } from "./services/interviewer.ts";
 import { createUsageAlertChecker } from "./services/metering.ts";
+import { createCloudInventory, ensureOrphanReconcileSchedule } from "./services/orphans.ts";
 import { failOrphanedBuilds } from "./services/projects.ts";
 import { createResourceReader } from "./services/resources.ts";
 import { sweepExpired } from "./services/retention.ts";
@@ -279,7 +280,16 @@ const startWorker = async () => {
     ),
   });
   await failOrphanedBuilds(deps);
-  if (runner) console.log(`Swept ${await sweepLeftoverRuns(db, runner)} leftover build Jobs.`);
+  if (runner) {
+    console.log(`Swept ${await sweepLeftoverRuns(db, runner)} leftover build Jobs.`);
+    const status = await ensureOrphanReconcileSchedule(client.schedule, taskQueue).catch(
+      (error: unknown) => {
+        console.error("Failed to register orphan reconcile schedule:", error);
+        return undefined;
+      }
+    );
+    if (status) console.log(`Orphan reconcile schedule: ${status}.`);
+  }
   // On the worker, which keeps the build logs: at start and each day after (services/retention.ts).
   const sweep = () =>
     sweepExpired(
@@ -321,6 +331,13 @@ const startApi = (authConfig: AuthConfig) => {
       resources: createResourceReader(config.dataDir),
       dataDir: config.dataDir,
       forgejo: apiForgejo,
+      orphanInventory: createCloudInventory({
+        cluster: runner?.hosting.cluster,
+        databases: runner?.hosting.databases,
+        forgejo: apiForgejo,
+        acr: runner?.hosting.acr,
+        files: fileStore,
+      }),
       auth: createAuth(db, authConfig),
       providers,
       designTeam: config.designTeam,

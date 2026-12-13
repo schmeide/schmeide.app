@@ -116,6 +116,18 @@ export const createAppDatabases = (provisionerUrl: string) => {
         if (options.role) await client.query(`DROP ROLE IF EXISTS ${role}`);
       }),
 
+    // Every non-template database and login role name on the server, for orphan reconciliation.
+    list: (): Promise<readonly string[]> =>
+      session(async (client) => {
+        const dbs = await client.query<{ readonly name: string }>(
+          "SELECT datname AS name FROM pg_database WHERE NOT datistemplate"
+        );
+        const roles = await client.query<{ readonly name: string }>(
+          "SELECT rolname AS name FROM pg_roles WHERE rolcanlogin"
+        );
+        return [...new Set([...dbs.rows.map((r) => r.name), ...roles.rows.map((r) => r.name)])];
+      }),
+
     // For the startup check: the provisioner can sign in, may create both, and has the template.
     // It closes its own databases to PUBLIC again, in case a CREATE DATABASE ended before its
     // REVOKE, and `open` names the platform and app databases PUBLIC may still connect to.

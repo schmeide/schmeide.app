@@ -73,6 +73,10 @@ const { reviewDesign } = proxyActivities<Activities>({
   ...longRunning,
   startToCloseTimeout: "30 minutes",
 });
+const { reconcileOrphans } = proxyActivities<Activities>({
+  startToCloseTimeout: "15 minutes",
+  retry: { maximumAttempts: 2 },
+});
 
 // Fix-up rounds after the first independent check run fails.
 export const MAX_FIX_ATTEMPTS = 3;
@@ -234,4 +238,8 @@ export async function restartWorkflow(projectId: number): Promise<void> {
 
 export async function deleteWorkflow(projectId: number): Promise<void> {
   await removeProject(projectId);
+}
+
+export async function reconcileOrphansWorkflow(): Promise<void> {
+  await reconcileOrphans();
 }

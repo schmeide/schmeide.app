@@ -95,6 +95,7 @@ import { appDatabaseUrl, copyPassword, type AppDatabases } from "../services/app
 import { createLocalLogStore, type LogStore, type SessionStore } from "../services/blobStore.ts";
 import { createLocalFileStore, type FileStore } from "../services/fileStore.ts";
 import { deployKeyPair, orgOf, type Forgejo } from "../services/forgejo.ts";
+import { createCloudInventory, reconcileOrphans } from "../services/orphans.ts";
 import {
   LEAD_JSON_SCHEMA,
   briefIdentity,
@@ -287,7 +288,8 @@ export type KubeRunner = {
 
 export type Hosting = {
   readonly cluster: Cluster;
-  readonly acr: Pick<Acr, "build" | "deleteImages" | "armToken">;
+  readonly acr: Pick<Acr, "build" | "deleteImages" | "armToken"> &
+    Partial<Pick<Acr, "listRepos" | "deleteRepo">>;
   readonly databases: AppDatabases;
   // The apps domain, such as apps.schmeide.com.
   readonly domain: string;
@@ -3967,6 +3969,17 @@ export const createActivities = (
       await store.removeProject({ tenantId: project.tenantId, projectId });
       await removeProjectFiles(db, config.dataDir, project);
       await deleteProjectRows(db, projectId);
+    },
+
+    async reconcileOrphans() {
+      const inventory = createCloudInventory({
+        cluster: config.runner?.hosting.cluster,
+        databases: config.runner?.hosting.databases,
+        forgejo: config.runner?.forgejo,
+        acr: config.runner?.hosting.acr,
+        files: store,
+      });
+      return reconcileOrphans(db, inventory);
     },
   };
 };

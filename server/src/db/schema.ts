@@ -1234,3 +1234,50 @@ export const setSpendingLimitsSchema = z.object({
 });
 
 export type TenantSpending = typeof tenantSpending.$inferSelect;
+
+// Cloud resources detected by the daily orphan reconcile sweep that no longer match any live
+// business or project (#337). Each kind starts report-only until an admin opts it into automatic
+// deletion.
+export const ORPHAN_KINDS = [
+  "kube_namespace",
+  "kube_app",
+  "app_database",
+  "forgejo_repo",
+  "acr_repo",
+  "file_prefix",
+] as const;
+export type OrphanKind = (typeof ORPHAN_KINDS)[number];
+export const orphanKind = pgEnum("orphan_kind", ORPHAN_KINDS);
+
+export const cloudOrphans = pgTable(
+  "cloud_orphans",
+  {
+    id: serial("id").primaryKey(),
+    kind: orphanKind("kind").notNull(),
+    identifier: text("identifier").notNull(),
+    estimatedMonthlyUsd: doublePrecision("estimated_monthly_usd").notNull(),
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull(),
+    seenCount: integer("seen_count").notNull().default(1),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  },
+  (table) => [uniqueIndex("cloud_orphans_kind_identifier_idx").on(table.kind, table.identifier)]
+);
+
+export const orphanCleanupConfig = pgTable("orphan_cleanup_config", {
+  kind: orphanKind("kind").primaryKey(),
+  deleteEnabled: boolean("delete_enabled").notNull().default(false),
+  updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+});
+
+export const setOrphanDeleteEnabledSchema = z.object({
+  kind: z.enum(ORPHAN_KINDS),
+  enabled: z.boolean(),
+});
+
+export type CloudOrphan = typeof cloudOrphans.$inferSelect;
+export type OrphanCleanupConfigRow = typeof orphanCleanupConfig.$inferSelect;
