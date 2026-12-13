@@ -293,4 +293,23 @@ describe("writePrivacy", () => {
       await rm(logOnly, { recursive: true, force: true });
     }
   });
+
+  it("uses pre-extracted recordedTables when provided instead of re-parsing migrations", async () => {
+    const dir = await app({});
+    try {
+      await writePrivacy(dir, {
+        ...facts,
+        recordedTables: [
+          { name: "clients", columns: [{ name: "id", dataType: "serial" }] },
+          { name: USAGE_LOG_TABLE, columns: [{ name: "id", dataType: "serial" }] },
+        ],
+      });
+      const page = await readFile(join(dir, "frontend", "public", PRIVACY_FILE), "utf8");
+      expect(page).toContain("<li>clients</li>");
+      expect(page).toContain(`<h2>${PRIVACY_COPY.usage.heading}</h2>`);
+      expect(await readFile(join(dir, "frontend", "index.html"), "utf8")).toContain(PRIVACY_FILE);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });

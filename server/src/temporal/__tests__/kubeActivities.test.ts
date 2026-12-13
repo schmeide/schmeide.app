@@ -23,6 +23,7 @@ import {
   buildAcceptance,
   buildDependencies,
   buildFiles,
+  buildSchemas,
   builds,
   databaseCopies,
   files,
@@ -801,7 +802,18 @@ describe("kubernetes mode", () => {
     const files = `checks-${build.id}-3`;
     const packages = `checks-${build.id}-4`;
     const journeys = `checks-${build.id}-5`;
+    const schema = `checks-${build.id}-6`;
     const { config, kube, forgejo } = setup({
+      [schema]: {
+        lines: [
+          "::schmeide:: passed journeys",
+          "::schmeide:: start schema",
+          "Schmeide's check of the database schema against the app's allowed data found:",
+          "- clients.medical_notes looks like clinical records, diagnoses, prescriptions, or dosing.",
+          "::schmeide:: failed schema 1",
+        ],
+        exit: 0,
+      },
       [journeys]: {
         lines: [
           "::schmeide:: passed packages",
@@ -822,6 +834,9 @@ describe("kubernetes mode", () => {
           "::schmeide:: passed build",
           "::schmeide:: start phones",
           "::schmeide:: passed phones",
+          "::schmeide:: start schema",
+          '::schmeide:: schema tables [{"name":"items","columns":[{"name":"id","dataType":"serial"}]}]',
+          "::schmeide:: passed schema",
         ],
         exit: 0,
       },
@@ -888,6 +903,7 @@ describe("kubernetes mode", () => {
     const unsafe = await env.run(activities.runChecks, build.id, 3);
     const vulnerable = await env.run(activities.runChecks, build.id, 4);
     const rewritten = await env.run(activities.runChecks, build.id, 5);
+    const badSchema = await env.run(activities.runChecks, build.id, 6);
 
     expect(ok).toEqual({ ok: true, output: "" });
     expect(failed).toEqual({ ok: false, output: "$ make test\nFAIL todos.test.ts\n" });
@@ -913,13 +929,24 @@ describe("kubernetes mode", () => {
       output:
         "journeys/ holds the journeys Schmeide's tester wrote, and a build may not change them. Undo these changes and commit:\n- journeys/F1.1.spec.ts was added. Delete it.\n",
     });
-    expect(readOnly).toEqual([true, true, true, true, true, true]);
-    expect(kube.deleted).toEqual([passing, failing, phones, files, packages, journeys]);
+    expect(badSchema).toEqual({
+      ok: false,
+      output:
+        "Schmeide's check of the database schema against the app's allowed data found:\n- clients.medical_notes looks like clinical records, diagnoses, prescriptions, or dosing.\n",
+    });
+    expect(readOnly).toEqual([true, true, true, true, true, true, true]);
+    expect(kube.deleted).toEqual([passing, failing, phones, files, packages, journeys, schema]);
     // Only the passing round records what the build ships, read from staging's lock files.
     expect(
       await db.select().from(buildDependencies).where(eq(buildDependencies.buildId, build.id))
     ).toEqual([
       { buildId: build.id, dir: "frontend", name: "react", version: "19.0.0", license: "MIT" },
+    ]);
+    expect(await db.select().from(buildSchemas).where(eq(buildSchemas.buildId, build.id))).toEqual([
+      expect.objectContaining({
+        buildId: build.id,
+        tables: [{ name: "items", columns: [{ name: "id", dataType: "serial" }] }],
+      }),
     ]);
     expect(await messages(build.id)).toEqual(
       expect.arrayContaining([
@@ -934,6 +961,9 @@ describe("kubernetes mode", () => {
         "The app's packages have a security hole or a license it cannot ship (1 problem)",
         "Checking that the journeys are as the tester left them",
         "The build changed the journeys (1 file)",
+        "Checking that the database keeps only what the spec allows",
+        "The database keeps only what the spec allows",
+        "The database adds information the app may not keep (1 problem)",
       ])
     );
   });

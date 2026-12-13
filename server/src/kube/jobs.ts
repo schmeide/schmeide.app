@@ -1,6 +1,7 @@
 // The Jobs that run a build's agent, its checks, and its journeys in the builds namespace
 // (docs/stage2.md, "Agent runs: a Job per run" and "Checks: a Job per round"). Pure: what to
 // create, never how.
+import type { BuildSchemaTable } from "../services/schemaCheck.ts";
 
 export const BUILDS_NAMESPACE = "schmeide-builds";
 // The builds model key, projected into the builds namespace only.
@@ -115,6 +116,8 @@ export const CHECK_TARGETS = [
   { target: "packages", command: "node /app/server/src/sandbox/packages.ts" },
   // Schmeide's check that the build left journeys/ as the tester wrote it, as on the host.
   { target: "journeys", command: "node /app/server/src/sandbox/journeys.ts" },
+  // Schmeide's check that the app's migrations keep only data allowed by its project tier (#265).
+  { target: "schema", command: "node /app/server/src/sandbox/schema.ts" },
 ] as const;
 export type CheckTarget = (typeof CHECK_TARGETS)[number]["target"];
 
@@ -128,12 +131,40 @@ export const parseChecksMarker = (
   | { readonly step: MarkerStep; readonly target: CheckTarget; readonly code?: number }
   | undefined => {
   const match =
-    /^::schmeide:: (start|passed|failed) (check|test|build|phones|files|packages|journeys)(?: (\d+))?$/.exec(
+    /^::schmeide:: (start|passed|failed) (check|test|build|phones|files|packages|journeys|schema)(?: (\d+))?$/.exec(
       line
     );
   if (!match) return undefined;
   const marked = { step: match[1] as MarkerStep, target: match[2] as CheckTarget };
   return match[3] === undefined ? marked : { ...marked, code: Number(match[3]) };
+};
+
+// The tables and columns sandbox/schema.ts extracted on a passing schema check (#265).
+const SCHEMA_TABLES = `${MARKER} schema tables `;
+export const schemaMarker = (tables: readonly BuildSchemaTable[]): string =>
+  `${SCHEMA_TABLES}${JSON.stringify(tables)}`;
+
+const isSchemaTable = (value: unknown): value is BuildSchemaTable => {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as Record<string, unknown>;
+  if (typeof candidate.name !== "string" || !Array.isArray(candidate.columns)) return false;
+  return candidate.columns.every(
+    (col) =>
+      typeof col === "object" &&
+      col !== null &&
+      typeof (col as Record<string, unknown>).name === "string" &&
+      typeof (col as Record<string, unknown>).dataType === "string"
+  );
+};
+
+export const parseSchemaMarker = (line: string): readonly BuildSchemaTable[] | undefined => {
+  if (!line.startsWith(SCHEMA_TABLES)) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(line.slice(SCHEMA_TABLES.length));
+    return Array.isArray(parsed) && parsed.every(isSchemaTable) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
 };
 
 // Clones the project's staging branch with the run's deploy key, copied where ssh accepts it.
