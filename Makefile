@@ -249,6 +249,12 @@ e2e/injection: node_modules ## Real Claude prompt-injection suite against `make 
 	$(JS_EXEC) run e2e:injection -w server -- $(if $(RUNS),--runs $(RUNS)) \
 		$(if $(FIXTURE),--fixture $(FIXTURE)) $(if $(DRY_RUN),--dry-run)
 
+.PHONY: e2e/isolation
+e2e/isolation: node_modules ## Cross-tenant isolation suite against two throwaway businesses (DRY_RUN=1, DOOR=<id>, KEEP=1)
+	$(JS_EXEC) run e2e:isolation -w server -- $(if $(DRY_RUN),--dry-run) \
+		$(if $(DOOR),--door $(DOOR)) $(if $(KEEP),--keep) \
+		$(if $(KUBE_CONTEXT),--kube-context $(KUBE_CONTEXT))
+
 .PHONY: interview/eval
 interview/eval: node_modules ## Real Claude run of the interview against the scripted owners; writes docs/interview-transcripts (OWNER=plumber, DEPTH=quick, MODEL=opus)
 	$(JS_EXEC) run interview:eval -w server -- --depth $(or $(DEPTH),thorough) \
