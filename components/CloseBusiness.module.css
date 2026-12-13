@@ -1,0 +1,155 @@
+.card {
+  margin-top: var(--space-m);
+  padding: var(--space-gutter);
+  background: var(--color-surface);
+  border-radius: var(--radius-card);
+}
+
+@media (min-width: 640px) {
+  .card {
+    padding: var(--space-l);
+  }
+}
+
+.card h2 {
+  margin-top: 0;
+}
+
+.intro {
+  max-width: var(--prose-width);
+  color: var(--color-muted);
+}
+
+.timeline {
+  display: grid;
+  gap: var(--space-xs);
+  max-width: var(--prose-width);
+  margin: var(--space-m) 0;
+  padding-left: var(--space-gutter);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-s) var(--space-m);
+  margin-top: var(--space-m);
+}
+
+.actions button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.banner {
+  display: grid;
+  gap: var(--space-s);
+  padding: var(--space-m);
+  background: var(--color-warning-bg);
+  border-radius: var(--radius-input);
+  box-shadow: inset 4px 0 0 var(--color-warning);
+  overflow-wrap: anywhere;
+}
+
+.banner h2,
+.banner h3,
+.banner p {
+  margin: 0;
+}
+
+.dates {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  gap: var(--space-s) var(--space-m);
+  margin: var(--space-xs) 0 0;
+}
+
+.dates div {
+  min-width: 0;
+}
+
+.dates dt {
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--color-muted);
+}
+
+.dates dd {
+  margin: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.form {
+  display: grid;
+  gap: var(--space-s);
+  max-width: 34rem;
+  margin-top: var(--space-m);
+  padding: var(--space-m);
+  background: var(--color-inset);
+  border-radius: var(--radius-input);
+}
+
+.form > * {
+  min-width: 0;
+}
+
+.form label {
+  margin-top: var(--space-xs);
+}
+
+.select {
+  width: 100%;
+  min-height: var(--hit-target);
+  padding: 0 var(--space-m);
+  background: var(--color-field);
+  border: 2px solid var(--color-field-border);
+  border-radius: var(--radius-input);
+  color: inherit;
+  font: inherit;
+}
+
+.deleteNow {
+  display: grid;
+  gap: var(--space-s);
+  margin-top: var(--space-l);
+  padding: var(--space-m);
+  background: var(--color-danger-bg);
+  border-radius: var(--radius-input);
+  box-shadow: inset 4px 0 0 var(--color-danger);
+  overflow-wrap: anywhere;
+}
+
+.deleteNow h3,
+.deleteNow p {
+  margin: 0;
+}
+
+.checkboxLabel {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-s);
+  margin-top: var(--space-xs);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.checkbox {
+  width: 1.25rem;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  min-height: 1.25rem;
+  margin-top: 0.2rem;
+  padding: 0;
+  accent-color: var(--color-danger);
+}
+
+.fieldError {
+  margin: 0;
+  padding: 0.75rem var(--space-m);
+  background: var(--color-danger-bg);
+  border-radius: var(--radius-input);
+  box-shadow: inset 4px 0 0 var(--color-danger);
+  color: var(--color-danger);
+  font-size: var(--text-small);
+}

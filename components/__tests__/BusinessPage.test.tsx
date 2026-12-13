@@ -49,6 +49,9 @@ describe("the business page, for an owner", () => {
     expect(screen.getByText(members.alone)).toBeInTheDocument();
     expect(screen.getByText(invitations.none)).toBeInTheDocument();
     expect(screen.getByText(invitations.intro)).toHaveTextContent("does not send email yet");
+    expect(
+      screen.getByRole("heading", { name: copy.businessPage.close.title })
+    ).toBeInTheDocument();
   });
 
   it("saves a new name and country", async () => {
@@ -90,6 +93,7 @@ describe("the business page, for an editor", () => {
     expect(screen.getByText("Germany")).toBeInTheDocument();
     expect(screen.queryByLabelText(details.nameLabel)).toBeNull();
     expect(screen.queryByRole("heading", { name: invitations.title })).toBeNull();
+    expect(screen.queryByRole("heading", { name: copy.businessPage.close.title })).toBeNull();
     expect(rowOf("olive@example.com").queryByRole("button")).toBeNull();
     expect(rowOf("eddie@example.com").getByText(/^Editor ·/)).toBeInTheDocument();
   });

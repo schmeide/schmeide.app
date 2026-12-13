@@ -81,6 +81,9 @@ const OWNER_ONLY = [
   "business.removeMember",
   "business.setRole",
   "business.transferOwnership",
+  "business.close",
+  "business.reopen",
+  "business.deleteNow",
 ];
 
 describe("the business a person works in", () => {
@@ -140,7 +143,12 @@ describe("an owner-only procedure", () => {
     expect(
       procedurePaths
         .filter((path) => path.startsWith("business."))
-        .filter((path) => !["business.get", "business.activity", "business.leave"].includes(path))
+        .filter(
+          (path) =>
+            !["business.get", "business.activity", "business.leave", "business.closure"].includes(
+              path
+            )
+        )
         .sort()
     ).toEqual([...OWNER_ONLY].sort());
   });
@@ -159,6 +167,9 @@ describe("an owner-only procedure", () => {
       "business.removeMember": { userId },
       "business.setRole": { userId, role: "editor" },
       "business.transferOwnership": { userId: (await memberOf(owner, editor.email)).userId },
+      "business.close": { confirmName: before.name },
+      "business.reopen": undefined,
+      "business.deleteNow": { confirmName: before.name },
     };
     for (const path of OWNER_ONLY)
       expect([path, (await call(editor, path, calls[path])).code]).toEqual([path, "FORBIDDEN"]);

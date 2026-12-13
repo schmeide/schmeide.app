@@ -177,6 +177,7 @@ const fakeForgejo = (root: string) => {
     deleteRepo: async (org: string, repo: string) => {
       deletedRepos.push(`${org}/${repo}`);
     },
+    deleteOrg: async () => undefined,
     listRepos: async () => [],
     fileAt: async (org: string, repo: string, ref: string, path: string) => {
       try {

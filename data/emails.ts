@@ -961,6 +961,91 @@ export const emailTemplates = {
       reportUrl: "https://schmeide.app/report",
     },
   }),
+
+  businessClosing: defineEmail({
+    group: "account",
+    name: "Business scheduled to close",
+    delivery: { kind: "always", reason: "security" },
+    content: ({
+      businessName,
+      offlineDate,
+      deleteDate,
+      businessUrl,
+    }: {
+      readonly businessName: string;
+      readonly offlineDate: string;
+      readonly deleteDate: string;
+      readonly businessUrl: string;
+    }) => ({
+      subject: `${businessName} is scheduled to close`,
+      body: [
+        `An owner asked to close ${businessName} on Schmeide.`,
+        `Your apps will stay online until ${offlineDate}, then go offline. Everything the business owns—its apps, code, uploaded files, and saved information—will be permanently deleted on ${deleteDate}.`,
+        `Download a copy of your apps and saved information before ${deleteDate}. You can undo this and keep ${businessName} open from your Business page at any time before ${deleteDate}.`,
+      ],
+      details: [
+        { label: "Business", value: businessName },
+        { label: "Apps go offline", value: offlineDate },
+        { label: "Permanent deletion", value: deleteDate },
+      ],
+      action: { label: "Open business settings", url: businessUrl },
+      note: "If you did not ask to close this business, open your Business page right away to undo it.",
+    }),
+    sample: {
+      businessName: "Ada's bakery",
+      offlineDate: "May 1, 2026",
+      deleteDate: "May 31, 2026",
+      businessUrl: "https://schmeide.app/business",
+    },
+  }),
+
+  businessReopened: defineEmail({
+    group: "account",
+    name: "Business closure canceled",
+    delivery: { kind: "always", reason: "security" },
+    content: ({
+      businessName,
+      businessUrl,
+    }: {
+      readonly businessName: string;
+      readonly businessUrl: string;
+    }) => ({
+      subject: `${businessName} is staying open`,
+      body: [
+        `The scheduled closure of ${businessName} has been canceled.`,
+        "Your apps and saved information will stay active and nothing will be deleted.",
+      ],
+      action: { label: "Open business settings", url: businessUrl },
+    }),
+    sample: {
+      businessName: "Ada's bakery",
+      businessUrl: "https://schmeide.app/business",
+    },
+  }),
+
+  businessClosed: defineEmail({
+    group: "account",
+    name: "Business closed and deleted",
+    delivery: { kind: "always", reason: "security" },
+    content: ({
+      businessName,
+      helpUrl,
+    }: {
+      readonly businessName: string;
+      readonly helpUrl: string;
+    }) => ({
+      subject: `${businessName} has been closed and deleted`,
+      body: [
+        `${businessName} and everything it owned on Schmeide—its apps, saved information, uploaded files, and team invitations—have been permanently deleted.`,
+        "Your personal Schmeide account is still open. If you did not expect this, get in touch with us right away.",
+      ],
+      action: { label: "Get in touch", url: helpUrl },
+    }),
+    sample: {
+      businessName: "Ada's bakery",
+      helpUrl: "https://schmeide.app/help",
+    },
+  }),
 } as const;
 
 export type EmailId = keyof typeof emailTemplates;

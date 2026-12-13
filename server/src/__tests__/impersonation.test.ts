@@ -485,6 +485,9 @@ describe("while viewing as a person", () => {
       ["account.signOutOthers", undefined],
       ["account.delete", { email: owner.email }],
       ["usage.setLimits", { monthlyLimitUsd: 100, confirmAboveUsd: null }],
+      ["business.close", { confirmName: "Olive Owner’s business" }],
+      ["business.reopen", undefined],
+      ["business.deleteNow", { confirmName: "Olive Owner’s business" }],
     ] as const;
     for (const [path, input] of calls)
       expect((await callApi(app, path, input, cookie)).code).toBe("FORBIDDEN");

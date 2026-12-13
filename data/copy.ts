@@ -779,6 +779,60 @@ export const copy = {
       renewHelp: "Making a new link stops the old one from working.",
       withdraw: (email: string) => `Withdraw the invitation for ${email}`,
     },
+    close: {
+      title: "Close this business",
+      intro:
+        "Closing a business schedules its apps to go offline, gives you 30 days to download everything, and then permanently deletes every app, database, uploaded file, and team invitation it owns.",
+      timeline: [
+        "Your apps stay live until the end of the billing month (or at least 14 days from today).",
+        "After that date, your apps go offline while your code and saved information stay available to download for 30 days.",
+        "After the 30-day window, everything the business owns is permanently deleted and cannot be recovered. You can undo closure at any time before deletion.",
+      ],
+      downloadFirst: "Download everything first (.zip)",
+      downloadAgain: "Download everything (.zip)",
+      downloading: "Preparing download…",
+      downloadFailed: "Could not download the business archive. Try again in a moment.",
+      start: "Close this business",
+      reasonLabel: "Why are you leaving? (optional)",
+      reasonNone: "Prefer not to say",
+      reasons: {
+        too_expensive: "Too expensive",
+        not_needed: "No longer needed",
+        switching: "Switching to something else",
+        missing_features: "Missing features I need",
+        other: "Something else",
+      },
+      feedbackLabel: "Anything else you want to tell us? (optional)",
+      feedbackPlaceholder: "What could we have done better?",
+      confirmLabel: (name: string) => `Type "${name}" to confirm closing this business`,
+      mismatch: (name: string) => `Type "${name}" exactly as shown to continue.`,
+      confirm: "Schedule closure",
+      closing: "Scheduling closure…",
+      cancel: "Keep this business open",
+      scheduledTitle: "This business is scheduled to close",
+      deletingTitle: "Deletion in progress",
+      scheduledSummary: (name: string) =>
+        `${name} is scheduled to close. Download everything you want to keep, or undo closure before the deletion date.`,
+      deletingSummary: (name: string) =>
+        `${name} started deleting everything it owns. If a step did not finish, you can try again below.`,
+      offlineDateLabel: "Apps go offline",
+      deleteDateLabel: "Permanent deletion",
+      lastErrorLabel: "Last error",
+      reopen: "Undo — keep this business open",
+      reopening: "Canceling closure…",
+      deleteNowTitle: "Delete everything now",
+      deleteNowIntro:
+        "Skip the waiting period and permanently delete every app, database, uploaded file, team invitation, and this business right away. This cannot be undone.",
+      deleteNowStart: "Delete everything now",
+      deleteNowConfirmLabel: (name: string) =>
+        `Type "${name}" again to permanently delete everything now`,
+      deleteNowCheckbox:
+        "I understand this immediately and permanently deletes every app and all saved information.",
+      deleteNowCheckboxError: "Confirm that you understand this deletion cannot be undone.",
+      deleteNowSubmit: "Permanently delete everything now",
+      deleteNowWorking: "Deleting everything…",
+      deleteNowCancel: "Cancel",
+    },
   },
   // Customer-facing Usage page (/usage, #63): dollar cost, allowance, hosting, and spending limits.
   usagePage: {

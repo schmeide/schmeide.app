@@ -2,6 +2,7 @@ import { fastifyTRPCPlugin } from "@trpc/server/adapters/fastify";
 import { fromNodeHeaders } from "better-auth/node";
 import Fastify from "fastify";
 import { ACCESS_REQUEST_PATH, MARKETING_ORIGIN, registerAccessRequests } from "./accessRequests.ts";
+import { registerBusinessExport } from "./businessExport.ts";
 import { registerCodeExport } from "./codeExport.ts";
 import { registerDataExport } from "./dataExport.ts";
 import { clientAddress } from "./services/accessRequests.ts";
@@ -68,6 +69,7 @@ export const buildApp = (
   registerPlans(app);
   registerCodeExport(app, context);
   registerDataExport(app, context);
+  registerBusinessExport(app, context);
   registerUploads(app, context, uploadLimits, { scanner, recordUploadRefusal });
   registerAccessRequests(app, context.db);
   app.register(fastifyTRPCPlugin, {

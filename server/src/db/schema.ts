@@ -1730,3 +1730,69 @@ export const setProjectTierSchema = z.object({
 });
 
 export type ProjectTierRow = typeof projectTiers.$inferSelect;
+
+// Scheduled and in-progress business closures (#336). Kept in a separate table from `tenants` so
+// historical pre-0032 migration tests remain untouched and deleting a tenant cascades cleanly.
+export const BUSINESS_CLOSURE_STATES = ["closing", "deleting", "closed"] as const;
+export type BusinessClosureState = (typeof BUSINESS_CLOSURE_STATES)[number];
+
+export const BUSINESS_EXIT_REASONS = [
+  "too_expensive",
+  "not_needed",
+  "switching",
+  "missing_features",
+  "other",
+] as const;
+export type BusinessExitReason = (typeof BUSINESS_EXIT_REASONS)[number];
+
+export const BUSINESS_EXIT_FEEDBACK_MAX = 2000;
+
+export const businessClosures = pgTable("business_closures", {
+  tenantId: integer("tenant_id")
+    .primaryKey()
+    .references(() => tenants.id, { onDelete: "cascade" }),
+  state: text("state").$type<BusinessClosureState>().notNull().default("closing"),
+  requestedBy: text("requested_by").notNull(),
+  requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+  offlineAt: timestamp("offline_at", { withTimezone: true }).notNull(),
+  deleteAt: timestamp("delete_at", { withTimezone: true }).notNull(),
+  reason: text("reason").$type<BusinessExitReason>(),
+  feedback: text("feedback"),
+  lastError: text("last_error"),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+});
+
+// Append-only exit feedback submitted when closing a business (#336); survives tenant deletion.
+export const businessExitFeedback = pgTable("business_exit_feedback", {
+  id: serial("id").primaryKey(),
+  tenantId: integer("tenant_id"),
+  reason: text("reason").$type<BusinessExitReason>(),
+  feedback: text("feedback"),
+  closedImmediately: boolean("closed_immediately").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+const optionalExitFeedback = z
+  .string()
+  .trim()
+  .max(BUSINESS_EXIT_FEEDBACK_MAX)
+  .optional()
+  .transform((value) => (value ? value : undefined));
+
+export const closeBusinessSchema = z.object({
+  confirmName: z.string().trim().min(1).max(120),
+  reason: z.enum(BUSINESS_EXIT_REASONS).optional(),
+  feedback: optionalExitFeedback,
+});
+
+export const deleteBusinessNowSchema = z.object({
+  confirmName: z.string().trim().min(1).max(120),
+  reason: z.enum(BUSINESS_EXIT_REASONS).optional(),
+  feedback: optionalExitFeedback,
+});
+
+export type BusinessClosureRow = typeof businessClosures.$inferSelect;
+export type BusinessExitFeedbackRow = typeof businessExitFeedback.$inferSelect;

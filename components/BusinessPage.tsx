@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { copy } from "../data/copy";
 import { useTRPC } from "../trpc";
 import { BusinessDetailsForm } from "./BusinessDetailsForm";
+import { CloseBusiness } from "./CloseBusiness";
 import { ErrorNote } from "./ErrorNote";
 import { Invitations } from "./Invitations";
 import { MemberList } from "./MemberList";
@@ -25,7 +26,12 @@ export function BusinessPage() {
           )}
           <BusinessDetailsForm key={business.data.id} business={business.data} />
           <MemberList business={business.data} />
-          {business.data.role === "owner" && <Invitations business={business.data} />}
+          {business.data.role === "owner" && (
+            <>
+              <Invitations business={business.data} />
+              <CloseBusiness business={business.data} />
+            </>
+          )}
         </>
       )}
     </>
