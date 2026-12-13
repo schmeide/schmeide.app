@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { copy } from "../../data/copy";
 import type {
   AuditEntry,
+  BehindTemplateProject,
   BusinessEntry,
   BusinessPage,
   HostedProject,
@@ -660,6 +661,151 @@ describe("AdminProjectsPage", () => {
     );
     // Nothing listed, nothing to read.
     expect(calls.filter(({ path }) => path === "admin.projects.resources")).toEqual([]);
+  });
+
+  it("hides the template updates panel when no apps are behind", async () => {
+    renderWithApi(
+      <AdminProjectsPage />,
+      {
+        "admin.projects.list": () => ({ entries: [aHostedProject()], nextCursor: null }),
+        "admin.projects.resources": () => [figures()],
+        "admin.templates.behind": () => ({ latestTemplateSha: "a".repeat(40), behind: [] }),
+      },
+      admin
+    );
+    await screen.findByRole("table", { name: copy.hosting.caption });
+    expect(screen.queryByRole("heading", { name: copy.hosting.templates.title })).toBeNull();
+  });
+
+  it("lists behind apps with pending and failed details, and runs Upgrade all", async () => {
+    const latestSha = "abcdef1234567890abcdef1234567890abcdef12";
+    const oldSha = "1234567890abcdef1234567890abcdef12345678";
+    let upgraded = false;
+    const behindEntry = (
+      overrides: Partial<BehindTemplateProject> = {}
+    ): BehindTemplateProject => ({
+      id: 7,
+      name: "Invoices",
+      slug: "invoices",
+      tenantId: 4,
+      tenantName: "Ada's bakery",
+      tenantState: "active",
+      status: "live",
+      templateSha: oldSha,
+      pendingTemplateBuildId: null,
+      lastFailedTemplateError: null,
+      lastFailedTemplateAt: null,
+      ...overrides,
+    });
+
+    const calls = renderWithApi(
+      <AdminProjectsPage />,
+      {
+        "admin.projects.list": () => ({ entries: [], nextCursor: null }),
+        "admin.templates.behind": () => ({
+          latestTemplateSha: latestSha,
+          behind: [
+            behindEntry({
+              id: 7,
+              name: "Invoices",
+              templateSha: oldSha,
+              pendingTemplateBuildId: upgraded ? 101 : null,
+            }),
+            behindEntry({
+              id: 8,
+              name: "Bookings",
+              templateSha: null,
+              status: "failed",
+              pendingTemplateBuildId: upgraded ? 102 : null,
+              lastFailedTemplateError: "make test failed on migrations",
+              lastFailedTemplateAt: created,
+            }),
+            behindEntry({
+              id: 9,
+              name: "Inventory",
+              templateSha: oldSha,
+              pendingTemplateBuildId: 55,
+            }),
+          ],
+        }),
+        "admin.templates.upgradeAll": () => {
+          upgraded = true;
+          return {
+            latestTemplateSha: latestSha,
+            queued: 2,
+            skipped: 1,
+            projectIds: [7, 8],
+          };
+        },
+      },
+      admin
+    );
+
+    const panel = await screen.findByRole("region", { name: copy.hosting.templates.title });
+    expect(
+      within(panel).getByText(copy.hosting.templates.summary(3, "abcdef1"))
+    ).toBeInTheDocument();
+
+    const table = within(panel).getByRole("table", { name: copy.hosting.templates.caption });
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(3);
+    expect(cellsOf(rows[0])).toEqual([
+      "Invoices",
+      "Ada's bakery",
+      copy.status.live.label,
+      "1234567",
+      copy.hosting.templates.ready,
+    ]);
+    expect(cellsOf(rows[1])[3]).toBe(copy.hosting.templates.unknownSha);
+    expect(
+      within(rows[1]).getByText(copy.hosting.templates.lastFailed("make test failed on migrations"))
+    ).toBeInTheDocument();
+    expect(within(rows[2]).getByText(copy.hosting.templates.pending)).toBeInTheDocument();
+
+    const button = within(panel).getByRole("button", { name: copy.hosting.templates.upgradeAll });
+    expect(button).toBeEnabled();
+    await userEvent.click(button);
+
+    expect(
+      await within(panel).findByText(copy.hosting.templates.queuedResult(2, 1))
+    ).toBeInTheDocument();
+    expect(calls.filter(({ path }) => path === "admin.templates.upgradeAll")).toHaveLength(1);
+    await waitFor(() => expect(button).toBeDisabled());
+  });
+
+  it("disables Upgrade all when builds are off or only suspended apps are behind", async () => {
+    const latestSha = "abcdef1234567890abcdef1234567890abcdef12";
+    renderWithApi(
+      <AdminProjectsPage />,
+      {
+        "admin.projects.list": () => ({ entries: [], nextCursor: null }),
+        "admin.templates.behind": () => ({
+          latestTemplateSha: latestSha,
+          behind: [
+            {
+              id: 12,
+              name: "Paused Shop",
+              slug: "paused-shop",
+              tenantId: 9,
+              tenantName: "Paused Co",
+              tenantState: "suspended",
+              status: "live",
+              templateSha: "1234567890abcdef1234567890abcdef12345678",
+              pendingTemplateBuildId: null,
+              lastFailedTemplateError: null,
+              lastFailedTemplateAt: null,
+            },
+          ],
+        }),
+      },
+      admin
+    );
+
+    const panel = await screen.findByRole("region", { name: copy.hosting.templates.title });
+    expect(within(panel).getByText(copy.hosting.templates.suspended)).toBeInTheDocument();
+    expect(
+      within(panel).getByRole("button", { name: copy.hosting.templates.upgradeAll })
+    ).toBeDisabled();
   });
 });
 

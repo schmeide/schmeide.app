@@ -32,6 +32,7 @@ const deps: AppContext = {
   resources: reader,
   auth: testAuth(db),
   providers: [],
+  latestTemplateSha: async () => "a".repeat(40),
 };
 const app = buildApp(deps);
 afterAll(() => app.close());
@@ -119,5 +120,19 @@ describe("with builds off", () => {
     ]);
     expect(reader.runtime).not.toHaveBeenCalled();
     expect(reader.workspaceBytes).not.toHaveBeenCalled();
+  });
+
+  it("refuses admin template sweep upgrades and starts nothing", async () => {
+    const admin = await aSignedInAdmin(app, deps);
+    const owner = await aSignedInPerson(app, deps);
+    const project = await createProject(db, { name: "Behind", tenantId: owner.tenantId });
+    await transition(db, project.id, ["draft"], { status: "live", templateSha: "1".repeat(40) });
+    workflows.start.mockClear();
+
+    const answer = await callApi(app, "admin.templates.upgradeAll", undefined, admin.cookie);
+
+    expect(answer).toMatchObject({ code: "CONFLICT", message: BUILDS_OFF });
+    expect(workflows.start).not.toHaveBeenCalled();
+    expect(await db.select().from(builds).where(eq(builds.projectId, project.id))).toEqual([]);
   });
 });

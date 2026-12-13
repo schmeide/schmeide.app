@@ -14,6 +14,7 @@ import {
 import { pathTo } from "../utils/routes";
 import { AdminSearch } from "./AdminSearch";
 import { AdminTable } from "./AdminTable";
+import { AdminTemplateSweepPanel } from "./AdminTemplateSweepPanel";
 import { ErrorNote } from "./ErrorNote";
 import { Link } from "./Link";
 import { useSession } from "./SessionProvider";
@@ -66,6 +67,7 @@ export function AdminProjectsPage() {
         <p className={styles.intro}>{copy.hosting.intro}</p>
         {session.buildsOff && <p className={styles.intro}>{copy.resources.buildsOff}</p>}
       </header>
+      <AdminTemplateSweepPanel />
       <AdminSearch hint={copy.hosting.searchHint} onSearch={setSearch} />
       <ErrorNote error={list.error} />
       {list.isPending && <p>{copy.loading}</p>}

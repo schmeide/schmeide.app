@@ -234,6 +234,26 @@ export const copy = {
     noDesignSkills: "Changed the screens without a design skill",
     withoutDesignSkills: (count: number, of: number) =>
       `${count} of the ${of} last builds shown changed the screens without a design skill.`,
+    templates: {
+      title: "Template updates",
+      caption: "Apps behind the latest template",
+      columns: ["App", "Business", "State", "Template", "Upgrade status"],
+      summary: (count: number, shortSha: string) =>
+        `${count} ${count === 1 ? "app is" : "apps are"} behind template ${shortSha}.`,
+      unknownSha: "Unknown",
+      pending: "Upgrade queued",
+      suspended: "Business suspended",
+      ready: "Ready",
+      lastFailed: (reason: string) => `Last upgrade failed: ${reason}`,
+      upgradeAll: "Upgrade all",
+      upgrading: "Queuing upgrades…",
+      queuedResult: (queued: number, skipped: number) =>
+        queued === 0
+          ? `No eligible apps to upgrade (${skipped} skipped).`
+          : skipped > 0
+            ? `Queued ${queued} template ${queued === 1 ? "upgrade" : "upgrades"} (${skipped} skipped).`
+            : `Queued ${queued} template ${queued === 1 ? "upgrade" : "upgrades"}.`,
+    },
   },
   // What hosted apps take up, on the hosted apps page and a business's page.
   resources: {

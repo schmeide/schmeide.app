@@ -134,6 +134,13 @@ const defaultSupportHandlers: Handlers = {
     hostingUsdPerApp: 5,
   }),
   "admin.orphans.list": () => anOrphanList(),
+  "admin.templates.behind": () => ({ latestTemplateSha: null, behind: [] }),
+  "admin.templates.upgradeAll": () => ({
+    latestTemplateSha: "a".repeat(40),
+    queued: 0,
+    skipped: 0,
+    projectIds: [],
+  }),
 };
 
 export const defaultEmailPreferences = (
