@@ -13,6 +13,7 @@ import {
   type Question,
 } from "../trpc";
 import { classifyError } from "../utils/apiError";
+import { clearPendingRebuildMode, peekPendingRebuildMode } from "../utils/rebuildWalkthrough";
 import {
   clearPendingInputs,
   formatPlanItemWithSource,
@@ -23,6 +24,7 @@ import { AttachmentInput } from "./AttachmentInput";
 import { ErrorNote } from "./ErrorNote";
 import { NoteForm } from "./NoteForm";
 import { AnswerForm, ITEM_MAX, ReadBackStep } from "./ReadBack";
+import { RebuildSystemWalkthrough } from "./RebuildSystemWalkthrough";
 import { useDraft } from "./useDraft";
 import { Working } from "./Working";
 
@@ -1004,8 +1006,10 @@ export function InterviewStep({
   const previewChange = useMutation(trpc.interview.previewChange.mutationOptions());
   const applyChange = useMutation(trpc.interview.applyChange.mutationOptions());
   const [initialPending] = useState(() => peekPendingInputs(project.id));
+  const [rebuilding, setRebuilding] = useState(() => peekPendingRebuildMode());
   useEffect(() => {
     clearPendingInputs(project.id);
+    clearPendingRebuildMode();
   }, [project.id]);
   const [editState, setEditState] = useState<AnswerEditState>({ status: "reading" });
   const [focusAnswerId, setFocusAnswerId] = useState<number | null>(null);
@@ -1041,6 +1045,12 @@ export function InterviewStep({
       setSaid(copy.interview.added(created.map((item) => item.text)));
       void refresh();
     }
+  };
+
+  const onWalkthroughItemsAdded = (created: readonly PlanItem[]) => {
+    if (created.length === 0) return;
+    setSaid(copy.interview.added(created.map((item) => item.text)));
+    void refresh();
   };
 
   const reviewing = project.status === "spec_ready";
@@ -1190,7 +1200,16 @@ export function InterviewStep({
         {said ?? (added.length > 0 && copy.interview.added(added))}
       </p>
       <div className={styles.layout} data-open={open || undefined}>
-        {open && (
+        {open && rebuilding && (
+          <div className={styles.ask}>
+            <RebuildSystemWalkthrough
+              project={project}
+              onItemsAdded={onWalkthroughItemsAdded}
+              onBack={() => setRebuilding(false)}
+            />
+          </div>
+        )}
+        {open && !rebuilding && (
           <div className={styles.ask}>
             {specFailed && <p role="alert">{copy.project.specFailed[specFailed]}</p>}
             {project.status === "draft" && started && !restart.isPending && (
@@ -1284,6 +1303,11 @@ export function InterviewStep({
                 onSend={onNote}
               />
             )}
+            <div className={stepStyles.actions}>
+              <button type="button" disabled={busy} onClick={() => setRebuilding(true)}>
+                {copy.rebuild.openWalkthrough}
+              </button>
+            </div>
             <AttachmentInput
               projectId={project.id}
               mode="interview"

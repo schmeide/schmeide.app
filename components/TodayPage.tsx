@@ -3,6 +3,7 @@ import { useId, useRef, useState, type FormEvent } from "react";
 
 import { copy } from "../data/copy";
 import { useTRPC } from "../trpc";
+import { setPendingRebuildMode } from "../utils/rebuildWalkthrough";
 import { pathTo } from "../utils/routes";
 import type { PendingStartInputs } from "../utils/uploads";
 import { AttachmentInput } from "./AttachmentInput";
@@ -31,6 +32,7 @@ export function TodayPage() {
   const [keep, setKeep] = useState("");
   const [keepDecided, setKeepDecided] = useState(false);
   const [fix, setFix] = useState("");
+  const [rebuildMode, setRebuildMode] = useState(false);
   const [checked, setChecked] = useState(false);
   const [pending, setPending] = useState<PendingStartInputs>({ files: [], website: "" });
   const list = useQuery(trpc.projects.list.queryOptions());
@@ -50,6 +52,7 @@ export function TodayPage() {
       fixField.current?.focus();
       return;
     }
+    setPendingRebuildMode(rebuildMode);
     start(
       {
         name: copy.today.uses[picked[0]].appName,
@@ -148,6 +151,19 @@ export function TodayPage() {
               {copy.today.fixMissing}
             </p>
           )}
+        </div>
+
+        <div className={styles.field}>
+          <label className={styles.check}>
+            <input
+              type="checkbox"
+              checked={rebuildMode}
+              disabled={busy}
+              onChange={(event) => setRebuildMode(event.target.checked)}
+            />
+            {copy.today.rebuildOption}
+          </label>
+          {rebuildMode && <p className={styles.note}>{copy.today.rebuildHint}</p>}
         </div>
 
         <AttachmentInput mode="start" allowWebsite disabled={busy} onPendingChange={setPending} />
