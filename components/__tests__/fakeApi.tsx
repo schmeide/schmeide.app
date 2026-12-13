@@ -27,6 +27,9 @@ import type {
   BusinessClosureStatus,
   BusinessDetails,
   Design,
+  DnsProvider,
+  DnsRecordSpec,
+  DomainState,
   EmailPreference,
   HeadsUpItem,
   Interview,
@@ -48,6 +51,7 @@ import type {
   Project,
   ProjectAccess,
   ProjectConfirmation,
+  ProjectDomainInfo,
   ProjectFile,
   ProjectHeadsUps,
   ProjectLifecycle,
@@ -59,6 +63,7 @@ import type {
   ReadBack,
   SecurityIncidentEntry,
   ServerAttentionItem,
+  SharedDomainSteps,
   SpecSections,
   SupportNotice,
   TenantSecurityNotice,
@@ -244,6 +249,21 @@ const defaultSupportHandlers: Handlers = {
     }),
   "projects.stats": () => aProjectStats(),
   "projects.access": () => aProjectAccess(),
+  "projects.domain": () => null as ProjectDomainInfo | null,
+  "projects.connectDomain": (input) =>
+    aProjectDomain({
+      projectId: Number(input.id ?? 7),
+      domain: String(input.domain ?? "app.bakery.example").toLowerCase(),
+    }),
+  "projects.verifyDomain": (input) =>
+    aProjectDomain({
+      projectId: Number(input.id ?? 7),
+      state: "connected",
+      lastCheckedAt: at,
+      connectedAt: at,
+    }),
+  "projects.removeDomain": () => ({ removed: true }),
+  "domains.sharedSteps": () => aSharedDomainSteps(),
   "projects.setAccessMode": (input) =>
     aProjectAccess({
       mode: (input.mode as AppAccessMode | undefined) ?? "invited",
@@ -1358,6 +1378,50 @@ export const aSecurityIncident = (
   ],
   ...overrides,
 });
+
+export const aProjectDomain = (overrides: Partial<ProjectDomainInfo> = {}): ProjectDomainInfo => {
+  const domain = overrides.domain ?? "orders.bakery.example";
+  const cnameTarget = overrides.cnameTarget ?? "orders-a1b2c3.apps.schmeide.app";
+  const expectedRecords: readonly DnsRecordSpec[] = overrides.expectedRecords ?? [
+    { type: "TXT", host: `_schmeide.${domain}`, value: "schmeide-verify=sample-token" },
+    { type: "CNAME", host: domain, value: cnameTarget },
+  ];
+  return {
+    id: 1,
+    projectId: 7,
+    domain,
+    state: "waiting_records" as DomainState,
+    provider: "generic" as DnsProvider,
+    cnameTarget,
+    expectedRecords,
+    foundRecords: { txtValues: [], cnameValues: [], aValues: [] },
+    shareToken: "a".repeat(64),
+    lastError: null,
+    lastCheckedAt: null,
+    connectedAt: null,
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  };
+};
+
+export const aSharedDomainSteps = (
+  overrides: Partial<SharedDomainSteps> = {}
+): SharedDomainSteps => {
+  const domain = overrides.domain ?? "orders.bakery.example";
+  return {
+    domain,
+    provider: "generic" as DnsProvider,
+    state: "waiting_records" as DomainState,
+    expectedRecords: [
+      { type: "TXT", host: `_schmeide.${domain}`, value: "schmeide-verify=sample-token" },
+      { type: "CNAME", host: domain, value: "orders-a1b2c3.apps.schmeide.app" },
+    ],
+    foundRecords: { txtValues: [], cnameValues: [], aValues: [] },
+    lastCheckedAt: null,
+    ...overrides,
+  };
+};
 
 export const aSecurityNotice = (
   overrides: Partial<TenantSecurityNotice> = {}

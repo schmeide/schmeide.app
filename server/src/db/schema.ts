@@ -28,6 +28,7 @@ import type { BuildSchemaTable } from "../services/schemaCheck.ts";
 import type { SpecSections } from "../services/spec.ts";
 import { PROJECT_TIERS, type ProjectTier, type TierCause } from "../services/tierRules.ts";
 import { HEADS_UP_SOURCES } from "../services/headsUpRules.ts";
+import type { DnsProvider, DomainState, FoundDnsRecords } from "../services/domains.ts";
 
 // Tables are the single source: validation and API types derive from them.
 
@@ -1909,3 +1910,51 @@ export const confirmCheckSchema = z.object({
 });
 
 export type ProjectConfirmationRow = typeof projectConfirmations.$inferSelect;
+
+// Custom domain connected to a built app (#87): one custom domain per project, with a unique
+// partial index over securing/connected states so another business cannot hijack an active domain.
+export const projectDomains = pgTable(
+  "project_domains",
+  {
+    id: serial("id").primaryKey(),
+    projectId: integer("project_id")
+      .notNull()
+      .unique()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    domain: text("domain").notNull(),
+    state: text("state").$type<DomainState>().notNull().default("waiting_records"),
+    verificationToken: text("verification_token").notNull(),
+    cnameTarget: text("cname_target").notNull(),
+    provider: text("provider").$type<DnsProvider>().notNull().default("generic"),
+    foundRecords: jsonb("found_records")
+      .$type<FoundDnsRecords>()
+      .notNull()
+      .default({ txtValues: [], cnameValues: [], aValues: [] }),
+    shareToken: text("share_token").notNull().unique(),
+    lastError: text("last_error"),
+    lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
+    connectedAt: timestamp("connected_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    uniqueIndex("project_domains_active_domain_idx")
+      .on(table.domain)
+      .where(sql`${table.state} in ('securing', 'connected')`),
+    index("project_domains_domain_idx").on(table.domain),
+  ]
+);
+
+export const connectDomainSchema = z.object({
+  id: projectId,
+  domain: z.string().trim().min(1).max(255),
+});
+
+export const sharedDomainTokenSchema = z.object({
+  token: z.string().trim().min(1).max(128),
+});
+
+export type ProjectDomainRow = typeof projectDomains.$inferSelect;

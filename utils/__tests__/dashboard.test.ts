@@ -223,6 +223,26 @@ describe("formatAttentionItems", () => {
         projectSlug: "bakery-portal",
         count: 2,
       },
+      {
+        kind: "domain_needs_attention",
+        projectId: 9,
+        projectName: "Orders",
+        projectPageTitle: "Maple Orders",
+        projectSlug: "orders",
+        domain: "orders.maple.example",
+        domainState: "stopped_working",
+        lastError: "The CNAME record is missing.",
+      },
+      {
+        kind: "domain_needs_attention",
+        projectId: 10,
+        projectName: "Invoices",
+        projectPageTitle: null,
+        projectSlug: "invoices",
+        domain: "invoices.maple.example",
+        domainState: "records_wrong",
+        lastError: null,
+      },
     ]);
 
     expect(items).toEqual([
@@ -257,6 +277,25 @@ describe("formatAttentionItems", () => {
         instruction: copy.list.attention.checksWaitingAction,
         actionLabel: copy.list.attention.openChecksApp("Bakery Portal"),
         to: "/projects/8",
+      },
+      {
+        id: "domain-attention-9",
+        tone: "danger",
+        summary: copy.list.attention.domainStoppedSummary("Maple Orders", "orders.maple.example"),
+        instruction: "The CNAME record is missing.",
+        actionLabel: copy.list.attention.openDomainSettings("Maple Orders"),
+        to: "/projects/9/settings",
+      },
+      {
+        id: "domain-attention-10",
+        tone: "warning",
+        summary: copy.list.attention.domainRecordsWrongSummary(
+          "Invoices",
+          "invoices.maple.example"
+        ),
+        instruction: copy.list.attention.domainRecordsWrongAction,
+        actionLabel: copy.list.attention.openDomainSettings("Invoices"),
+        to: "/projects/10/settings",
       },
     ]);
   });

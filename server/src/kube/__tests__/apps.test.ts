@@ -34,7 +34,12 @@ const app: AppCopy = {
   commit: "a".repeat(40),
 };
 
-type Meta = { name: string; namespace?: string; labels?: Record<string, string> };
+type Meta = {
+  name: string;
+  namespace?: string;
+  labels?: Record<string, string>;
+  annotations?: Record<string, string>;
+};
 type Obj = { apiVersion: string; kind: string; metadata: Meta; spec?: Record<string, unknown> };
 type Container = {
   name: string;
@@ -297,6 +302,30 @@ describe("appObjects", () => {
       "schmeide.app/project": "7",
       "schmeide.app/copy": "staging",
     });
+  });
+
+  it("adds custom domain host rule, cert-manager TLS secret, and redirect annotations when customDomain is set", () => {
+    const prodWithDomain: AppCopy = {
+      ...app,
+      copy: "production",
+      customDomain: "invoices.mybakery.com",
+    };
+    const manifest = appObjects(prodWithDomain);
+    expect(manifest).toHaveLength(3);
+    const ingress = byKind(manifest).Ingress as IngressShape;
+    expect(ingress.metadata.annotations).toEqual({
+      "cert-manager.io/cluster-issuer": "letsencrypt-prod",
+      "schmeide.app/redirect-from": "notes-a1b2c3.apps.schmeide.com",
+      "schmeide.app/redirect-to": "invoices.mybakery.com",
+    });
+    expect(ingress.spec.tls).toEqual([
+      { hosts: ["invoices.mybakery.com"], secretName: "app-7-custom-tls" },
+    ]);
+    expect(ingress.spec.rules.map((rule) => rule.host)).toEqual([
+      "notes-a1b2c3.apps.schmeide.com",
+      "invoices.mybakery.com",
+    ]);
+    expect(ingress.spec.rules[1].http.paths[0].backend.service.name).toBe("app-7");
   });
 
   it("keeps the copy's database URL in its own Secret", () => {

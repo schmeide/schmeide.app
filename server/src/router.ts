@@ -21,6 +21,7 @@ import {
   checkHeadsUpSchema,
   closeBusinessSchema,
   confirmCheckSchema,
+  connectDomainSchema,
   deleteAccountSchema,
   deleteBusinessNowSchema,
   editChangeSchema,
@@ -59,6 +60,7 @@ import {
   setProjectTierSchema,
   setSpendingLimitsSchema,
   setSupportNoticeSchema,
+  sharedDomainTokenSchema,
   signInMethodIdSchema,
   sessions,
   takeOfflineProjectSchema,
@@ -173,6 +175,14 @@ import {
   listHostedProjects,
   listPeople,
 } from "./services/directory.ts";
+import {
+  connectProjectDomain,
+  getProjectDomain,
+  getSharedDomainSteps,
+  removeProjectDomain,
+  verifyProjectDomain,
+  type DnsResolver,
+} from "./services/domains.ts";
 import {
   AskUnavailableError,
   BUILDS_OFF,
@@ -372,6 +382,13 @@ export type AppContext = Deps &
     readonly appDbConnector?: AppDbConnector;
     // Optional pre-delete safety copy hook before removing one person's data (#268).
     readonly takeAppDbCopy?: (project: AppDataProject) => Promise<void>;
+    // Custom domain DNS lookup, apps domain target, and optional TLS readiness check (#87).
+    readonly dns?: DnsResolver;
+    readonly appsDomain?: string;
+    readonly isDomainCertReady?: (input: {
+      readonly projectId: number;
+      readonly domain: string;
+    }) => Promise<boolean>;
   };
 
 // Whether this caller may build: never with builds off, and with builds for admins only, only a
@@ -1241,6 +1258,38 @@ export const appRouter = t.router({
     access: onProject(projectIdSchema).query(({ ctx, input }) =>
       getProjectAccess(ctx.db, input.id)
     ),
+    // Custom domain setup, verification, and removal (#87).
+    domain: onProject(projectIdSchema).query(({ ctx, input }) =>
+      getProjectDomain(ctx.db, input.id)
+    ),
+    connectDomain: onProject(connectDomainSchema).mutation(({ ctx, input }) =>
+      connectProjectDomain(
+        ctx.db,
+        {
+          dns: ctx.dns,
+          appsDomain: ctx.appsDomain,
+          email: ctx.email,
+          publicUrl: ctx.publicUrl,
+        },
+        { projectId: input.id, domain: input.domain }
+      )
+    ),
+    verifyDomain: onProject(projectIdSchema).mutation(({ ctx, input }) =>
+      verifyProjectDomain(
+        ctx.db,
+        {
+          dns: ctx.dns,
+          appsDomain: ctx.appsDomain,
+          email: ctx.email,
+          publicUrl: ctx.publicUrl,
+          isCertReady: ctx.isDomainCertReady,
+        },
+        input.id
+      )
+    ),
+    removeDomain: onProject(projectIdSchema).mutation(({ ctx, input }) =>
+      removeProjectDomain(ctx.db, input.id)
+    ),
     setAccessMode: onProject(setAccessModeSchema).mutation(({ ctx, input }) =>
       setProjectAccessMode(ctx.db, input.id, input.mode, ctx.person.id)
     ),
@@ -1466,6 +1515,12 @@ export const appRouter = t.router({
         userId: ctx.person.id,
       })
     ),
+  }),
+  // Public, unsigned DNS setup steps for a custom domain (#87), keyed by opaque share token.
+  domains: t.router({
+    sharedSteps: open
+      .input(sharedDomainTokenSchema)
+      .query(({ ctx, input }) => getSharedDomainSteps(ctx.db, input.token)),
   }),
   // Help messages (#67), unbuildable requests (#48, #80), public app reports (#68), and
   // the known-problem notice (#90); see services/support.ts.

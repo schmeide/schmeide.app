@@ -116,6 +116,11 @@ import { collectAllLiveAppStats, ensureProjectStatsSecret } from "../services/ap
 import { createLocalLogStore, type LogStore, type SessionStore } from "../services/blobStore.ts";
 import { createLocalFileStore, type FileStore } from "../services/fileStore.ts";
 import { deployKeyPair, orgOf, type Forgejo } from "../services/forgejo.ts";
+import {
+  getConnectedCustomDomain,
+  recheckAllConnectedDomains,
+  type DnsResolver,
+} from "../services/domains.ts";
 import { runLifecycleSweep as runLifecycleSweepService } from "../services/lifecycle.ts";
 import { createCloudInventory, reconcileOrphans } from "../services/orphans.ts";
 import {
@@ -326,6 +331,8 @@ export type Config = {
   // Platform email service and public base URL for scheduled lifecycle notifications (#335).
   readonly email?: Pick<PlatformEmailService, "send">;
   readonly publicUrl?: string;
+  // Injectable DNS resolver for periodic custom-domain checks (#87).
+  readonly dns?: DnsResolver;
 };
 
 export type KubeRunner = {
@@ -2102,11 +2109,12 @@ export const createActivities = (
     withHeartbeat(async () => {
       const { cluster, databases } = runner.hosting;
       const frameAncestors = runner.hosting.frameAncestors ?? DEFAULT_FRAME_ANCESTORS;
-      const [statsSecret, access] = await Promise.all([
+      const [statsSecret, access, customDomain] = await Promise.all([
         copy === "production"
           ? ensureProjectStatsSecret(db, project.id)
           : Promise.resolve(undefined),
         ensureProjectAccess(db, project.id),
+        copy === "production" ? getConnectedCustomDomain(db, project.id) : Promise.resolve(null),
       ]);
       const app: AppCopy = {
         tenantId: project.tenantId,
@@ -2121,6 +2129,7 @@ export const createActivities = (
         frameAncestors,
         ...(statsSecret && { statsSecret }),
         access: { mode: access.mode, authSecret: access.authSecret },
+        ...(customDomain && { customDomain }),
       };
       await event(buildId, "deploy", `Starting ${COPY_NAMES[copy]} at ${commit.slice(0, 12)}`);
       await applyAll(cluster, tenantObjects(project.tenantId));
@@ -4378,6 +4387,15 @@ export const createActivities = (
         forgejo: config.runner?.forgejo,
         acr: config.runner?.hosting.acr,
         files: store,
+      });
+    },
+
+    async checkCustomDomains() {
+      return recheckAllConnectedDomains(db, {
+        dns: config.dns,
+        appsDomain: config.runner?.hosting.domain,
+        email: config.email,
+        publicUrl: config.publicUrl,
       });
     },
   };

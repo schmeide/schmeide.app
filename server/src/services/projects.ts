@@ -42,6 +42,7 @@ import {
   projectAccess,
   projectConfirmations,
   projectDesigns,
+  projectDomains,
   projectIcons,
   projectLifecycle,
   projectMockups,
@@ -1904,6 +1905,7 @@ export const deleteProjectRows = (db: Db, id: number): Promise<void> =>
     await tx.delete(projectStatsState).where(eq(projectStatsState.projectId, id));
     await tx.delete(projectTiers).where(eq(projectTiers.projectId, id));
     await tx.delete(projectConfirmations).where(eq(projectConfirmations.projectId, id));
+    await tx.delete(projectDomains).where(eq(projectDomains.projectId, id));
     await tx.delete(projectLifecycle).where(eq(projectLifecycle.projectId, id));
     await tx.delete(planItems).where(eq(planItems.projectId, id));
     await tx.delete(interviewQuestions).where(eq(interviewQuestions.projectId, id));

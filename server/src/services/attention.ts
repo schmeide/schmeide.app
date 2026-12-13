@@ -1,6 +1,7 @@
 import { desc, eq, ne } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { builds, projects, type Build, type Project } from "../db/schema.ts";
+import { builds, projectDomains, projects, type Build, type Project } from "../db/schema.ts";
+import type { DomainState } from "./domains.ts";
 import { getProjectHeadsUps } from "./headsUps.ts";
 import {
   alertCapUsd,
@@ -32,6 +33,16 @@ export type AttentionItem =
       readonly count: number;
     }
   | {
+      readonly kind: "domain_needs_attention";
+      readonly projectId: number;
+      readonly projectName: string;
+      readonly projectPageTitle: string | null;
+      readonly projectSlug: string;
+      readonly domain: string;
+      readonly domainState: "records_wrong" | "stopped_working";
+      readonly lastError: string | null;
+    }
+  | {
       readonly kind: "spending_limit" | "spending_warning";
       readonly monthCostUsd: number;
       readonly effectiveLimitUsd: number;
@@ -48,6 +59,11 @@ export type AttentionProjectSnapshot = {
   readonly latestBuildStatus: Build["status"] | null;
   readonly failedAt: Date | null;
   readonly unconfirmedChecksCount?: number;
+  readonly domain?: {
+    readonly domain: string;
+    readonly state: DomainState;
+    readonly lastError: string | null;
+  } | null;
 };
 
 export type NeedsAttentionInput = {
@@ -129,6 +145,21 @@ export const buildNeedsAttention = (input: NeedsAttentionInput): readonly Attent
         count: project.unconfirmedChecksCount ?? 0,
       });
     }
+    if (
+      project.domain &&
+      (project.domain.state === "records_wrong" || project.domain.state === "stopped_working")
+    ) {
+      items.push({
+        kind: "domain_needs_attention",
+        projectId: project.id,
+        projectName: project.name,
+        projectPageTitle: project.pageTitle,
+        projectSlug: project.slug,
+        domain: project.domain.domain,
+        domainState: project.domain.state,
+        lastError: project.domain.lastError,
+      });
+    }
   }
 
   return items;
@@ -162,9 +193,13 @@ export const getNeedsAttention = async (
         latestBuildStatus: last.status,
         latestStartedAt: last.startedAt,
         latestFinishedAt: last.finishedAt,
+        domainName: projectDomains.domain,
+        domainState: projectDomains.state,
+        domainLastError: projectDomains.lastError,
       })
       .from(projects)
       .leftJoin(last, eq(last.projectId, projects.id))
+      .leftJoin(projectDomains, eq(projectDomains.projectId, projects.id))
       .where(eq(projects.tenantId, tenantId))
       .orderBy(desc(projects.id)),
     getTenantSpending(db, tenantId),
@@ -191,6 +226,14 @@ export const getNeedsAttention = async (
       latestBuildStatus: row.latestBuildStatus,
       failedAt: row.latestFinishedAt ?? row.latestStartedAt ?? null,
       unconfirmedChecksCount: unconfirmedCounts.get(row.id) ?? 0,
+      domain:
+        row.domainName && row.domainState
+          ? {
+              domain: row.domainName,
+              state: row.domainState,
+              lastError: row.domainLastError ?? null,
+            }
+          : null,
     })),
     monthCostUsd,
     allowanceUsd: settings.allowanceUsd,

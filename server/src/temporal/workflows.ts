@@ -78,11 +78,16 @@ const { shouldRunInterfacePass, checkInterfacePassSkills } = proxyActivities<Act
   heartbeatTimeout: "1 minute",
   retry: { maximumAttempts: 3 },
 });
-const { reconcileOrphans, collectAppStats, collectAppTraffic, runLifecycleSweep } =
-  proxyActivities<Activities>({
-    startToCloseTimeout: "15 minutes",
-    retry: { maximumAttempts: 2 },
-  });
+const {
+  reconcileOrphans,
+  collectAppStats,
+  collectAppTraffic,
+  runLifecycleSweep,
+  checkCustomDomains,
+} = proxyActivities<Activities>({
+  startToCloseTimeout: "15 minutes",
+  retry: { maximumAttempts: 2 },
+});
 
 // Fix-up rounds after the first independent check run fails.
 export const MAX_FIX_ATTEMPTS = 3;
@@ -295,4 +300,8 @@ export async function collectAppTrafficWorkflow(): Promise<void> {
 
 export async function lifecycleSweepWorkflow(): Promise<void> {
   await runLifecycleSweep();
+}
+
+export async function checkCustomDomainsWorkflow(): Promise<void> {
+  await checkCustomDomains();
 }
