@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 
 import { copy } from "../../data/copy";
 import type { Project } from "../../trpc";
+import { pointForStyle } from "../../utils/designSpace";
 import { ProjectPage } from "../ProjectPage";
 import { Routes } from "../Routes";
 import {
@@ -1033,10 +1034,6 @@ describe("ProjectPage designer", () => {
   });
 
   it("says which look the app has and why, and restyles it with another the person picks", async () => {
-    const looks = [
-      { id: "calm", name: "Calm", summary: "Calm and spacious." },
-      { id: "ledger", name: "Ledger", summary: "Dense and orderly." },
-    ];
     const server = projectServer({
       project: live,
       latestBuild: passed,
@@ -1045,12 +1042,13 @@ describe("ProjectPage designer", () => {
         enabled: true,
         current: {
           style: "ledger",
+          point: pointForStyle("ledger")!,
           name: "Ledger",
           summary: "Dense and orderly.",
           chosenBy: "lead",
           reason: "Staff work through many orders a day.",
         },
-        styles: looks,
+        styles: [],
       },
     });
     const calls = renderWithApi(<ProjectPage id={7} />, {
@@ -1065,15 +1063,26 @@ describe("ProjectPage designer", () => {
     expect(
       within(section).getByText(copy.project.look.why.lead("Staff work through many orders a day."))
     ).toBeVisible();
-    const use = within(section).getByRole("button", { name: copy.project.look.use });
-    expect(within(section).getByRole("radio", { name: /Ledger/ })).toBeChecked();
+    const use = within(section).getByRole("button", { name: copy.project.styler.useLook });
     expect(use).toBeDisabled();
 
-    await userEvent.click(within(section).getByRole("radio", { name: /Calm/ }));
+    const picks = within(
+      within(section).getByRole("group", { name: copy.project.styler.picksLegend })
+    ).getAllByRole("button");
+    expect(picks[0]).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(picks[1]);
     await userEvent.click(use);
 
     await waitFor(() =>
-      expect(calls).toContainEqual({ path: "design.pick", input: { id: 7, style: "calm" } })
+      expect(calls).toContainEqual(
+        expect.objectContaining({
+          path: "design.pick",
+          input: expect.objectContaining({
+            id: 7,
+            point: expect.objectContaining({ axes: expect.any(Object), hue: expect.any(Number) }),
+          }),
+        })
+      )
     );
   });
 

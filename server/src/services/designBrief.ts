@@ -17,6 +17,7 @@ import {
   pointForStyle,
   sampleOne,
   type DesignPoint,
+  type DesignRegion,
   type GeneratedDesign,
 } from "./designSpace.ts";
 import {
@@ -39,6 +40,23 @@ export const GENERATED_STYLE = "generated";
 const axisRegionSchema = z.strictObject({
   center: z.number().min(0).max(1),
   spread: z.number().min(0).max(1),
+});
+
+export const designPointSchema = z.strictObject({
+  axes: z.strictObject({
+    shape: z.number().min(0).max(1),
+    chroma: z.number().min(0).max(1),
+    warmth: z.number().min(0).max(1),
+    mood: z.number().min(0).max(1),
+    density: z.number().min(0).max(1),
+    weight: z.number().min(0).max(1),
+    depth: z.number().min(0).max(1),
+    voice: z.number().min(0).max(1),
+    energy: z.number().min(0).max(1),
+    play: z.number().min(0).max(1),
+  }),
+  hue: z.number().min(0).max(360),
+  harmony: z.enum(HARMONIES),
 });
 
 export const regionSchema = z.strictObject({
@@ -85,6 +103,7 @@ export type PointLead = {
   readonly point: DesignPoint;
   readonly reason: string;
   readonly screens: Lead["screens"];
+  readonly region?: DesignRegion;
 };
 
 export type DesignBriefInput = Lead | LegacyLead | PointLead | undefined;
@@ -108,6 +127,8 @@ export type DesignBrief = {
   // The point in the generative design space. Absent only on legacy rows persisted before #345,
   // which still resolve cleanly via `pointOfBrief`.
   readonly point?: DesignPoint;
+  // The design lead's region, kept so the UI Styler can sample starting alternatives inside it.
+  readonly region?: DesignRegion;
   readonly chosenBy: DesignChooser;
   readonly reason: string;
   // Custom property to value. Light holds every token; dark only the colors that change.
@@ -243,16 +264,19 @@ export const designBrief = (
   const { chosenBy, avoid, seed } = resolveOptions(input, optionsOrChooser);
   let style: string;
   let point: DesignPoint;
+  let region: DesignRegion | undefined;
   if (!input) {
     style = DEFAULT_STYLE;
     point = DEFAULT_POINT;
-  } else if ("region" in input) {
-    style = GENERATED_STYLE;
-    const effectiveSeed = seed ?? seedFromText(JSON.stringify(input.region) + input.reason);
-    point = sampleOne(input.region, avoid, effectiveSeed);
   } else if ("point" in input) {
     style = GENERATED_STYLE;
     point = input.point;
+    region = input.region;
+  } else if ("region" in input) {
+    style = GENERATED_STYLE;
+    region = input.region;
+    const effectiveSeed = seed ?? seedFromText(JSON.stringify(input.region) + input.reason);
+    point = sampleOne(input.region, avoid, effectiveSeed);
   } else {
     const legacy = styleById(input.style);
     style = legacy?.id ?? DEFAULT_STYLE;
@@ -264,6 +288,7 @@ export const designBrief = (
   return {
     style,
     point: generated.point,
+    ...(region ? { region } : {}),
     chosenBy,
     reason:
       input?.reason ??

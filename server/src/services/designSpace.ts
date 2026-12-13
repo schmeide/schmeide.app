@@ -1,7 +1,7 @@
 // Generative design engine (#345): every app's look is a point on ten axes (0..1), an accent hue
 // (0..359 deg), and a color harmony. Pure: computes tokens, OKLCH palettes solved for WCAG contrast
 // in both themes, piece descriptions, and region sampling avoiding existing apps of the business.
-import { contrastRatio } from "./contrast.ts";
+import { contrastRatio, isHexColor } from "./contrast.ts";
 import type { Colors, Style, Theme } from "./designStyles.ts";
 
 export const AXES = [
@@ -382,6 +382,28 @@ const bytesToHex = ([r, g, b]: readonly [number, number, number]): string =>
 
 export const oklchToHex = (L: number, C: number, h: number): string =>
   bytesToHex(oklchToBytes(L, C, h));
+
+// Extracts the accent hue (0..359) and chroma axis (0..1) from a #rrggbb brand color so the
+// generative engine can adopt the brand's hue and saturation while still solving contrast.
+export const hexToHueChroma = (
+  hex: string
+): { readonly hue: number; readonly chroma: number } | null => {
+  const trimmed = hex.trim();
+  if (!isHexColor(trimmed)) return null;
+  const r = srgbByteToLinear(parseInt(trimmed.slice(1, 3), 16));
+  const g = srgbByteToLinear(parseInt(trimmed.slice(3, 5), 16));
+  const b = srgbByteToLinear(parseInt(trimmed.slice(5, 7), 16));
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  const bLab = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  const okChroma = Math.hypot(a, bLab);
+  if (okChroma < 1e-4) return { hue: 0, chroma: 0 };
+  const hue = Math.round(normalizeHue((Math.atan2(bLab, a) * 180) / Math.PI)) % 360;
+  const chroma = round3(clamp((okChroma - 0.05) / (0.2 - 0.05), 0, 1));
+  return { hue, chroma };
+};
 
 const SOLVE_STEPS = 400;
 

@@ -1,0 +1,284 @@
+.styler {
+  display: grid;
+  gap: var(--space-m);
+  min-width: 0;
+}
+
+.setupCard {
+  margin-top: var(--space-m);
+  padding: var(--space-m);
+  background: var(--color-inset);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-input);
+}
+
+.setupCard h3 {
+  margin-top: 0;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-s) var(--space-m);
+  min-width: 0;
+}
+
+.toggleGroup {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.toggle {
+  min-height: var(--hit-target);
+  padding: var(--space-xs) var(--space-m);
+  font-size: var(--text-small);
+  border-color: var(--color-field-border);
+  background: var(--color-field);
+}
+
+.toggle[aria-pressed="true"] {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.picks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13.5rem, 100%), 1fr));
+  gap: var(--space-s);
+  min-width: 0;
+}
+
+.pickCard {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--space-xs);
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-m);
+  background: var(--color-field);
+  border: 2px solid var(--color-field-border);
+  border-radius: var(--radius-input);
+  text-align: left;
+  font-weight: 400;
+}
+
+.pickCard[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+}
+
+.pickHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-s);
+  width: 100%;
+}
+
+.pickBadge {
+  display: inline-block;
+  padding: 0.125rem var(--space-s);
+  background: var(--color-highlight);
+  color: var(--color-on-highlight);
+  border-radius: var(--radius-badge);
+  font-size: var(--text-label);
+  font-weight: 700;
+}
+
+.pickName {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.pickReason {
+  margin: 0;
+  font-size: var(--text-small);
+  color: var(--color-muted);
+}
+
+.swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.swatch {
+  display: inline-block;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  border: 1px solid var(--color-field-border);
+  background: var(--swatch);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-s);
+  min-width: 0;
+}
+
+.recentWrap {
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.groupLabel {
+  margin: 0;
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--color-muted);
+}
+
+.recent {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.recentButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-s);
+  min-height: var(--hit-target);
+  padding: var(--space-xs) var(--space-m);
+  background: var(--color-field);
+  border: 2px solid var(--color-field-border);
+  border-radius: var(--radius-badge);
+  font-size: var(--text-small);
+  font-weight: 500;
+}
+
+.recentButton[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  font-weight: 700;
+}
+
+.fineTune {
+  padding: var(--space-m);
+  background: var(--color-field);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-input);
+}
+
+.fineTuneBody {
+  display: grid;
+  gap: var(--space-m);
+  margin-top: var(--space-m);
+  min-width: 0;
+}
+
+.sliders {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  gap: var(--space-m);
+  min-width: 0;
+}
+
+.sliderField {
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.sliderHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-s);
+  font-size: var(--text-small);
+}
+
+.sliderPoles {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-s);
+  font-size: var(--text-label);
+  color: var(--color-muted);
+}
+
+.range {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--hit-target);
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  accent-color: var(--color-accent);
+  cursor: pointer;
+}
+
+.hueRange {
+  width: 100%;
+  min-width: 0;
+  height: 0.875rem;
+  min-height: var(--hit-target);
+  padding: 0;
+  background: var(--hue-spectrum) center / 100% 0.625rem no-repeat;
+  border: 0;
+  border-radius: var(--radius-badge);
+  accent-color: var(--color-accent);
+  cursor: pointer;
+}
+
+.colorSection {
+  display: grid;
+  gap: var(--space-m);
+  padding-top: var(--space-m);
+  border-top: 1px solid var(--color-border);
+  min-width: 0;
+}
+
+.brandRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-s);
+  min-width: 0;
+}
+
+.colorPicker {
+  flex: none;
+  width: var(--hit-target);
+  height: var(--hit-target);
+  min-height: var(--hit-target);
+  padding: var(--space-xs);
+  cursor: pointer;
+}
+
+.hexInput {
+  flex: 1 1 8rem;
+  max-width: 11rem;
+  min-width: 0;
+  font-family: var(--font-mono);
+}
+
+.statusNote {
+  margin: 0;
+  font-size: var(--text-small);
+  color: var(--color-success);
+  font-weight: 600;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}

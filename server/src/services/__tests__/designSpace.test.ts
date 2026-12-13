@@ -11,7 +11,9 @@ import {
   designName,
   designSummary,
   distance,
+  hexToHueChroma,
   hueDistance,
+  oklchToHex,
   piecesFromDesign,
   pointForStyle,
   sample,
@@ -322,5 +324,31 @@ describe("pointForStyle()", () => {
     }
     expect(new Set(points.map((p) => JSON.stringify(p))).size).toBe(STYLES.length);
     expect(pointForStyle("unknown-style")).toBeUndefined();
+  });
+});
+
+describe("hexToHueChroma()", () => {
+  it("recovers hue and chroma axis values from in-gamut OKLCH hex colors", () => {
+    for (const [targetHue, targetChroma] of [
+      [25, 0.6],
+      [150, 0.4],
+      [220, 0.3],
+      [310, 0.5],
+    ] as const) {
+      const hex = oklchToHex(0.55, 0.05 + (0.2 - 0.05) * targetChroma, targetHue);
+      const parsed = hexToHueChroma(hex);
+      expect(parsed).not.toBeNull();
+      expect(hueDistance(parsed!.hue, targetHue)).toBeLessThan(3);
+      expect(Math.abs(parsed!.chroma - targetChroma)).toBeLessThan(0.05);
+    }
+    expect(hexToHueChroma("#cc3311")!.chroma).toBeGreaterThan(0.7);
+    expect(hexToHueChroma("#687882")!.chroma).toBeLessThan(0.2);
+  });
+
+  it("handles neutral grays cleanly and rejects non-hex input", () => {
+    expect(hexToHueChroma("#808080")).toEqual({ hue: 0, chroma: 0 });
+    expect(hexToHueChroma("#ffffff")).toEqual({ hue: 0, chroma: 0 });
+    expect(hexToHueChroma("not-a-color")).toBeNull();
+    expect(hexToHueChroma("#123")).toBeNull();
   });
 });

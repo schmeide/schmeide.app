@@ -61,6 +61,16 @@
   --color-danger-bg: #fbeae8;
   --color-warning: #a67c00;
   --color-warning-bg: #fcf1c4;
+  --hue-spectrum: linear-gradient(
+    to right,
+    hsl(0 75% 48%),
+    hsl(60 75% 48%),
+    hsl(120 75% 42%),
+    hsl(180 75% 42%),
+    hsl(240 75% 52%),
+    hsl(300 75% 48%),
+    hsl(360 75% 48%)
+  );
 
   --font-sans: "Figtree", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Young Serif", ui-serif, Georgia, serif;

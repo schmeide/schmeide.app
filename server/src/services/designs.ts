@@ -4,7 +4,21 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { projectDesigns } from "../db/schema.ts";
-import { briefIdentity, designBrief, type DesignChooser } from "./designBrief.ts";
+import {
+  briefIdentity,
+  designBrief,
+  designPointSchema,
+  pointOfBrief,
+  type DesignBrief,
+  type DesignChooser,
+} from "./designBrief.ts";
+import {
+  design,
+  designName,
+  distance,
+  type DesignPoint,
+  type DesignRegion,
+} from "./designSpace.ts";
 import { STYLES, styleById } from "./designStyles.ts";
 import { ConflictError } from "./errors.ts";
 import { findProject, requestChange, type Deps } from "./projects.ts";
@@ -14,10 +28,19 @@ export type DesignDeps = Deps & {
   readonly designTeam?: boolean;
 };
 
-export const pickLookSchema = z.object({
-  id: z.number().int().positive(),
-  style: z.enum(STYLES.map((style) => style.id) as [string, ...string[]]),
-});
+const styleIdSchema = z.enum(STYLES.map((style) => style.id) as [string, ...string[]]);
+
+export const pickLookSchema = z.union([
+  z.object({
+    id: z.number().int().positive(),
+    style: styleIdSchema,
+  }),
+  z.object({
+    id: z.number().int().positive(),
+    point: designPointSchema,
+  }),
+]);
+export type PickLookInput = z.infer<typeof pickLookSchema>;
 
 export const LOOKS_OFF =
   "Picking a look is not open yet. Your app keeps its current look; try again once it opens.";
@@ -34,6 +57,8 @@ export type Design = {
   readonly enabled: boolean;
   readonly current: {
     readonly style: string;
+    readonly point: DesignPoint;
+    readonly region?: DesignRegion;
     readonly name: string;
     readonly summary: string;
     readonly chosenBy: DesignChooser;
@@ -55,6 +80,8 @@ export const getDesign = async (deps: DesignDeps, id: number): Promise<Design> =
       row && look
         ? {
             style: row.style,
+            point: pointOfBrief(row.brief),
+            ...(row.brief.region ? { region: row.brief.region } : {}),
             name: look.name,
             summary: look.summary,
             chosenBy: row.chosenBy,
@@ -65,22 +92,48 @@ export const getDesign = async (deps: DesignDeps, id: number): Promise<Design> =
   };
 };
 
+const samePoint = (a: DesignPoint, b: DesignPoint): boolean =>
+  a.harmony === b.harmony && distance(a, b) < 1e-4;
+
 // Stores the person's pick. Before the first build it is only stored, and that build keeps it.
 // A built app gets it as a restyle change, started now or queued behind a running build; an app
 // built without a brief gets its first one this way, and only this way.
-export const pickLook = async (
-  deps: DesignDeps,
-  input: { readonly id: number; readonly style: string }
-): Promise<void> => {
+export const pickLook = async (deps: DesignDeps, input: PickLookInput): Promise<void> => {
   if (!deps.designTeam) throw new ConflictError(LOOKS_OFF);
   const project = await findProject(deps.db, input.id);
   const current = await briefRow(deps.db, input.id);
-  if (current?.style === input.style) return;
-  const brief = designBrief(
-    { style: input.style, reason: "You picked this look.", screens: current?.brief.screens ?? [] },
-    project.brandColors,
-    "person"
-  );
+  const built = !["draft", "spec_generating", "spec_ready"].includes(project.status);
+
+  let brief: DesignBrief;
+  let lookLabel: string;
+  if ("point" in input) {
+    const normalized = design(input.point);
+    if (built && current && samePoint(pointOfBrief(current.brief), normalized.point)) return;
+    brief = designBrief(
+      {
+        point: normalized.point,
+        reason: "You picked this look.",
+        screens: current?.brief.screens ?? [],
+        region: current?.brief.region,
+      },
+      project.brandColors,
+      "person"
+    );
+    lookLabel = designName(normalized);
+  } else {
+    if (current?.style === input.style) return;
+    brief = designBrief(
+      {
+        style: input.style,
+        reason: "You picked this look.",
+        screens: current?.brief.screens ?? [],
+      },
+      project.brandColors,
+      "person"
+    );
+    lookLabel = input.style;
+  }
+
   await deps.db.transaction(async (raw) => {
     const tx = raw as unknown as Db;
     const values = { style: brief.style, chosenBy: brief.chosenBy, brief };
@@ -88,11 +141,10 @@ export const pickLook = async (
       .insert(projectDesigns)
       .values({ projectId: input.id, ...values })
       .onConflictDoUpdate({ target: projectDesigns.projectId, set: values });
-    const built = !["draft", "spec_generating", "spec_ready"].includes(project.status);
     if (built)
       await requestChange(
         { ...deps, db: tx },
-        { id: input.id, request: restyleRequest(input.style) }
+        { id: input.id, request: restyleRequest(lookLabel) }
       );
   });
 };
