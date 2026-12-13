@@ -1046,6 +1046,14 @@ export const copy = {
           : `${app}: ${count} checks need confirmation before building.`,
       checksWaitingAction: "Open the app to review and confirm before starting the build.",
       openChecksApp: (app: string) => `Review ${app}`,
+      domainStoppedSummary: (app: string, domain: string) => `${app}: ${domain} stopped working.`,
+      domainRecordsWrongSummary: (app: string, domain: string) =>
+        `${app}: DNS records for ${domain} need fixing.`,
+      domainStoppedAction:
+        "Visitors may not be able to reach your app at this address. Check your domain settings.",
+      domainRecordsWrongAction:
+        "The DNS records found do not match what Schmeide expects. Open Settings to compare them.",
+      openDomainSettings: (app: string) => `Check ${app} domain`,
       atLimitSummary: (limit: string) => `You reached your ${limit} monthly spending limit.`,
       atLimitAction:
         "New changes wait until next month or until a business owner raises the limit. Your live apps stay online.",

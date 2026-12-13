@@ -48,6 +48,7 @@ import { createMockupGenerator } from "./services/mockups.ts";
 import { createKubeAppDbConnector } from "./services/appData.ts";
 import { ensureAppTrafficSchedule } from "./services/activity.ts";
 import { ensureAppStatsSchedule } from "./services/appStats.ts";
+import { ensureCustomDomainsSchedule } from "./services/domains.ts";
 import { ensureLifecycleSchedule } from "./services/lifecycle.ts";
 import { createInterviewer, createReadBackWriter } from "./services/interviewer.ts";
 import { createUsageAlertChecker } from "./services/metering.ts";
@@ -321,6 +322,13 @@ const startWorker = async () => {
       }
     );
     if (lifecycleStatus) console.log(`Lifecycle sweep schedule: ${lifecycleStatus}.`);
+    const domainsStatus = await ensureCustomDomainsSchedule(client.schedule, taskQueue).catch(
+      (error: unknown) => {
+        console.error("Failed to register custom domains schedule:", error);
+        return undefined;
+      }
+    );
+    if (domainsStatus) console.log(`Custom domains schedule: ${domainsStatus}.`);
   }
   // On the worker, which keeps the build logs: at start and each day after (services/retention.ts).
   const sweep = () =>
@@ -386,6 +394,7 @@ const startApi = (authConfig: AuthConfig) => {
       statsKubernetes: parseRunner(env.SCHMEIDE_RUNNER) === "kubernetes",
       email: emailService,
       publicUrl,
+      appsDomain: runner?.hosting.domain ?? (env.SCHMEIDE_APPS_DOMAIN?.trim() || undefined),
       appDbConnector: runner ? createKubeAppDbConnector(runner.hosting.cluster) : undefined,
     },
     {

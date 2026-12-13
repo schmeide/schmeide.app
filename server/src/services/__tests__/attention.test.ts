@@ -260,4 +260,93 @@ describe("buildNeedsAttention", () => {
       },
     ]);
   });
+
+  it("emits domain_needs_attention only for domains in records_wrong or stopped_working", () => {
+    const items = buildNeedsAttention({
+      projects: [
+        {
+          id: 12,
+          name: "Orders",
+          pageTitle: "Maple Orders",
+          slug: "orders",
+          status: "live",
+          latestBuildStatus: "passed",
+          failedAt: null,
+          domain: {
+            domain: "orders.maple.example",
+            state: "stopped_working",
+            lastError: "The CNAME record is missing.",
+          },
+        },
+        {
+          id: 13,
+          name: "Invoices",
+          pageTitle: null,
+          slug: "invoices",
+          status: "live",
+          latestBuildStatus: "passed",
+          failedAt: null,
+          domain: {
+            domain: "invoices.maple.example",
+            state: "records_wrong",
+            lastError: "The CNAME points elsewhere.",
+          },
+        },
+        {
+          id: 14,
+          name: "Healthy Domain",
+          pageTitle: null,
+          slug: "healthy-domain",
+          status: "live",
+          latestBuildStatus: "passed",
+          failedAt: null,
+          domain: {
+            domain: "app.maple.example",
+            state: "connected",
+            lastError: null,
+          },
+        },
+        {
+          id: 15,
+          name: "Waiting Domain",
+          pageTitle: null,
+          slug: "waiting-domain",
+          status: "live",
+          latestBuildStatus: "passed",
+          failedAt: null,
+          domain: {
+            domain: "wait.maple.example",
+            state: "waiting_records",
+            lastError: null,
+          },
+        },
+      ],
+      monthCostUsd: 0,
+      allowanceUsd: 25,
+      monthlyLimitUsd: null,
+    });
+
+    expect(items).toEqual([
+      {
+        kind: "domain_needs_attention",
+        projectId: 12,
+        projectName: "Orders",
+        projectPageTitle: "Maple Orders",
+        projectSlug: "orders",
+        domain: "orders.maple.example",
+        domainState: "stopped_working",
+        lastError: "The CNAME record is missing.",
+      },
+      {
+        kind: "domain_needs_attention",
+        projectId: 13,
+        projectName: "Invoices",
+        projectPageTitle: null,
+        projectSlug: "invoices",
+        domain: "invoices.maple.example",
+        domainState: "records_wrong",
+        lastError: "The CNAME points elsewhere.",
+      },
+    ]);
+  });
 });

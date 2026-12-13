@@ -31,6 +31,7 @@ export const API_PORT = 3000;
 export const STATS_SECRET_ENV = "SCHMEIDE_STATS_SECRET";
 export const AUTH_SECRET_ENV = "SCHMEIDE_AUTH_SECRET";
 export const ACCESS_MODE_ENV = "SCHMEIDE_ACCESS_MODE";
+export const DEFAULT_CERT_CLUSTER_ISSUER = "letsencrypt-prod";
 const WEB_UID = 101;
 const API_UID = 1000;
 
@@ -86,6 +87,10 @@ export type AppCopy = {
   // Per-project sign-in secret and access mode for the api container (#84).
   // Provisioned beside DATABASE_URL when set; never exposed to the web or migrate containers.
   readonly access?: AppAccessConfig;
+  // Verified custom domain connected to the production copy (#87).
+  readonly customDomain?: string;
+  // cert-manager ClusterIssuer name used to issue and renew the custom domain's TLS certificate.
+  readonly certClusterIssuer?: string;
 };
 
 export const copyUrl = (app: Pick<AppCopy, "host" | "domain" | "copy">): string =>
@@ -257,6 +262,25 @@ export const appObjects = (app: AppCopy, replicas = 1): readonly object[] => {
         { name: ACCESS_MODE_ENV, value: app.access.mode },
       ]
     : [];
+  const previewHost = `${copyHost(app.host, app.copy)}.${app.domain}`;
+  const customDomain = app.customDomain?.trim().toLowerCase() || undefined;
+  const httpPaths = [
+    {
+      path: "/",
+      pathType: "Prefix",
+      backend: { service: { name, port: { name: "http" } } },
+    },
+  ];
+  const ingressMetadata = customDomain
+    ? {
+        ...metadata,
+        annotations: {
+          "cert-manager.io/cluster-issuer": app.certClusterIssuer ?? DEFAULT_CERT_CLUSTER_ISSUER,
+          "schmeide.app/redirect-from": previewHost,
+          "schmeide.app/redirect-to": customDomain,
+        },
+      }
+    : metadata;
   const user = (uid: number) => ({ ...restricted, runAsUser: uid, runAsGroup: uid });
   return [
     {
@@ -346,25 +370,31 @@ export const appObjects = (app: AppCopy, replicas = 1): readonly object[] => {
       },
     },
     {
-      // No tls: Traefik's default TLSStore serves the *.apps wildcard on its https entry point.
+      // Without customDomain: Traefik's default TLSStore serves the *.apps wildcard.
+      // With customDomain: cert-manager issues a dedicated TLS Secret for the custom host (#87).
       apiVersion: "networking.k8s.io/v1",
       kind: "Ingress",
-      metadata,
+      metadata: ingressMetadata,
       spec: {
         ingressClassName: "traefik",
+        ...(customDomain
+          ? {
+              tls: [{ hosts: [customDomain], secretName: `${name}-custom-tls` }],
+            }
+          : {}),
         rules: [
           {
-            host: `${copyHost(app.host, app.copy)}.${app.domain}`,
-            http: {
-              paths: [
-                {
-                  path: "/",
-                  pathType: "Prefix",
-                  backend: { service: { name, port: { name: "http" } } },
-                },
-              ],
-            },
+            host: previewHost,
+            http: { paths: httpPaths },
           },
+          ...(customDomain
+            ? [
+                {
+                  host: customDomain,
+                  http: { paths: httpPaths },
+                },
+              ]
+            : []),
         ],
       },
     },

@@ -188,5 +188,23 @@ export const formatAttentionItems = (
           to: pathTo("project", { id: item.projectId }),
         };
       }
+      case "domain_needs_attention": {
+        const name = appName({ name: item.projectName, pageTitle: item.projectPageTitle });
+        const stopped = item.domainState === "stopped_working";
+        return {
+          id: `domain-attention-${item.projectId}`,
+          tone: stopped ? "danger" : "warning",
+          summary: stopped
+            ? copy.list.attention.domainStoppedSummary(name, item.domain)
+            : copy.list.attention.domainRecordsWrongSummary(name, item.domain),
+          instruction:
+            item.lastError ??
+            (stopped
+              ? copy.list.attention.domainStoppedAction
+              : copy.list.attention.domainRecordsWrongAction),
+          actionLabel: copy.list.attention.openDomainSettings(name),
+          to: pathTo("projectSettings", { id: item.projectId }),
+        };
+      }
     }
   });
