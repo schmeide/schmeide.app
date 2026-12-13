@@ -1,0 +1,172 @@
+.intro {
+  max-width: var(--prose-width);
+  font-size: var(--text-lead);
+  color: var(--color-muted);
+}
+
+/* Known-problem banner shown above the page content only when an active notice exists. */
+.notice {
+  margin-top: var(--space-m);
+  padding: var(--space-m);
+  background: var(--color-warning-bg);
+  border-radius: var(--radius-input);
+  box-shadow: inset 4px 0 0 var(--color-warning);
+  overflow-wrap: anywhere;
+}
+
+.noticeTitle {
+  margin: 0 0 var(--space-xs);
+  font-size: var(--text-small);
+  font-weight: 700;
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  color: var(--color-warning);
+}
+
+.notice p {
+  margin: 0;
+}
+
+.card {
+  margin-top: var(--space-l);
+  padding: var(--space-gutter);
+  background: var(--color-surface);
+  border-radius: var(--radius-card);
+}
+
+@media (min-width: 640px) {
+  .card {
+    padding: var(--space-l);
+  }
+}
+
+.card h2 {
+  margin-top: 0;
+}
+
+.lead {
+  max-width: var(--prose-width);
+  color: var(--color-muted);
+}
+
+.faqList {
+  display: grid;
+  gap: var(--space-s);
+  margin: var(--space-m) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.faqItem {
+  min-width: 0;
+  background: var(--color-inset);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-input);
+}
+
+.faq {
+  padding: var(--space-s) var(--space-m);
+}
+
+.faq summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--hit-target);
+  overflow-wrap: anywhere;
+}
+
+.faq p {
+  margin: var(--space-s) 0 var(--space-xs);
+  max-width: var(--prose-width);
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}
+
+.form {
+  display: grid;
+  gap: var(--space-s);
+  max-width: 36rem;
+  margin-top: var(--space-m);
+}
+
+.form > * {
+  min-width: 0;
+}
+
+.form label {
+  margin-top: var(--space-s);
+}
+
+.select {
+  width: 100%;
+  min-height: var(--hit-target);
+  padding: 0 var(--space-m);
+  background: var(--color-field);
+  border: 2px solid var(--color-field-border);
+  border-radius: var(--radius-input);
+  color: inherit;
+  font: inherit;
+}
+
+.hint {
+  margin: 0;
+  font-size: var(--text-small);
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}
+
+.fieldError {
+  margin: 0;
+  padding: 0.75rem var(--space-m);
+  background: var(--color-danger-bg);
+  border-radius: var(--radius-input);
+  box-shadow: inset 4px 0 0 var(--color-danger);
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-s) var(--space-m);
+  margin-top: var(--space-s);
+}
+
+.actions button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.status {
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.sent {
+  display: grid;
+  gap: var(--space-s);
+  max-width: var(--prose-width);
+  margin-top: var(--space-m);
+  padding: var(--space-m);
+  background: var(--color-inset);
+  border-radius: var(--radius-input);
+  box-shadow: inset 4px 0 0 var(--color-success);
+  overflow-wrap: anywhere;
+}
+
+.sent h3,
+.sent p {
+  margin: 0;
+}
+
+.sent button {
+  justify-self: start;
+  max-width: 100%;
+  margin-top: var(--space-xs);
+  overflow-wrap: anywhere;
+}
+
+.signInLink {
+  composes: primaryLink from "./SignInPage.module.css";
+  margin-top: var(--space-s);
+}

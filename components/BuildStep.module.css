@@ -88,6 +88,10 @@
   overflow-wrap: anywhere;
 }
 
+.helpAction {
+  margin: var(--space-m) 0;
+}
+
 .log {
   max-height: 24rem;
   overflow: auto;

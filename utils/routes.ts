@@ -98,6 +98,33 @@ export const matchRoute = (pathname: string, dev = import.meta.env.DEV): RouteMa
 export const pathTo = (name: RouteName, params: RouteParams = {}): string =>
   table[name].path.replace(/:(\w+)/g, (_, key: string) => String(params[key]));
 
+// The longest help subject the server accepts (HELP_SUBJECT_MAX in server/src/db/schema.ts).
+export const HELP_SUBJECT_MAX = 200;
+
+// Builds a `/help` link with optional pre-filled app and subject query parameters.
+export const helpPath = (
+  options: { readonly projectId?: number; readonly subject?: string } = {}
+): string => {
+  const params = new URLSearchParams();
+  if (options.projectId !== undefined) params.set("project", String(options.projectId));
+  const subject = options.subject?.trim();
+  if (subject) params.set("subject", subject.slice(0, HELP_SUBJECT_MAX));
+  const query = params.toString();
+  return query ? `${pathTo("help")}?${query}` : pathTo("help");
+};
+
+// Reads pre-filled app and subject from `/help` query parameters, ignoring invalid values.
+export const helpPrefillFrom = (
+  search: string
+): { readonly projectId: number | null; readonly subject: string } => {
+  const params = new URLSearchParams(search);
+  const rawProject = params.get("project");
+  const projectId =
+    rawProject && ID.test(rawProject) && Number(rawProject) > 0 ? Number(rawProject) : null;
+  const subject = (params.get("subject") ?? "").trim().slice(0, HELP_SUBJECT_MAX);
+  return { projectId, subject };
+};
+
 // A path on this site, or null. Rejects another origin and a protocol-relative path (`//evil`).
 export const sitePath = (value: string | null): string | null =>
   value && /^\/(?![/\\])/.test(value) ? value : null;

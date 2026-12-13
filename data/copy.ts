@@ -345,6 +345,82 @@ export const copy = {
   report: {
     lookedAt: "We look at a report within two working days.",
   },
+  // Help page (/help), contact form, known-problem notice, and unbuildable requests (#67).
+  help: {
+    intro: "Answers to common questions, and a way to reach us when something gets stuck.",
+    noticeLabel: "Service notice",
+    noticeTitle: "Known issue",
+    faqTitle: "Common questions",
+    faqs: [
+      {
+        question: "A build failed. What should I do?",
+        answer:
+          "You do not need to read or fix any code. Press “Try again” to let Schmeide have another go, or press “Get help with this build” to send us a note. We attach your app and the failed build automatically so you do not have to look anything up.",
+      },
+      {
+        question: "Does a change affect my live app right away?",
+        answer:
+          "No. After the first build, every change goes into the version being worked on first so you can try it safely. Your customers keep seeing your live app until you press “Put this version live”.",
+      },
+      {
+        question: "Can I go back to an earlier version of my app?",
+        answer:
+          "Yes. Open Versions on your app to see every version and put an earlier one live again.",
+      },
+      {
+        question: "What kinds of apps can Schmeide build?",
+        answer:
+          "Schmeide builds apps that open in a browser on a phone or a computer. It does not build apps for the app stores or connect to outside tools yet. If you need something it cannot build, tell us below.",
+      },
+      {
+        question: "How do I invite someone from my business?",
+        answer:
+          "Open Business from the account menu and create an invitation link for their email address. Send them that link so they can join your business as an editor.",
+      },
+    ],
+    buildSubject: (name?: string) => (name ? `Help with ${name} build` : "Help with my build"),
+    contact: {
+      title: "Contact us",
+      intro:
+        "Send us a message and we will look into it. We usually reply within one business day.",
+      autoContext:
+        "You do not need to look up any IDs. When you send this message, Schmeide attaches your account, the app you pick, and its latest build automatically.",
+      signedOut: "Sign in to send us a message so we can attach your account and reply to you.",
+      signIn: "Sign in",
+      appLabel: "Which app is this about?",
+      generalOption: "General (not about a specific app)",
+      subjectLabel: "Subject",
+      subjectPlaceholder: "Short summary of what you need help with",
+      subjectMissing: "Write a short subject first.",
+      messageLabel: "Message",
+      messagePlaceholder: "Tell us what happened or what you were trying to do.",
+      messageMissing: "Write a message first.",
+      send: "Send message",
+      sending: "Sending…",
+      sentTitle: "Message sent",
+      sentBody:
+        "We have your message along with your account details. We will reply by email within one business day.",
+      sendAnother: "Send another message",
+      keptOnError: "Your subject and message are still here so nothing was lost.",
+    },
+    unbuildable: {
+      title: "Schmeide can't build what I need",
+      intro:
+        "Tell us what you wanted to build that Schmeide does not support yet. We read and count every request to decide what to add next.",
+      signedOut: "Sign in to tell us what you wanted to build.",
+      label: "What did you need to build?",
+      placeholder:
+        "For example, an iPhone app that works offline or an app connected to QuickBooks.",
+      missing: "Describe what you needed to build first.",
+      submit: "Send request",
+      sending: "Sending…",
+      recordedTitle: "Request recorded",
+      recordedBody:
+        "Thank you. We have recorded what you needed so we can count it for future updates.",
+      sendAnother: "Record another request",
+      keptOnError: "Your description is still here so nothing was lost.",
+    },
+  },
   signInPage: {
     intro:
       "Schmeide is open by invitation for now. Sign in with the email address you were invited with.",
@@ -963,6 +1039,7 @@ export const copy = {
       more: "Show older builds",
     },
     failureTitle: "What went wrong",
+    getHelpWithBuild: "Get help with this build",
     summaryTitle: "What is happening",
     summaryWaiting: "An account of the build in plain words appears here as it goes.",
     summaryNone:

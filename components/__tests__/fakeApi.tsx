@@ -20,6 +20,7 @@ import type {
   Project,
   Question,
   ReadBack,
+  SupportNotice,
   TimeTotals,
   Usage,
   VersionFeature,
@@ -83,6 +84,14 @@ export const demoOwner: Session = {
   canBuild: true,
 };
 
+const at = new Date("2026-11-16T10:00:00Z");
+
+const defaultSupportHandlers: Handlers = {
+  "support.notice": () => null,
+  "support.sendHelp": () => ({ id: 1, createdAt: at }),
+  "support.recordUnbuildable": () => ({ id: 1, createdAt: at }),
+};
+
 // `session` is who is signed in; left out, it is an owner with one business. "server" asks the
 // handlers instead (`session.get`), as the real app does.
 export const renderWithApi = (
@@ -92,7 +101,9 @@ export const renderWithApi = (
 ) => {
   const calls: Call[] = [];
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const trpcClient = createTRPCClient<AppRouter>({ links: [fakeLink(handlers, calls)] });
+  const trpcClient = createTRPCClient<AppRouter>({
+    links: [fakeLink({ ...defaultSupportHandlers, ...handlers }, calls)],
+  });
   render(
     <QueryClientProvider client={queryClient}>
       <TRPCProvider trpcClient={trpcClient} queryClient={queryClient}>
@@ -102,8 +113,6 @@ export const renderWithApi = (
   );
   return calls;
 };
-
-const at = new Date("2026-11-16T10:00:00Z");
 
 export const aProject = (overrides: Partial<Project> = {}): Project => ({
   id: 7,
@@ -311,7 +320,11 @@ export const projectServer = (state: {
   checks?: readonly PlannedFeature[];
   staging?: { readonly buildId: number | null; readonly features: readonly VersionFeature[] };
   results?: Readonly<Record<number, readonly VersionFeature[]>>;
+  supportNotice?: SupportNotice;
 }): Handlers => ({
+  "support.notice": () => state.supportNotice ?? null,
+  "support.sendHelp": () => ({ id: 1, createdAt: at }),
+  "support.recordUnbuildable": () => ({ id: 1, createdAt: at }),
   "readBack.get": () => state.readBack ?? aReadBack(),
   "design.get": () => state.design ?? { enabled: false, current: null, styles: [] },
   "interview.get": () => state.interview ?? anInterview(),

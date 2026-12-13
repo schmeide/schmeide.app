@@ -164,17 +164,41 @@ describe("BuildStep for a first build", () => {
     expect(screen.queryByText(copy.project.canLeave)).toBeNull();
   });
 
-  it("says what went wrong when it failed, without the phases or a way to open the app", () => {
-    renderBuild(
-      { status: "failed", error: "make test failed", finishedAt: new Date() },
-      [],
-      "https://app.example"
+  it("says what went wrong when it failed, offers a help link for this build, and hides phases and open link", () => {
+    renderWithApi(
+      <BuildStep
+        build={aBuild({
+          projectId: 7,
+          status: "failed",
+          error: "make test failed",
+          finishedAt: new Date(),
+        })}
+        title="Build"
+        appUrl="https://app.example"
+        appName="Invoices"
+      />,
+      {
+        "builds.events": () => [],
+        "builds.summaries": () => [],
+      }
     );
 
     expect(screen.getByText(copy.project.buildStatus.failed)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: copy.project.failureTitle })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: copy.project.getHelpWithBuild })).toHaveAttribute(
+      "href",
+      "/help?project=7&subject=Help+with+Invoices+build"
+    );
     expect(screen.queryByRole("list", { name: copy.project.phasesLabel })).toBeNull();
     expect(screen.queryByRole("link", { name: OPEN_APP })).toBeNull();
+  });
+
+  it("offers a help link on a failed build even without an error block, and omits it on non-failed builds", () => {
+    renderBuild({ projectId: 9, status: "failed", error: null, finishedAt: new Date() });
+    expect(screen.getByRole("link", { name: copy.project.getHelpWithBuild })).toHaveAttribute(
+      "href",
+      "/help?project=9&subject=Help+with+my+build"
+    );
   });
 
   it("shows a canceled build as canceled, not failed", () => {
@@ -183,6 +207,7 @@ describe("BuildStep for a first build", () => {
     expect(screen.getByText(copy.project.buildStatus.canceled)).toBeInTheDocument();
     expect(screen.queryByText(copy.project.buildStatus.failed)).toBeNull();
     expect(screen.queryByRole("heading", { name: copy.project.failureTitle })).toBeNull();
+    expect(screen.queryByRole("link", { name: copy.project.getHelpWithBuild })).toBeNull();
     expect(screen.queryByRole("list", { name: copy.project.phasesLabel })).toBeNull();
   });
 

@@ -15,6 +15,7 @@ import { AdminUsagePage } from "./AdminUsagePage";
 import { BusinessPage } from "./BusinessPage";
 import { EmailPreviewPage } from "./EmailPreviewPage";
 import { FirstRun } from "./FirstRun";
+import { HelpPage } from "./HelpPage";
 import { NotFoundPage } from "./NotFoundPage";
 import { PlaceholderPage } from "./PlaceholderPage";
 import { ProjectList } from "./ProjectList";
@@ -51,7 +52,7 @@ const pages: Readonly<Record<RouteName, (params: RouteParams) => ReactNode>> = {
   adminUsage: () => <AdminUsagePage />,
   adminAudit: () => <AdminAuditPage />,
   adminReview: () => <AdminReviewPage />,
-  help: placeholder("help"),
+  help: () => <HelpPage />,
   go: () => null,
   signIn: () => <SignInPage />,
   signUp: () => <SignUpPage />,
