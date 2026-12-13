@@ -3,6 +3,7 @@
 // (production and staging) one Deployment, Service, Ingress and DATABASE_URL Secret. Pure: what
 // to apply, never how.
 import { randomInt } from "node:crypto";
+import type { AppAccessMode } from "../db/schema.ts";
 import type { Copy } from "../services/resources.ts";
 import {
   KubeError,
@@ -28,6 +29,8 @@ export const DEPLOYER_ROLE = "schmeide-tenant-deployer";
 export const WEB_PORT = 8080;
 export const API_PORT = 3000;
 export const STATS_SECRET_ENV = "SCHMEIDE_STATS_SECRET";
+export const AUTH_SECRET_ENV = "SCHMEIDE_AUTH_SECRET";
+export const ACCESS_MODE_ENV = "SCHMEIDE_ACCESS_MODE";
 const WEB_UID = 101;
 const API_UID = 1000;
 
@@ -54,6 +57,11 @@ export const appHost = (slug: string): string =>
 export const copyHost = (host: string, copy: Copy): string =>
   copy === "production" ? host : `${host}--staging`;
 
+export type AppAccessConfig = {
+  readonly mode: AppAccessMode;
+  readonly authSecret: string;
+};
+
 export type AppCopy = {
   readonly tenantId: number;
   readonly projectId: number;
@@ -75,6 +83,9 @@ export type AppCopy = {
   // Per-project secret for authenticating GET /api/_schmeide/stats on the api container (#350).
   // Provisioned beside DATABASE_URL when set; never exposed to the web container.
   readonly statsSecret?: string;
+  // Per-project sign-in secret and access mode for the api container (#84).
+  // Provisioned beside DATABASE_URL when set; never exposed to the web or migrate containers.
+  readonly access?: AppAccessConfig;
 };
 
 export const copyUrl = (app: Pick<AppCopy, "host" | "domain" | "copy">): string =>
@@ -211,6 +222,7 @@ export const databaseSecret = (
   stringData: {
     DATABASE_URL: databaseUrl,
     ...(statsSecret ? { [STATS_SECRET_ENV]: statsSecret } : {}),
+    ...(app.access?.authSecret ? { [AUTH_SECRET_ENV]: app.access.authSecret } : {}),
   },
 });
 
@@ -234,6 +246,15 @@ export const appObjects = (app: AppCopy, replicas = 1): readonly object[] => {
           name: STATS_SECRET_ENV,
           valueFrom: { secretKeyRef: { name, key: STATS_SECRET_ENV } },
         },
+      ]
+    : [];
+  const accessEnv = app.access
+    ? [
+        {
+          name: AUTH_SECRET_ENV,
+          valueFrom: { secretKeyRef: { name, key: AUTH_SECRET_ENV } },
+        },
+        { name: ACCESS_MODE_ENV, value: app.access.mode },
       ]
     : [];
   const user = (uid: number) => ({ ...restricted, runAsUser: uid, runAsGroup: uid });
@@ -289,7 +310,12 @@ export const appObjects = (app: AppCopy, replicas = 1): readonly object[] => {
               {
                 name: "api",
                 image: api,
-                env: [{ name: "PORT", value: String(API_PORT) }, databaseUrl, ...statsSecretEnv],
+                env: [
+                  { name: "PORT", value: String(API_PORT) },
+                  databaseUrl,
+                  ...statsSecretEnv,
+                  ...accessEnv,
+                ],
                 readinessProbe: {
                   httpGet: { path: "/healthz", port: API_PORT },
                   periodSeconds: 5,

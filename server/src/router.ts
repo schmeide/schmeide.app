@@ -84,6 +84,16 @@ import {
   type PlatformEmailService,
 } from "./services/email.ts";
 import { askProjectQuestion, listProjectQuestions, type Asker } from "./services/ask.ts";
+import {
+  appInviteIdSchema,
+  getProjectAccess,
+  inviteAppUser,
+  inviteAppUserSchema,
+  removeAppInvite,
+  resendAppInvite,
+  setAccessModeSchema,
+  setProjectAccessMode,
+} from "./services/appAccess.ts";
 import { getProjectStats, statsQuerySchema } from "./services/appStats.ts";
 import { getNeedsAttention } from "./services/attention.ts";
 import { auditFilters, listAdminActions, withAudit, type Actor } from "./services/audit.ts";
@@ -970,6 +980,40 @@ export const appRouter = t.router({
         fetchFn: ctx.statsFetch,
         kubernetes: ctx.statsKubernetes,
       })
+    ),
+    // Platform-managed sign-in mode and invited-people list for the built app (#84).
+    access: onProject(projectIdSchema).query(({ ctx, input }) =>
+      getProjectAccess(ctx.db, input.id)
+    ),
+    setAccessMode: onProject(setAccessModeSchema).mutation(({ ctx, input }) =>
+      setProjectAccessMode(ctx.db, input.id, input.mode, ctx.person.id)
+    ),
+    inviteAppUser: onProject(inviteAppUserSchema).mutation(({ ctx, input }) =>
+      inviteAppUser(
+        ctx.db,
+        { email: ctx.email, publicUrl: ctx.publicUrl },
+        {
+          projectId: input.id,
+          email: input.email,
+          kind: input.kind,
+          invitedBy: ctx.person.id,
+          inviterName: ctx.person.name,
+        }
+      )
+    ),
+    resendAppInvite: onProject(appInviteIdSchema).mutation(({ ctx, input }) =>
+      resendAppInvite(
+        ctx.db,
+        { email: ctx.email, publicUrl: ctx.publicUrl },
+        {
+          projectId: input.id,
+          inviteId: input.inviteId,
+          inviterName: ctx.person.name,
+        }
+      )
+    ),
+    removeAppInvite: onProject(appInviteIdSchema).mutation(({ ctx, input }) =>
+      removeAppInvite(ctx.db, { projectId: input.id, inviteId: input.inviteId })
     ),
     delete: onProject(projectIdSchema).mutation(({ ctx, input }) => deleteProject(ctx, input.id)),
   }),

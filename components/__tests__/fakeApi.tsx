@@ -9,6 +9,8 @@ import { emailTemplates } from "../../data/emails.ts";
 import type { AppRouter } from "../../server/src/router.ts";
 import type {
   AffectedProjectMatch,
+  AppAccessMode,
+  AppInvite,
   AskList,
   Build,
   BuildEstimate,
@@ -29,6 +31,7 @@ import type {
   PlanItem,
   PlannedFeature,
   Project,
+  ProjectAccess,
   ProjectFile,
   ProjectLook,
   ProjectStatsResult,
@@ -169,6 +172,24 @@ const defaultSupportHandlers: Handlers = {
       status: input.dismissed ? "dismissed" : "just_built",
     }),
   "projects.stats": () => aProjectStats(),
+  "projects.access": () => aProjectAccess(),
+  "projects.setAccessMode": (input) =>
+    aProjectAccess({
+      mode: (input.mode as AppAccessMode | undefined) ?? "invited",
+      modeChangedBy: "user-olive",
+      modeChangedAt: at,
+    }),
+  "projects.inviteAppUser": (input) =>
+    aProjectAccess({
+      invites: [
+        anAppInvite({
+          email: String(input.email ?? "guest@example.com").toLowerCase(),
+          kind: typeof input.kind === "string" ? input.kind : "member",
+        }),
+      ],
+    }),
+  "projects.resendAppInvite": () => aProjectAccess(),
+  "projects.removeAppInvite": () => aProjectAccess(),
   "files.list": () => [],
   "files.rename": (input) =>
     aFile({
@@ -308,6 +329,26 @@ export const aProjectStats = (overrides: Partial<ProjectStatsResult> = {}): Proj
   lastRefreshedAt: null,
   canRefresh: true,
   days: [],
+  ...overrides,
+});
+
+export const anAppInvite = (overrides: Partial<AppInvite> = {}): AppInvite => ({
+  id: 1,
+  email: "guest@example.com",
+  kind: "member",
+  invitedAt: at,
+  resentAt: null,
+  acceptedAt: null,
+  lastSignInAt: null,
+  ...overrides,
+});
+
+export const aProjectAccess = (overrides: Partial<ProjectAccess> = {}): ProjectAccess => ({
+  mode: "invited",
+  modeChangedBy: null,
+  modeChangedAt: null,
+  userKinds: [],
+  invites: [],
   ...overrides,
 });
 
@@ -594,10 +635,13 @@ export const projectServer = (state: {
   ask?: Partial<AskList>;
   movingOver?: MovingOverState;
   stats?: ProjectStatsResult;
+  access?: ProjectAccess;
   files?: readonly ProjectFile[];
   look?: ProjectLook;
 }): Handlers => {
   let movingOverState: MovingOverState = state.movingOver ?? aMovingOverState();
+  let accessState: ProjectAccess = state.access ?? aProjectAccess();
+  let nextInviteId = accessState.invites.reduce((max, invite) => Math.max(max, invite.id), 0) + 1;
   let lookState: ProjectLook =
     state.look ?? aProjectLook({ brandColor: state.project.brandColors[0] ?? null });
   return {
@@ -699,6 +743,43 @@ export const projectServer = (state: {
     }),
     "projects.movingOver": () => movingOverState,
     "projects.stats": () => state.stats ?? aProjectStats(),
+    "projects.access": () => accessState,
+    "projects.setAccessMode": (input) => {
+      accessState = {
+        ...accessState,
+        mode: input.mode as AppAccessMode,
+        modeChangedBy: "user-olive",
+        modeChangedAt: at,
+      };
+      return accessState;
+    },
+    "projects.inviteAppUser": (input) => {
+      const invite = anAppInvite({
+        id: nextInviteId++,
+        email: String(input.email).trim().toLowerCase(),
+        kind: typeof input.kind === "string" && input.kind.trim() ? input.kind.trim() : "member",
+      });
+      accessState = { ...accessState, invites: [...accessState.invites, invite] };
+      return accessState;
+    },
+    "projects.resendAppInvite": (input) => {
+      const inviteId = Number(input.inviteId);
+      accessState = {
+        ...accessState,
+        invites: accessState.invites.map((invite) =>
+          invite.id === inviteId ? { ...invite, resentAt: at } : invite
+        ),
+      };
+      return accessState;
+    },
+    "projects.removeAppInvite": (input) => {
+      const inviteId = Number(input.inviteId);
+      accessState = {
+        ...accessState,
+        invites: accessState.invites.filter((invite) => invite.id !== inviteId),
+      };
+      return accessState;
+    },
     "projects.setMovingOverStep": (input) => {
       const stepId = input.step as MovingOverStepId;
       const nextStatus = input.status as MovingOverStepStatus;

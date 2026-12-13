@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  ACCESS_MODE_ENV,
   appHost,
   appName,
   appObjects,
   appPodSelector,
+  AUTH_SECRET_ENV,
   copyHost,
   copyServiceUrl,
   databaseName,
@@ -335,6 +337,56 @@ describe("appObjects", () => {
     // Without statsSecret, api env does not reference SCHMEIDE_STATS_SECRET.
     const defaultApi = pod.containers.find((container) => container.name === "api");
     expect(defaultApi?.env?.some((entry) => entry.name === STATS_SECRET_ENV)).toBe(false);
+  });
+
+  it("provisions SCHMEIDE_AUTH_SECRET and SCHMEIDE_ACCESS_MODE only into the api container", () => {
+    for (const copy of ["production", "staging"] as const) {
+      const configured: AppCopy = {
+        ...app,
+        copy,
+        access: { mode: copy === "production" ? "invited" : "anyone", authSecret: "auth-hex-64" },
+      };
+      const secretName = appName(configured.projectId, copy);
+      const secret = databaseSecret(configured, "postgres://app:pw@db.example:5432/app") as {
+        stringData: Record<string, string>;
+      };
+      expect(secret.stringData).toEqual({
+        DATABASE_URL: "postgres://app:pw@db.example:5432/app",
+        [AUTH_SECRET_ENV]: "auth-hex-64",
+      });
+
+      const deployment = byKind(appObjects(configured)).Deployment as DeploymentShape;
+      const deploymentPod = deployment.spec.template.spec;
+      const webContainer = deploymentPod.containers.find((container) => container.name === "web");
+      const apiContainer = deploymentPod.containers.find((container) => container.name === "api");
+      const migrateContainer = deploymentPod.initContainers.find(
+        (container) => container.name === "migrate"
+      );
+
+      expect(apiContainer?.env).toContainEqual({
+        name: AUTH_SECRET_ENV,
+        valueFrom: { secretKeyRef: { name: secretName, key: AUTH_SECRET_ENV } },
+      });
+      expect(apiContainer?.env).toContainEqual({
+        name: ACCESS_MODE_ENV,
+        value: configured.access?.mode,
+      });
+      expect(
+        webContainer?.env?.some(
+          (entry) => entry.name === AUTH_SECRET_ENV || entry.name === ACCESS_MODE_ENV
+        )
+      ).toBe(false);
+      expect(
+        migrateContainer?.env?.some(
+          (entry) => entry.name === AUTH_SECRET_ENV || entry.name === ACCESS_MODE_ENV
+        )
+      ).toBe(false);
+    }
+
+    // Without access configured, api env omits both access variables.
+    const defaultApi = pod.containers.find((container) => container.name === "api");
+    expect(defaultApi?.env?.some((entry) => entry.name === AUTH_SECRET_ENV)).toBe(false);
+    expect(defaultApi?.env?.some((entry) => entry.name === ACCESS_MODE_ENV)).toBe(false);
   });
 
   it("builds internal cluster service URLs on WEB_PORT for each copy", () => {
