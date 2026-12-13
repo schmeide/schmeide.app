@@ -106,6 +106,7 @@ import { BUSINESS_SUSPENDED } from "../services/errors.ts";
 import type { Acr } from "../services/acr.ts";
 import { contextTarFlags, taskYaml } from "../services/acr.ts";
 import { appDatabaseUrl, copyPassword, type AppDatabases } from "../services/appDatabases.ts";
+import { ensureProjectAccess } from "../services/appAccess.ts";
 import { collectAllLiveAppStats, ensureProjectStatsSecret } from "../services/appStats.ts";
 import { createLocalLogStore, type LogStore, type SessionStore } from "../services/blobStore.ts";
 import { createLocalFileStore, type FileStore } from "../services/fileStore.ts";
@@ -1994,8 +1995,12 @@ export const createActivities = (
     withHeartbeat(async () => {
       const { cluster, databases } = runner.hosting;
       const frameAncestors = runner.hosting.frameAncestors ?? DEFAULT_FRAME_ANCESTORS;
-      const statsSecret =
-        copy === "production" ? await ensureProjectStatsSecret(db, project.id) : undefined;
+      const [statsSecret, access] = await Promise.all([
+        copy === "production"
+          ? ensureProjectStatsSecret(db, project.id)
+          : Promise.resolve(undefined),
+        ensureProjectAccess(db, project.id),
+      ]);
       const app: AppCopy = {
         tenantId: project.tenantId,
         projectId: project.id,
@@ -2008,6 +2013,7 @@ export const createActivities = (
         untrustedRuntimeClass: runner.untrustedRuntimeClass,
         frameAncestors,
         ...(statsSecret && { statsSecret }),
+        access: { mode: access.mode, authSecret: access.authSecret },
       };
       await event(buildId, "deploy", `Starting ${COPY_NAMES[copy]} at ${commit.slice(0, 12)}`);
       await applyAll(cluster, tenantObjects(project.tenantId));

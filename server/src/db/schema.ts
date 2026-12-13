@@ -1445,3 +1445,44 @@ export const notifyIncidentSchema = z.object({
 
 export type SecurityIncident = typeof securityIncidents.$inferSelect;
 export type SecurityIncidentTarget = typeof securityIncidentTargets.$inferSelect;
+
+// Platform-managed sign-in mode and invited-people list for each built app (#84).
+// Kept with the project and deleted when the project is deleted. `authSecret` is provisioned into
+// the app's api container Secret and never returned to clients.
+export const APP_ACCESS_MODES = ["invited", "anyone"] as const;
+export type AppAccessMode = (typeof APP_ACCESS_MODES)[number];
+
+export const projectAccess = pgTable("project_access", {
+  projectId: integer("project_id")
+    .primaryKey()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  mode: text("mode").$type<AppAccessMode>().notNull().default("invited"),
+  authSecret: text("auth_secret").notNull(),
+  modeChangedBy: text("mode_changed_by"),
+  modeChangedAt: timestamp("mode_changed_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+});
+
+export const appInvites = pgTable(
+  "app_invites",
+  {
+    id: serial("id").primaryKey(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    kind: text("kind").notNull().default("member"),
+    invitedBy: text("invited_by").notNull(),
+    invitedAt: timestamp("invited_at", { withTimezone: true }).notNull().defaultNow(),
+    resentAt: timestamp("resent_at", { withTimezone: true }),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    lastSignInAt: timestamp("last_sign_in_at", { withTimezone: true }),
+  },
+  (table) => [uniqueIndex("app_invites_project_email_idx").on(table.projectId, table.email)]
+);
+
+export type ProjectAccessRow = typeof projectAccess.$inferSelect;
+export type AppInviteRow = typeof appInvites.$inferSelect;
