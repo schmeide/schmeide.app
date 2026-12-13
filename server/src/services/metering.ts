@@ -531,6 +531,41 @@ export const checkSpendingLimitForBuild = async (
   };
 };
 
+// This UTC month's customer cost per project: building spend plus live-app hosting, matching
+// `getTenantUsageSummary`. Used by the apps dashboard (`listProjects`) so each card's figure
+// agrees with the Usage page.
+export const projectMonthCosts = async (
+  db: Db,
+  tenantId: number,
+  tenantProjects: readonly Pick<Project, "id" | "status" | "previewUrl" | "createdAt">[],
+  now: Date = new Date()
+): Promise<ReadonlyMap<number, number>> => {
+  if (tenantProjects.length === 0) return new Map();
+  const bounds = parseMonthBounds(undefined, now);
+  const [settings, monthBuildRows] = await Promise.all([
+    getTenantSpending(db, tenantId),
+    fetchMonthBuilds(db, tenantId, bounds, true),
+  ]);
+
+  const buildingByProject = new Map<number, number>();
+  for (const row of monthBuildRows) {
+    const cost = buildEffectiveCost(summarizeBuildRow(row));
+    buildingByProject.set(
+      row.projectId,
+      roundUsd((buildingByProject.get(row.projectId) ?? 0) + cost)
+    );
+  }
+
+  const costs = new Map<number, number>();
+  for (const project of tenantProjects) {
+    const live = isLiveProject(project) && project.createdAt < bounds.end;
+    const hostingUsd = live ? roundUsd(settings.hostingUsdPerApp) : 0;
+    const buildingUsd = buildingByProject.get(project.id) ?? 0;
+    costs.set(project.id, roundUsd(buildingUsd + hostingUsd));
+  }
+  return costs;
+};
+
 export const getTenantUsageSummary = async (
   db: Db,
   tenantId: number,

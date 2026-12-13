@@ -19,6 +19,7 @@ import type {
   Interview,
   Invitation,
   LeftOutVersion,
+  ListedProject,
   Member,
   PlanItem,
   PlannedFeature,
@@ -209,6 +210,15 @@ export const aProject = (overrides: Partial<Project> = {}): Project => ({
   shapes: [],
   createdAt: at,
   updatedAt: at,
+  ...overrides,
+});
+
+export const aListedProject = (overrides: Partial<ListedProject> = {}): ListedProject => ({
+  ...aProject(overrides),
+  latestBuildStatus: null,
+  lastChangeRequest: null,
+  lastChangeAt: null,
+  monthCostUsd: 0,
   ...overrides,
 });
 
@@ -434,7 +444,7 @@ export const projectServer = (state: {
   "readBack.get": () => state.readBack ?? aReadBack(),
   "design.get": () => state.design ?? { enabled: false, current: null, styles: [] },
   "interview.get": () => state.interview ?? anInterview(),
-  "projects.list": () => [state.project],
+  "projects.list": () => [aListedProject(state.project)],
   "business.get": () => aBusiness(),
   "projects.get": () => ({
     project: state.project,

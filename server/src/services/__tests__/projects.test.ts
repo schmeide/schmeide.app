@@ -378,6 +378,84 @@ describe("listProjects", () => {
     );
     expect(listed.find((project) => project.id === failed.id)?.latestBuildStatus).toBe("failed");
   });
+
+  it("includes the latest change request, timestamp, previewUrl, and this month's cost", async () => {
+    const liveApp = await createProject(db, {
+      name: `live ${randomUUID()}`,
+      tenantId: DEMO_TENANT_ID,
+    });
+    const firstBuildOnly = await createProject(db, {
+      name: `first ${randomUUID()}`,
+      tenantId: DEMO_TENANT_ID,
+    });
+    const draftApp = await createProject(db, {
+      name: `draft ${randomUUID()}`,
+      tenantId: DEMO_TENANT_ID,
+    });
+    const finishedAt = new Date();
+    await db
+      .update(projects)
+      .set({ status: "live", previewUrl: `https://${liveApp.slug}.schmeide.app` })
+      .where(eq(projects.id, liveApp.id));
+    await db.insert(builds).values([
+      {
+        projectId: liveApp.id,
+        kind: "initial",
+        request: "# Long spec",
+        status: "passed",
+        charged: true,
+        chargedUsd: 1.5,
+        finishedAt,
+      },
+      {
+        projectId: liveApp.id,
+        kind: "change",
+        request: "Add due dates to invoices",
+        status: "passed",
+        charged: true,
+        chargedUsd: 0.75,
+        finishedAt,
+      },
+      {
+        projectId: liveApp.id,
+        kind: "change",
+        request: "Queued change should not appear",
+        status: "queued",
+      },
+      {
+        projectId: firstBuildOnly.id,
+        kind: "initial",
+        request: "# Full spec markdown",
+        status: "passed",
+        charged: true,
+        chargedUsd: 0.5,
+        finishedAt,
+      },
+    ]);
+
+    const listed = await listProjects(db, DEMO_TENANT_ID);
+    const foundLive = listed.find((project) => project.id === liveApp.id);
+    const foundFirst = listed.find((project) => project.id === firstBuildOnly.id);
+    const foundDraft = listed.find((project) => project.id === draftApp.id);
+
+    expect(foundLive).toMatchObject({
+      previewUrl: `https://${liveApp.slug}.schmeide.app`,
+      lastChangeRequest: "Add due dates to invoices",
+      monthCostUsd: 7.25,
+    });
+    expect(foundLive?.lastChangeAt).toBeInstanceOf(Date);
+    expect(foundFirst).toMatchObject({
+      lastChangeRequest: null,
+      monthCostUsd: 0.5,
+    });
+    expect(foundFirst?.lastChangeAt).toBeInstanceOf(Date);
+    expect(foundDraft).toMatchObject({
+      previewUrl: null,
+      lastChangeRequest: null,
+      lastChangeAt: null,
+      monthCostUsd: 0,
+    });
+  });
 });
 
 describe("getProject changes", () => {
