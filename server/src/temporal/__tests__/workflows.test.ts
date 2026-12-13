@@ -18,9 +18,21 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDb } from "../../db/client.ts";
 import { builds, projectDesigns, projects } from "../../db/schema.ts";
 import { appendEvent, getBuild, listEvents } from "../../services/builds.ts";
-import { briefIdentity, type Lead } from "../../services/designBrief.ts";
+import {
+  GENERATED_STYLE,
+  briefIdentity,
+  designBrief,
+  type Lead,
+} from "../../services/designBrief.ts";
 import { createProject, transition } from "../../services/projects.ts";
-import { GIT_CONFIG, INTERRUPTED_NOTE, createActivities, gitConfigFile } from "../activities.ts";
+import {
+  GIT_CONFIG,
+  INTERFACE_PASS_RETRY_STEP,
+  INTERFACE_PASS_STEP,
+  INTERRUPTED_NOTE,
+  createActivities,
+  gitConfigFile,
+} from "../activities.ts";
 import {
   MAX_ACCEPTANCE_ROUNDS,
   MAX_FIX_ATTEMPTS,
@@ -68,16 +80,28 @@ type Options = {
   readonly cancelDuringPrepare?: boolean;
   // Requests queued behind the build; each starts after the one before it passes.
   readonly queued?: readonly string[];
-  readonly kind?: "initial" | "site" | "promote" | "discard" | "rollback";
+  readonly kind?: "initial" | "change" | "template" | "site" | "promote" | "discard" | "rollback";
   // Turns the design team on, with a reviewer that finds a serious problem on its first review
-  // only, or on every one.
-  readonly review?: "once" | "never";
+  // only, on every one, or never ("pass").
+  readonly review?: "once" | "never" | "pass";
+  // Records a design skill event during interface passes when true; zero skills when false.
+  readonly interfaceSkills?: boolean;
+  // Workspace-relative files created by the fake agent on its first run (for change builds).
+  readonly touchFiles?: readonly string[];
   // A tester that finds a check broken the first time it follows them only, or every time.
   readonly accept?: "once" | "never";
 };
 
 const setup = (
-  { fixOnRun, interruptFirstAgentRun, cancelDuringPrepare, review, accept }: Options,
+  {
+    fixOnRun,
+    interruptFirstAgentRun,
+    cancelDuringPrepare,
+    review,
+    interfaceSkills,
+    touchFiles,
+    accept,
+  }: Options,
   taskQueue: string
 ) => {
   const root = mkdtempSync(join(tmpdir(), "schmeide-wf-"));
@@ -86,6 +110,7 @@ const setup = (
   writeFileSync(gitConfigFile(dataDir), GIT_CONFIG);
   const template = join(root, "template");
   mkdirSync(template);
+  writeFileSync(join(template, ".gitignore"), "frontend/dist/\n");
   writeFileSync(
     join(template, "Makefile"),
     "check:\n\t@echo ok\ntest:\n\t@echo run $$(cat ../../runs); test ! -f broken\nbuild:\n\t@mkdir -p frontend/dist; echo '<meta name=viewport content=width=device-width><style>body{margin:0}</style>' > frontend/dist/index.html\n"
@@ -104,6 +129,12 @@ const setup = (
   const reviews = join(root, "reviews");
   const lead = JSON.stringify(DESIGN_LEAD);
   const problem = `{"severity":"serious","screen":"Notes","problem":"The list ignores the tokens.","fix":"Use them."}`;
+  const touchScript = (touchFiles ?? [])
+    .map(
+      (file) =>
+        `mkdir -p "$(dirname '${file}')" && printf 'export const touched = true;\\n' > '${file}'`
+    )
+    .join("\n  ");
   writeFileSync(
     agent,
     `#!/bin/sh
@@ -111,11 +142,14 @@ case "$1" in
   design) printf '%s\\n' '${lead}'; exit 0;;
   review)
     r=$(( $(cat ${reviews} 2>/dev/null || echo 0) + 1 )); echo $r > ${reviews}
-    if [ "${review}" = never ] || [ $r -eq 1 ]; then echo '{"problems":[${problem}]}'; else echo '{"problems":[]}'; fi
+    if [ "${review}" = never ] || { [ "${review}" = once ] && [ $r -eq 1 ]; }; then echo '{"problems":[${problem}]}'; else echo '{"problems":[]}'; fi
     exit 0;;
 esac
 n=$(( $(cat ${runs} 2>/dev/null || echo 0) + 1 )); echo $n > ${runs}
 printf '%s\\n---\\n' "$AGENT_PROMPT" >> ${prompts}
+if [ $n -eq 1 ]; then
+  ${touchScript || ":"}
+fi
 if [ $n -ge ${fixOnRun} ]; then rm -f broken; else touch broken; fi
 `
   );
@@ -138,7 +172,11 @@ if [ $n -ge ${fixOnRun} ]; then rm -f broken; else touch broken; fi
     if (interruptFirstAgentRun && Context.current().info.attempt === 1) {
       throw new Error("Worker is shutting down and this activity did not complete in time");
     }
-    return activities.runAgent(input);
+    const session = await activities.runAgent(input);
+    if (input.runKind === "interface" && interfaceSkills) {
+      await appendEvent(db, input.buildId, "skill", "schmeide:better-layout");
+    }
+    return session;
   };
   // A slow clone: the build is canceled while it runs.
   const prepareWorkspace: typeof activities.prepareWorkspace = async (buildId) => {
@@ -192,9 +230,18 @@ const runBuild = async (options: Options) => {
   const { activities, runPrompts } = setup(options, taskQueue);
   const project = await createProject(db, { name: `wf ${randomUUID()}`, tenantId: DEMO_TENANT_ID });
   await transition(db, project.id, ["draft"], { status: "building", spec: "## Features\n- notes" });
+  const kind = options.kind ?? "initial";
+  if (options.review !== undefined && (kind === "change" || kind === "template")) {
+    await db.insert(projectDesigns).values({
+      projectId: project.id,
+      style: GENERATED_STYLE,
+      chosenBy: "lead",
+      brief: designBrief(DESIGN_LEAD, []),
+    });
+  }
   const [build] = await db
     .insert(builds)
-    .values({ projectId: project.id, kind: options.kind ?? "initial", request: "spec" })
+    .values({ projectId: project.id, kind, request: kind === "change" ? "update app" : "spec" })
     .returning();
   const queued = await Promise.all(
     (options.queued ?? []).map(async (request) => {
@@ -383,13 +430,18 @@ describe("buildWorkflow check and fix loop", () => {
   }, 120_000);
 
   it("gives the builder a fix round for a serious design problem, then passes", async () => {
-    const { outcome, build, prompts, events } = await runBuild({ fixOnRun: 1, review: "once" });
+    const { outcome, build, prompts, events } = await runBuild({
+      fixOnRun: 1,
+      review: "once",
+      interfaceSkills: true,
+    });
 
     expect(outcome).toBe("passed");
-    expect(prompts).toHaveLength(2);
+    expect(prompts).toHaveLength(3);
     expect(prompts[0]).toContain("Foundation first");
-    expect(prompts[1]).toContain("design review");
-    expect(prompts[1]).toContain("1. [serious] Notes: The list ignores the tokens.");
+    expect(prompts[1]).toContain("schmeide:interface-review");
+    expect(prompts[2]).toContain("design review");
+    expect(prompts[2]).toContain("1. [serious] Notes: The list ignores the tokens.");
     const [savedDesign] = await db
       .select()
       .from(projectDesigns)
@@ -399,21 +451,26 @@ describe("buildWorkflow check and fix loop", () => {
     expect(events).toEqual(
       expect.arrayContaining([
         `Design: the ${lookName} look. ${DESIGN_LEAD.reason}`,
+        INTERFACE_PASS_STEP,
         "Design review found 1 problem (1 serious)",
         "Agent is fixing design problems",
         "Design review passed",
       ])
     );
-    // The fix round's work is checked again before it is reviewed again.
-    expect(events.filter((message) => message === "make test passed")).toHaveLength(2);
+    // Function checks, post-interface checks, and post-review-fix checks each run.
+    expect(events.filter((message) => message === "make test passed")).toHaveLength(3);
     expect(build.status).toBe("passed");
   }, 120_000);
 
   it(`stops the design fix rounds at ${MAX_REVIEW_ROUNDS} and publishes with what is left`, async () => {
-    const { outcome, build, prompts, events } = await runBuild({ fixOnRun: 1, review: "never" });
+    const { outcome, build, prompts, events } = await runBuild({
+      fixOnRun: 1,
+      review: "never",
+      interfaceSkills: true,
+    });
 
     expect(outcome).toBe("passed");
-    expect(prompts).toHaveLength(1 + MAX_REVIEW_ROUNDS);
+    expect(prompts).toHaveLength(2 + MAX_REVIEW_ROUNDS);
     expect(events.filter((message) => message === "Agent is fixing design problems")).toHaveLength(
       MAX_REVIEW_ROUNDS
     );
@@ -425,6 +482,74 @@ describe("buildWorkflow check and fix loop", () => {
       ])
     );
     expect(build.status).toBe("passed");
+  }, 120_000);
+
+  it("retries the interface pass once when zero design skills ran, and does not retry when a skill ran", async () => {
+    const retried = await runBuild({
+      fixOnRun: 1,
+      review: "pass",
+      interfaceSkills: false,
+    });
+
+    expect(retried.outcome).toBe("passed");
+    expect(retried.prompts).toHaveLength(3);
+    expect(retried.prompts[1]).toContain("schmeide:build-design");
+    expect(retried.prompts[2]).toMatch(/zero design skills/i);
+    expect(retried.events).toContain(INTERFACE_PASS_STEP);
+    expect(retried.events).toContain(INTERFACE_PASS_RETRY_STEP);
+
+    const skilled = await runBuild({
+      fixOnRun: 1,
+      review: "pass",
+      interfaceSkills: true,
+    });
+
+    expect(skilled.outcome).toBe("passed");
+    expect(skilled.prompts).toHaveLength(2);
+    expect(skilled.events).toContain(INTERFACE_PASS_STEP);
+    expect(skilled.events).not.toContain(INTERFACE_PASS_RETRY_STEP);
+  }, 120_000);
+
+  it("runs the interface pass on a change build touching frontend/ and skips it on a server-only change", async () => {
+    const uiChange = await runBuild({
+      fixOnRun: 1,
+      kind: "change",
+      review: "pass",
+      interfaceSkills: true,
+      touchFiles: ["frontend/src/Notes.tsx"],
+    });
+
+    expect(uiChange.outcome).toBe("passed");
+    expect(uiChange.prompts).toHaveLength(2);
+    expect(uiChange.events).toContain(INTERFACE_PASS_STEP);
+
+    const serverChange = await runBuild({
+      fixOnRun: 1,
+      kind: "change",
+      review: "pass",
+      interfaceSkills: true,
+      touchFiles: ["server/src/notes.ts"],
+    });
+
+    expect(serverChange.outcome).toBe("passed");
+    expect(serverChange.prompts).toHaveLength(1);
+    expect(serverChange.events).not.toContain(INTERFACE_PASS_STEP);
+    expect(serverChange.events).toContain(
+      "This change does not touch the interface, so the interface pass is skipped"
+    );
+  }, 120_000);
+
+  it("skips the interface pass on a template update build", async () => {
+    const { outcome, prompts, events } = await runBuild({
+      fixOnRun: 1,
+      kind: "template",
+      review: "pass",
+      interfaceSkills: true,
+    });
+
+    expect(outcome).toBe("passed");
+    expect(prompts).toHaveLength(1);
+    expect(events).not.toContain(INTERFACE_PASS_STEP);
   }, 120_000);
 
   it("applies the page title and icon and deploys without the agent for a site build", async () => {

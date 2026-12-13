@@ -73,6 +73,11 @@ const { reviewDesign } = proxyActivities<Activities>({
   ...longRunning,
   startToCloseTimeout: "30 minutes",
 });
+const { shouldRunInterfacePass, checkInterfacePassSkills } = proxyActivities<Activities>({
+  startToCloseTimeout: "5 minutes",
+  heartbeatTimeout: "1 minute",
+  retry: { maximumAttempts: 3 },
+});
 const { reconcileOrphans } = proxyActivities<Activities>({
   startToCloseTimeout: "15 minutes",
   retry: { maximumAttempts: 2 },
@@ -92,12 +97,18 @@ export const MAX_ACCEPTANCE_ROUNDS = 2;
 // Each agent run is told its round, which names its Job on the cluster, and so are the checks after it.
 // Where a build's builder is: the number of its last run, that run's session, and how many of its
 // runs fixed failed checks.
-type Run = { round: number; session: string; checkFixes: number };
+type Run = { round: number; session: string; checkFixes: number; runKind?: "interface" };
 
 // The server's own checks, with fix-up rounds while they fail.
-async function passChecks(buildId: number, run: Run): Promise<void> {
+async function passChecks(
+  buildId: number,
+  run: Run,
+  options?: { readonly skipSkillWarning?: boolean }
+): Promise<void> {
   for (;;) {
-    const checks = await runChecks(buildId, run.round);
+    const checks = options
+      ? await runChecks(buildId, run.round, options)
+      : await runChecks(buildId, run.round);
     if (checks.ok) return;
     if (run.checkFixes === MAX_FIX_ATTEMPTS) {
       // A plain Error would fail only the workflow task, which Temporal retries forever.
@@ -112,8 +123,33 @@ async function passChecks(buildId: number, run: Run): Promise<void> {
       round: run.round,
       resume: run.session,
       feedback: checks.output,
+      ...(run.runKind && { runKind: run.runKind }),
     });
   }
+}
+
+// Separate interface polish pass (#344): uses the design skills without changing behavior.
+// If the pass invokes zero design skills, it is retried once with a reminder before checks run.
+async function runInterfacePass(buildId: number, run: Run): Promise<void> {
+  run.round++;
+  const interfaceRun: Run = {
+    round: run.round,
+    session: await runAgent({ buildId, round: run.round, runKind: "interface" }),
+    checkFixes: 0,
+    runKind: "interface",
+  };
+  const ranDesignSkill = await checkInterfacePassSkills(buildId);
+  if (!ranDesignSkill) {
+    interfaceRun.round++;
+    interfaceRun.session = await runAgent({
+      buildId,
+      round: interfaceRun.round,
+      runKind: "interface",
+      retryWithoutSkills: true,
+    });
+  }
+  await passChecks(buildId, interfaceRun);
+  run.round = interfaceRun.round;
 }
 
 async function buildAndCheck(buildId: number): Promise<Run> {
@@ -122,10 +158,14 @@ async function buildAndCheck(buildId: number): Promise<Run> {
   // patched: a build already running when the acceptance checks were added replays without them.
   if (patched("acceptance-checks")) await planAcceptance(buildId);
   const run: Run = { round: 0, session: await runAgent({ buildId, round: 0 }), checkFixes: 0 };
-  let reviewFixes = 0;
-  for (;;) {
-    await passChecks(buildId, run);
-    if (!design) return run;
+  // patched: a build already running when the interface pass was added replays without it.
+  const useInterfacePass = Boolean(design) && patched("interface-pass-v1");
+  await passChecks(buildId, run, useInterfacePass ? { skipSkillWarning: true } : undefined);
+  if (!design) return run;
+  if (useInterfacePass && (await shouldRunInterfacePass({ buildId, base: design.base }))) {
+    await runInterfacePass(buildId, run);
+  }
+  for (let reviewFixes = 0; ; reviewFixes++) {
     const review = await reviewDesign({
       buildId,
       base: design.base,
@@ -133,7 +173,6 @@ async function buildAndCheck(buildId: number): Promise<Run> {
       last: reviewFixes === MAX_REVIEW_ROUNDS,
     });
     if (review.ok) return run;
-    reviewFixes++;
     run.round++;
     run.session = await runAgent({
       buildId,
@@ -141,6 +180,7 @@ async function buildAndCheck(buildId: number): Promise<Run> {
       resume: run.session,
       review: review.output,
     });
+    await passChecks(buildId, run);
   }
 }
 

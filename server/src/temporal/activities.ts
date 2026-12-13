@@ -101,6 +101,7 @@ import {
   briefIdentity,
   briefPrompt,
   designBrief,
+  interfaceBriefPrompt,
   leadPrompt,
   parseLead,
   pointOfBrief,
@@ -412,18 +413,17 @@ const VERDICT_WORDS = {
 } as const;
 
 // The same skill names appear in server/builder-plugin/skills/.
-const INTERFACE_RULES = `Interface:
+const INTERFACE_RULES = `Interface (function first):
+- Focus on data, server, routes, tests, and every screen working cleanly.
 - The customer is not technical, and most people will open the app on a phone. Design every screen for a ${DESIGN_WIDTH_PX}px-wide phone first, then let it use the room on wider screens.
-- Run the \`schmeide:mobile-first\` skill before you write or change any screen, and follow it. It gives you a starter stylesheet, exact sizes, and a checklist to finish on.
-- An app without a shared stylesheet is not finished. If this one has none, add it and bring every screen you touch up to the skill's rules.
-- Then use \`schmeide:better-layout\`, \`schmeide:better-typography\`, \`schmeide:better-writing\`, \`schmeide:better-ui\`, and \`schmeide:better-colors\` on the screens you built, and \`schmeide:better-accessibility\` for a last pass.
-- For any motion, use \`schmeide:better-motion\`.
-- Run \`schmeide:interface-review\` as the very last pass before you commit, and fix what it finds.
-- After the make targets pass, Schmeide checks the built app for phones: a viewport tag that allows zoom, a stylesheet, and no fixed width over ${NARROWEST_PHONE_PX}px outside a \`min-width\` media query.`;
+- Run the \`schmeide:mobile-first\` skill before you write or change any screen so the app has a shared stylesheet and passes Schmeide's phone check (a viewport tag that allows zoom, a stylesheet, and no fixed width over ${NARROWEST_PHONE_PX}px outside a \`min-width\` media query).
+- Use the shared components and tokens from the design brief when one is given. Plain is fine at this stage; a dedicated interface pass will polish layout, typography, colors, and microcopy afterwards.`;
 
-// The skills INTERFACE_RULES names; a build that changes the interface without any is warned about.
-const DESIGN_SKILLS = [
+// The design skills the builder plugin ships; a build that changes the interface without any is
+// warned about (#341), and an interface pass that runs none is retried once (#344).
+export const DESIGN_SKILLS: readonly string[] = [
   "mobile-first",
+  "build-design",
   "better-layout",
   "better-typography",
   "better-writing",
@@ -435,6 +435,8 @@ const DESIGN_SKILLS = [
 ].map((name) => `schmeide:${name}`);
 export const NO_DESIGN_SKILLS =
   "The builder changed the interface without running any design skill";
+export const INTERFACE_PASS_STEP = "Agent is polishing the interface";
+export const INTERFACE_PASS_RETRY_STEP = "Agent is retrying the interface pass with design skills";
 
 const STANDING_RULES = `Standing rules:
 - Read AGENTS.md first and follow it. The stack is fixed.
@@ -487,6 +489,58 @@ ${spec}
 ${builtSince(changes)}Change request:
 
 ${request}`;
+};
+
+export type InterfacePassPromptInput = {
+  readonly kind: "initial" | "change";
+  readonly spec: string;
+  readonly request?: string;
+  readonly brief?: DesignBrief;
+  readonly designContext?: string;
+  readonly retryWithoutSkills?: boolean;
+};
+
+const INTERFACE_PASS_SKILLS = `Design skills (invoke these with the Skill tool):
+- Use \`schmeide:build-design\` to align the screens with the design brief, palette, tokens, and any design mockup or reference.
+- Use \`schmeide:better-layout\`, \`schmeide:better-typography\`, \`schmeide:better-colors\`, \`schmeide:better-ui\`, and \`schmeide:better-writing\` to polish spacing, hierarchy, type, contrast, surfaces, controls, and plain-language microcopy.
+- Use \`schmeide:better-motion\` for any transitions or motion, respecting \`prefers-reduced-motion\`.
+- Use \`schmeide:better-accessibility\` for semantics, focus, keyboard navigation, contrast, and tap targets.
+- Run \`schmeide:interface-review\` as the very last pass before you commit, and fix what it finds.`;
+
+const INTERFACE_PASS_RETRY_NOTE = `IMPORTANT: The previous interface pass ran zero design skills. You MUST invoke the design skills with the Skill tool (\`schmeide:build-design\`, \`schmeide:better-layout\`, \`schmeide:better-typography\`, \`schmeide:better-colors\`, \`schmeide:better-ui\`, \`schmeide:better-writing\`) before editing, and finish with \`schmeide:interface-review\`.`;
+
+export const interfacePassPrompt = ({
+  kind,
+  spec,
+  request,
+  brief,
+  designContext,
+  retryWithoutSkills,
+}: InterfacePassPromptInput): string => {
+  const scope =
+    kind === "initial"
+      ? "You are the interface designer polishing every screen of this working web app without changing its behavior."
+      : "You are the interface designer polishing the screens touched by the change request below without changing the app's behavior. Keep the rest of the app consistent with its existing look.";
+  const rules = `Rules:
+- Read AGENTS.md first and follow it. The stack is fixed.
+- You may change frontend markup, styles, and copy.
+- You MUST NOT change server code, database migrations or schema, API routes or behavior, or test expectations.
+- Design every screen for a ${DESIGN_WIDTH_PX}px-wide phone first, then let it use the room on wider screens. Schmeide checks the built app for phones: a viewport tag that allows zoom, a shared stylesheet, and no fixed width over ${NARROWEST_PHONE_PX}px outside a \`min-width\` media query.
+- Never run \`make serve\`, \`make up\`, or \`make down\`; Schmeide deploys the app.
+- You are done only when \`make check\`, \`make test\`, and \`make build\` all pass afterwards. Run them yourself, then commit everything with git (\`git add -A\` then \`git commit -m "..."\`).`;
+
+  return [
+    retryWithoutSkills ? INTERFACE_PASS_RETRY_NOTE : undefined,
+    scope,
+    rules,
+    INTERFACE_PASS_SKILLS,
+    brief ? interfaceBriefPrompt(brief) : undefined,
+    designContext ? `Design context:\n\n${designContext}` : undefined,
+    `Spec:\n\n${spec}`,
+    kind === "change" && request ? `Change request:\n\n${request}` : undefined,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 };
 
 export type Attachment = {
@@ -2098,7 +2152,8 @@ export const createActivities = (
     project: Project,
     buildId: number,
     round: number,
-    resumeAt: Position | undefined
+    resumeAt: Position | undefined,
+    options?: { readonly skipSkillWarning?: boolean }
   ): Promise<{ ok: boolean; output: string }> => {
     const { org, repo } = repoOf(project);
     const commit = await runner.forgejo.branchCommit(org, repo, "staging");
@@ -2198,17 +2253,19 @@ export const createActivities = (
               (await runner.forgejo.fileAt(org, repo, commit, "Makefile")) ?? ""
             )
           );
-          await warnWithoutDesignSkills(build, async (base) => {
-            let changed: readonly string[] = [];
-            await onClone(runner, project, buildId, async (dir, env) => {
-              const diff = await run("git", ["diff", "--name-only", base, "HEAD"], {
-                cwd: dir,
-                env,
+          if (!options?.skipSkillWarning) {
+            await warnWithoutDesignSkills(build, async (base) => {
+              let changed: readonly string[] = [];
+              await onClone(runner, project, buildId, async (dir, env) => {
+                const diff = await run("git", ["diff", "--name-only", base, "HEAD"], {
+                  cwd: dir,
+                  env,
+                });
+                changed = diff.output.split("\n").filter(Boolean);
               });
-              changed = diff.output.split("\n").filter(Boolean);
+              return changed;
             });
-            return changed;
-          });
+          }
           return { ok: true, output: "" };
         } finally {
           await endJob(runner, project, name);
@@ -2688,7 +2745,7 @@ export const createActivities = (
         and(
           eq(buildEvents.buildId, build.id),
           or(
-            and(eq(buildEvents.kind, "skill"), inArray(buildEvents.message, DESIGN_SKILLS)),
+            and(eq(buildEvents.kind, "skill"), inArray(buildEvents.message, [...DESIGN_SKILLS])),
             and(eq(buildEvents.kind, "warning"), eq(buildEvents.message, NO_DESIGN_SKILLS))
           )
         )
@@ -3052,6 +3109,7 @@ export const createActivities = (
     async planDesign(buildId: number): Promise<{ readonly base: string } | null> {
       if (!config.designTeam) return null;
       const { build, project } = await stepOfBuild(buildId);
+      if (build.kind === "template") return null;
       const budget = await assertWithinSpendingLimit(buildId, project);
       const kept = await briefOf(project.id);
       if (kept) {
@@ -3244,6 +3302,55 @@ export const createActivities = (
       return { ok: false, output: reviewFeedbackPrompt(problems) };
     },
 
+    // Decides whether the separate interface pass (#344) should run after the function run passes
+    // checks. Always runs on initial builds, runs on change builds only when the function run
+    // touched the interface, and never runs on template updates.
+    async shouldRunInterfacePass(input: { buildId: number; base: string }): Promise<boolean> {
+      const { build, project } = await stepOfBuild(input.buildId);
+      if (build.kind === "initial") return true;
+      if (build.kind !== "change") return false;
+      const changed = await changedSince(project, input.base);
+      if (!touchesInterface(changed)) {
+        await event(
+          input.buildId,
+          "step",
+          "This change does not touch the interface, so the interface pass is skipped"
+        );
+        return false;
+      }
+      return true;
+    },
+
+    // True when the most recent interface pass invoked at least one design skill (#344).
+    async checkInterfacePassSkills(buildId: number): Promise<boolean> {
+      const [step] = await db
+        .select({ id: buildEvents.id })
+        .from(buildEvents)
+        .where(
+          and(
+            eq(buildEvents.buildId, buildId),
+            eq(buildEvents.kind, "step"),
+            inArray(buildEvents.message, [INTERFACE_PASS_STEP, INTERFACE_PASS_RETRY_STEP])
+          )
+        )
+        .orderBy(desc(buildEvents.id))
+        .limit(1);
+      if (!step) return false;
+      const [skill] = await db
+        .select({ id: buildEvents.id })
+        .from(buildEvents)
+        .where(
+          and(
+            eq(buildEvents.buildId, buildId),
+            gt(buildEvents.id, step.id),
+            eq(buildEvents.kind, "skill"),
+            inArray(buildEvents.message, [...DESIGN_SKILLS])
+          )
+        )
+        .limit(1);
+      return skill !== undefined;
+    },
+
     // Returns the session id so a later fix-up run can resume the same conversation.
     // In a pod (SCHMEIDE_RUNNER=kubernetes), when blob session storage is configured the transcript
     // is saved and restored via short-lived SAS URLs so fix-up rounds resume; otherwise a fix-up
@@ -3258,11 +3365,16 @@ export const createActivities = (
       review?: string;
       // The acceptance checks the tester found broken, as brokenFeedbackPrompt wrote them.
       acceptance?: string;
+      // Explicit run kind override; set to "interface" for the separate interface polish pass (#344).
+      runKind?: "interface";
+      // True on the single retry of an interface pass that invoked zero design skills (#344).
+      retryWithoutSkills?: boolean;
     }): Promise<string> {
       const { build, project } = await stepOfBuild(input.buildId);
       const budget = await assertWithinSpendingLimit(input.buildId, project);
       const retried = Context.current().info.attempt > 1;
-      const runKind: RoutedKind = build.kind === "initial" ? "initial" : "change";
+      const buildRunKind: "initial" | "change" = build.kind === "initial" ? "initial" : "change";
+      const runKind: RoutedKind = input.runKind ?? buildRunKind;
       const brief = config.designTeam ? await briefOf(project.id) : undefined;
       const checks = await checksFor(project.id);
       const podAttachments = config.runner
@@ -3284,6 +3396,15 @@ export const createActivities = (
             })()
           : undefined;
       const task = async () => {
+        if (input.runKind === "interface") {
+          return interfacePassPrompt({
+            kind: buildRunKind,
+            spec: project.spec ?? "",
+            request: buildRunKind === "change" ? build.request : undefined,
+            brief,
+            retryWithoutSkills: input.retryWithoutSkills,
+          });
+        }
         if (build.kind === "template") {
           const workspacePath = config.runner ? undefined : workspaceOf(project);
           const prepared = await prepareTemplateDiff({
@@ -3315,10 +3436,10 @@ export const createActivities = (
           });
         }
         const prompt = buildPrompt(
-          runKind,
+          buildRunKind,
           project.spec ?? "",
           build.request,
-          runKind === "change"
+          buildRunKind === "change"
             ? (
                 await builtChanges(db, project.id, {
                   beforeBuildId: build.id,
@@ -3326,11 +3447,11 @@ export const createActivities = (
                 })
               ).map((change) => change.request)
             : [],
-          brief && briefPrompt(brief, runKind),
+          brief && briefPrompt(brief, buildRunKind),
           project.shapes,
           checks && acceptancePrompt(checks)
         );
-        if (runKind === "change" && build.fromVersion !== null) {
+        if (buildRunKind === "change" && build.fromVersion !== null) {
           const diff = await readReferenceDiff(project, input.buildId, build.fromVersion);
           return `${prompt}${broughtBackNote(build.fromVersion, diff)}`;
         }
@@ -3362,7 +3483,11 @@ export const createActivities = (
               ? "Agent is fixing features that do not work"
               : input.feedback !== undefined
                 ? "Agent is fixing failed checks"
-                : "Agent is building the app"
+                : input.runKind === "interface"
+                  ? input.retryWithoutSkills
+                    ? INTERFACE_PASS_RETRY_STEP
+                    : INTERFACE_PASS_STEP
+                  : "Agent is building the app"
       );
       if (config.agentCmd) {
         await runAgentCmd(project, "build", prompt, workspaceOf(project), input.buildId);
@@ -3477,10 +3602,22 @@ export const createActivities = (
     },
 
     // ponytail: checks run on the host via the project Makefile, or in a Job (runChecksJob)
-    async runChecks(buildId: number, round = 0): Promise<{ ok: boolean; output: string }> {
+    async runChecks(
+      buildId: number,
+      round = 0,
+      options?: { readonly skipSkillWarning?: boolean }
+    ): Promise<{ ok: boolean; output: string }> {
       const { build, project } = await stepOfBuild(buildId);
       if (config.runner)
-        return runChecksJob(config.runner, build, project, buildId, round, resumePosition());
+        return runChecksJob(
+          config.runner,
+          build,
+          project,
+          buildId,
+          round,
+          resumePosition(),
+          options
+        );
       // The template's check/migrations runs inside `make check` (schmeide/template#25), on the
       // migrations added since BASE; with no BASE, the first build, on every one.
       const additive = MIGRATIONS_TARGET.test(
@@ -3534,7 +3671,9 @@ export const createActivities = (
       await event(buildId, "check", JOURNEYS_UNCHANGED);
       await recordDependencies(db, buildId, await appDependencies(workspaceOf(project)));
       await recordAdditive(buildId, additive);
-      await warnWithoutDesignSkills(build, (base) => changedSince(project, base));
+      if (!options?.skipSkillWarning) {
+        await warnWithoutDesignSkills(build, (base) => changedSince(project, base));
+      }
       return { ok: true, output: "" };
     },
 

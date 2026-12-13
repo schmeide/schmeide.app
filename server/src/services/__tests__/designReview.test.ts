@@ -39,6 +39,7 @@ describe("touchesInterface", () => {
     [[]],
     [["backend/src/services/orders.ts", "backend/drizzle/0003_add_due_date.sql"]],
     [["frontend/src/__tests__/Orders.test.tsx", "frontend/src/Orders.test.tsx"]],
+    [["frontend/dist/index.html", "frontend/dist/assets/index.css"]],
     [["README.md", "package-lock.json"]],
   ])("is false when it did not: %j", (paths) => {
     expect(touchesInterface(paths)).toBe(false);

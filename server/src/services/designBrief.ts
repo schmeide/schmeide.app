@@ -392,6 +392,21 @@ How the shared pieces look:
 ${piecesGuide(look.pieces)}${screensGuide(brief)}`;
 };
 
+// The design brief formatted for the dedicated interface polish pass (#344).
+export const interfaceBriefPrompt = (brief: DesignBrief): string => {
+  const look = briefIdentity(brief);
+  const tokens = `\`\`\`css\n${stylesheetTokens(brief.tokens)}\n\`\`\``;
+  return `Design brief. The app uses the ${look.name} look: ${look.summary} Why: ${brief.reason}
+
+Palette and layout tokens:
+
+${tokens}
+
+How the shared pieces should look:
+
+${piecesGuide(look.pieces)}${screensGuide(brief)}`;
+};
+
 const axesGuide = (): string =>
   AXES.map((axis) => {
     const spec = AXIS_SPECS[axis];
