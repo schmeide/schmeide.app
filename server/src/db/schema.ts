@@ -1626,6 +1626,9 @@ export const APP_DATA_ACCESS_ACTIONS = [
   "export_csv",
   "export_dump",
   "browse",
+  "person_search",
+  "person_export",
+  "person_delete",
 ] as const;
 export type AppDataAccessAction = (typeof APP_DATA_ACCESS_ACTIONS)[number];
 

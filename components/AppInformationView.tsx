@@ -17,6 +17,7 @@ import { pathTo } from "../utils/routes";
 import { UploadError, uploadProjectFile } from "../utils/uploads";
 import { ErrorNote } from "./ErrorNote";
 import { Link } from "./Link";
+import { PersonDataPanel } from "./PersonDataPanel";
 import { Working } from "./Working";
 
 import styles from "./AppInformationView.module.css";
@@ -973,7 +974,10 @@ export function AppInformationView({ project }: { readonly project: Project }) {
         onSelectTable={handleSelectTable}
       />
 
-      {/* Section 4: Saved Copies & Restore Preview */}
+      {/* Section 4: Find, download, or remove one person's information (#268) */}
+      <PersonDataPanel project={project} onDataChanged={refreshData} />
+
+      {/* Section 5: Saved Copies & Restore Preview */}
       <SavedCopiesSection
         projectId={project.id}
         copies={copiesQuery.data}

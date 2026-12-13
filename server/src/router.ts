@@ -115,8 +115,17 @@ import {
   runImportSchema,
   undoAppImport,
   undoImportSchema,
+  type AppDataProject,
   type AppDbConnector,
 } from "./services/appData.ts";
+import {
+  deletePersonFromApp,
+  deletePersonSchema,
+  exportPersonData,
+  exportPersonSchema,
+  searchPersonInApp,
+  searchPersonSchema,
+} from "./services/personData.ts";
 import { getProjectStats, statsQuerySchema } from "./services/appStats.ts";
 import { getBusinessActivity } from "./services/activity.ts";
 import { getNeedsAttention } from "./services/attention.ts";
@@ -351,6 +360,8 @@ export type AppContext = Deps &
     readonly publicUrl?: string;
     // Connector to a built app's own Postgres database (#85); absent when apps have no live DB.
     readonly appDbConnector?: AppDbConnector;
+    // Optional pre-delete safety copy hook before removing one person's data (#268).
+    readonly takeAppDbCopy?: (project: AppDataProject) => Promise<void>;
   };
 
 // Whether this caller may build: never with builds off, and with builds for admins only, only a
@@ -1206,6 +1217,23 @@ export const appRouter = t.router({
     databaseCopies: onProject(projectIdSchema).query(({ ctx, input }) =>
       listProjectDatabaseCopies(ctx.db, input.id)
     ),
+    // Per-person search, JSON export, and transactional delete/blank on the production database (#268).
+    searchPersonData: onProject(searchPersonSchema).mutation(async ({ ctx, input }) => {
+      const project = await findAppDataProject(ctx.db, ctx.tenantId, input.id);
+      return searchPersonInApp(ctx.db, ctx.appDbConnector, project, ctx.person.id, input);
+    }),
+    exportPersonData: onProject(exportPersonSchema).mutation(async ({ ctx, input }) => {
+      const project = await findAppDataProject(ctx.db, ctx.tenantId, input.id);
+      return exportPersonData(ctx.db, ctx.appDbConnector, project, ctx.person.id, input);
+    }),
+    deletePersonData: onProject(deletePersonSchema).mutation(async ({ ctx, input }) => {
+      const project = await findAppDataProject(ctx.db, ctx.tenantId, input.id);
+      const takeAppDbCopy = ctx.takeAppDbCopy;
+      return deletePersonFromApp(ctx.db, ctx.appDbConnector, project, ctx.person.id, {
+        selections: input.selections,
+        ...(takeAppDbCopy ? { takeCopy: () => takeAppDbCopy(project) } : {}),
+      });
+    }),
     delete: onProject(projectIdSchema).mutation(({ ctx, input }) => deleteProject(ctx, input.id)),
   }),
   // The guided questions that build a project's plan; see services/interview.ts.

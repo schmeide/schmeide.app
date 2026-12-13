@@ -1,0 +1,210 @@
+.searchForm {
+  display: grid;
+  gap: var(--space-m);
+  margin-top: var(--space-m);
+  min-width: 0;
+}
+
+.searchFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  gap: var(--space-m);
+  align-items: end;
+  min-width: 0;
+}
+
+.field {
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.select {
+  width: 100%;
+  min-height: var(--hit-target);
+  padding: 0 var(--space-m);
+  background: var(--color-field);
+  border: 2px solid var(--color-field-border);
+  border-radius: var(--radius-input);
+  color: inherit;
+  font: inherit;
+}
+
+.status {
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+
+.status:empty {
+  display: none;
+}
+
+.results {
+  display: grid;
+  gap: var(--space-m);
+  margin-top: var(--space-m);
+  padding-top: var(--space-m);
+  border-top: 2px solid var(--color-border);
+  min-width: 0;
+}
+
+.summary {
+  margin: 0;
+  font-weight: 600;
+}
+
+.warningBanner {
+  margin: 0;
+  padding: var(--space-s) var(--space-m);
+  background: var(--color-warning-bg);
+  border-radius: var(--radius-input);
+  box-shadow: inset 4px 0 0 var(--color-warning);
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+
+.successBanner {
+  margin: var(--space-m) 0 0;
+  padding: 0.75rem var(--space-m);
+  background: var(--color-inset);
+  border-radius: var(--radius-input);
+  box-shadow: inset 4px 0 0 var(--color-success);
+  font-weight: 600;
+}
+
+.matchList {
+  display: grid;
+  gap: var(--space-m);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+
+.matchCard {
+  display: grid;
+  gap: var(--space-s);
+  min-width: 0;
+  padding: var(--space-m);
+  background: var(--color-inset);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-input);
+}
+
+.matchHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-xs) var(--space-m);
+}
+
+.matchTitleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-s);
+  min-width: 0;
+}
+
+.tableTitle {
+  margin: 0;
+  font-size: var(--text-lead);
+  overflow-wrap: anywhere;
+}
+
+.badge {
+  display: inline-block;
+  padding: 0.125rem var(--space-s);
+  background: var(--color-warning-bg);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-badge);
+  color: var(--color-fg);
+  font-size: var(--text-label);
+  font-weight: 600;
+}
+
+.rowCount {
+  color: var(--color-muted);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.reason {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+
+.actionControl {
+  display: grid;
+  gap: var(--space-xs);
+  max-width: 24rem;
+  min-width: 0;
+}
+
+/* Tables scroll inside their own container so 320px viewports never scroll horizontally. */
+.tableScroll {
+  overflow-x: auto;
+  max-width: 100%;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-input);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-small);
+}
+
+.table th,
+.table td {
+  padding: var(--space-s) var(--space-m);
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--color-border);
+  overflow-wrap: anywhere;
+}
+
+.table thead th {
+  color: var(--color-muted);
+  font-size: var(--text-label);
+  font-weight: 700;
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.confirmBox {
+  display: grid;
+  gap: var(--space-s);
+  padding: var(--space-m);
+  background: var(--color-danger-bg);
+  border-radius: var(--radius-input);
+  box-shadow: inset 4px 0 0 var(--color-danger);
+  overflow-wrap: anywhere;
+}
+
+.confirmBox p {
+  margin: 0;
+}
+
+.confirmTitle {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 700;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

@@ -39,6 +39,9 @@ import type {
   MovingOverStepId,
   MovingOverStepStatus,
   OrphanListData,
+  PersonDeleteResult,
+  PersonExportResult,
+  PersonSearchResult,
   PlanItem,
   PlannedFeature,
   Project,
@@ -288,6 +291,26 @@ const defaultSupportHandlers: Handlers = {
     offset: Number(input.offset ?? 0),
   }),
   "projects.databaseCopies": () => [] as readonly AppDatabaseCopy[],
+  "projects.searchPersonData": (): PersonSearchResult => ({
+    matches: [],
+    unsearchableTables: [],
+    totalMatches: 0,
+  }),
+  "projects.exportPersonData": (): PersonExportResult => ({
+    filename: "app-person-export.json",
+    contentJson: JSON.stringify({
+      exportedAt: at.toISOString(),
+      appName: "Invoices",
+      tables: [],
+      unsearchableTables: [],
+    }),
+    totalMatches: 0,
+  }),
+  "projects.deletePersonData": (): PersonDeleteResult => ({
+    deletedCount: 0,
+    blankedCount: 0,
+    backupTaken: true,
+  }),
   "files.list": () => [],
   "files.rename": (input) =>
     aFile({

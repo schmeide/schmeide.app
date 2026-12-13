@@ -2191,6 +2191,94 @@ export const copy = {
         goToVersions: "Go to Versions to restore",
         cancelRestore: "Cancel",
       },
+      personData: {
+        title: "Find, download, or remove one person's information",
+        intro:
+          "Search your live app's lists by name, email, or phone number to respond to a customer's request for a copy of their information or to remove it. Only your live copy is searched or changed.",
+        queryLabel: "Person's name, email, or phone number",
+        queryPlaceholder: "e.g. alice@example.com or Alice Baker",
+        kindLabel: "Search in",
+        kinds: {
+          any: "Any contact field",
+          email: "Email",
+          name: "Name",
+          phone: "Phone",
+        },
+        searchButton: "Search",
+        searching: "Searching your live app…",
+        emptyQueryError: "Enter a name, email, or phone number before searching.",
+        noMatches: "No matching records were found in any searchable list.",
+        matchesSummary: (totalMatches: number, tableCount: number) => {
+          const rows =
+            totalMatches === 1
+              ? "1 matching row"
+              : `${totalMatches.toLocaleString("en-US")} matching rows`;
+          const lists = tableCount === 1 ? "1 list" : `${tableCount} lists`;
+          return `Found ${rows} across ${lists}.`;
+        },
+        unsearchableWarning: (labels: readonly string[]) =>
+          `These lists don't have name, email, or phone columns, so they weren't searched: ${labels.join(", ")}.`,
+        mustKeepBadge: "Keep record by default",
+        tableRowCount: (count: number) =>
+          count === 1 ? "1 matching row" : `${count.toLocaleString("en-US")} matching rows`,
+        actionLabel: (tableLabel: string) => `What to do for ${tableLabel}`,
+        actionBlank: "Blank personal details (keep record)",
+        actionDelete: "Delete row",
+        actionCannotDelete: "Cannot be changed automatically (no single row ID)",
+        actionCannotBlank: "No personal fields can be blanked in this list",
+        tableCaption: (tableLabel: string) => `Matching rows in ${tableLabel}`,
+        downloadButton: "Download this person's information",
+        downloading: "Preparing download…",
+        downloadReady: "Download ready.",
+        removeButton: "Remove this person's information",
+        confirmTitle: "Confirm removal from your live app",
+        confirmSummary: (deleteCount: number, blankCount: number) => {
+          const parts: string[] = [];
+          if (deleteCount > 0) {
+            parts.push(
+              deleteCount === 1
+                ? "1 row will be permanently deleted"
+                : `${deleteCount.toLocaleString("en-US")} rows will be permanently deleted`
+            );
+          }
+          if (blankCount > 0) {
+            parts.push(
+              blankCount === 1
+                ? "1 row will have its personal details blanked while keeping the record"
+                : `${blankCount.toLocaleString("en-US")} rows will have their personal details blanked while keeping the records`
+            );
+          }
+          return `${parts.join(", and ")}.`;
+        },
+        confirmBackupNote:
+          "A safety copy of your live app's database is taken first, and every change runs together so nothing is left half-done.",
+        confirmProceed: "Confirm and remove",
+        removing: "Removing information…",
+        cancelRemove: "Cancel",
+        removeSuccess: (deletedCount: number, blankedCount: number) => {
+          const parts: string[] = [];
+          if (deletedCount > 0) {
+            parts.push(
+              deletedCount === 1
+                ? "Deleted 1 row"
+                : `Deleted ${deletedCount.toLocaleString("en-US")} rows`
+            );
+          }
+          if (blankedCount > 0) {
+            parts.push(
+              blankedCount === 1
+                ? "blanked personal details on 1 row"
+                : `blanked personal details on ${blankedCount.toLocaleString("en-US")} rows`
+            );
+          }
+          if (parts.length === 0) return "No matching rows were changed.";
+          const sentence = parts.join(" and ");
+          return `${sentence[0].toUpperCase()}${sentence.slice(1)}.`;
+        },
+        emptyCell: "—",
+        booleanTrue: "Yes",
+        booleanFalse: "No",
+      },
     },
     copies: {
       title: "Take a copy",
