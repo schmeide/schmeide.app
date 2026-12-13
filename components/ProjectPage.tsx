@@ -83,6 +83,7 @@ export function ProjectPage({ id, view = "overview" }: Props) {
     project,
     latestBuild,
     latestBuildBy,
+    latestBuildCostUsd,
     queued,
     unreleased,
     changes,
@@ -96,6 +97,7 @@ export function ProjectPage({ id, view = "overview" }: Props) {
     specError,
     estimate,
   } = query.data;
+  const buildCostUsd = typeof latestBuildCostUsd === "number" ? latestBuildCostUsd : null;
   const onStop = () => setStoppingAt(project.updatedAt.getTime());
   // The project stays `failed` so a retry still starts, but a cancel is not a failure.
   const canceled = latestBuild?.status === "canceled";
@@ -131,6 +133,7 @@ export function ProjectPage({ id, view = "overview" }: Props) {
           project={project}
           latestBuild={latestBuild}
           latestBuildBy={latestBuildBy}
+          latestBuildCostUsd={buildCostUsd}
           queued={queued}
           unreleased={unreleased}
           changes={changes}
@@ -148,6 +151,7 @@ export function ProjectPage({ id, view = "overview" }: Props) {
         <ProjectSetup
           project={project}
           latestBuild={latestBuild}
+          latestBuildCostUsd={buildCostUsd}
           specSections={specSections ?? project.specSections ?? null}
           specFailed={specError ?? project.specError}
           estimate={estimate ?? null}

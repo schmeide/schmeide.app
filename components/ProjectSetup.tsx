@@ -1,7 +1,15 @@
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { copy } from "../data/copy";
-import type { Build, BuildEstimate, Project, SpecSections } from "../trpc";
+import {
+  useRefreshProjects,
+  useTRPC,
+  type Build,
+  type BuildEstimate,
+  type Project,
+  type SpecSections,
+} from "../trpc";
 import { appName } from "../utils/appName";
 import { BuildStep } from "./BuildStep";
 import { ChangeForm } from "./ChangeForm";
@@ -17,6 +25,7 @@ import styles from "./ProjectSetup.module.css";
 type Props = {
   readonly project: Project;
   readonly latestBuild: Build | null;
+  readonly latestBuildCostUsd: number | null;
   readonly specSections: SpecSections | null;
   readonly specFailed: Project["specError"];
   readonly estimate: BuildEstimate | null;
@@ -29,6 +38,7 @@ type Props = {
 export function ProjectSetup({
   project,
   latestBuild,
+  latestBuildCostUsd,
   specSections,
   specFailed,
   estimate,
@@ -36,11 +46,24 @@ export function ProjectSetup({
   onRequestChange,
   onStop,
 }: Props) {
+  const trpc = useTRPC();
+  const refresh = useRefreshProjects();
   // Changing the requests of a ready spec goes back to the first step.
   const [editing, setEditing] = useState(false);
   const [focusPlanItemId, setFocusPlanItemId] = useState<number | null>(null);
   const describing = project.status === "draft" || (project.status === "spec_ready" && editing);
   const building = project.status === "building" || project.status === "failed";
+  const retry = useMutation(
+    trpc.projects.requestChange.mutationOptions({ onSettled: () => refresh() })
+  );
+  const handleRetry = () => {
+    if (!latestBuild) return;
+    const retryText =
+      latestBuild.kind === "change" && latestBuild.request.trim()
+        ? latestBuild.request
+        : copy.project.retryRequest;
+    retry.mutate({ id: project.id, request: retryText });
+  };
   const handleEditingChange = (next: boolean) => {
     setEditing(next);
     if (!next) setFocusPlanItemId(null);
@@ -67,7 +90,15 @@ export function ProjectSetup({
           <BuildStep
             key={latestBuild.id}
             build={latestBuild}
+            costUsd={latestBuildCostUsd}
             appName={appName(project)}
+            onRetry={
+              project.status === "failed" && latestBuild.status === "failed"
+                ? handleRetry
+                : undefined
+            }
+            retrying={retry.isPending}
+            retryError={retry.error}
             title={
               latestBuild.kind === "initial"
                 ? copy.project.buildTitle
