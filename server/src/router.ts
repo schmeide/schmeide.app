@@ -155,6 +155,7 @@ import {
   ConflictError,
   ForbiddenError,
   InterviewUnavailableError,
+  MockupUnavailableError,
   NotFoundError,
   ReaderUnavailableError,
   TooManyRequestsError,
@@ -238,6 +239,14 @@ import {
 } from "./services/members.ts";
 import { lookSchema, siteSchema } from "./services/site.ts";
 import { getDesign, pickLook, pickLookSchema } from "./services/designs.ts";
+import {
+  approveProjectMockups,
+  correctMockupSchema,
+  correctProjectMockup,
+  generateProjectMockups,
+  getProjectMockups,
+  type MockupGenerator,
+} from "./services/mockups.ts";
 import { listProjectsBehindTemplate, upgradeAllBehindTemplate } from "./services/templateSweep.ts";
 import { readWebsite, type WebsiteDeps } from "./services/website.ts";
 import {
@@ -287,6 +296,8 @@ export type AppContext = Deps &
     // "Ask about your app" assistant (#339); absent in tests that never call ask.question.
     readonly asker?: Asker;
     readonly askDailyLimit?: number;
+    // Pre-build screen mockup generator (#343); absent in tests that never call mockups.generate.
+    readonly mockupGenerator?: MockupGenerator;
     readonly files: FileStore;
     readonly reader: FileReader;
     readonly scanner?: FileScanner;
@@ -369,7 +380,8 @@ const procedure = t.procedure.use(async ({ next }) => {
     if (
       cause instanceof InterviewUnavailableError ||
       cause instanceof ReaderUnavailableError ||
-      cause instanceof AskUnavailableError
+      cause instanceof AskUnavailableError ||
+      cause instanceof MockupUnavailableError
     )
       throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: cause.message, cause });
   }
@@ -1152,6 +1164,27 @@ export const appRouter = t.router({
   design: t.router({
     get: onProject(projectIdSchema).query(({ ctx, input }) => getDesign(ctx, input.id)),
     pick: building(pickLookSchema).mutation(({ ctx, input }) => pickLook(ctx, input)),
+  }),
+  // Pre-build static mockups of the app's main screens (#343); see services/mockups.ts.
+  mockups: t.router({
+    get: onProject(projectIdSchema).query(({ ctx, input }) => getProjectMockups(ctx.db, input.id)),
+    generate: onProject(projectIdSchema).mutation(({ ctx, input }) =>
+      generateProjectMockups(
+        ctx.db,
+        { mockupGenerator: ctx.mockupGenerator, designTeam: Boolean(ctx.designTeam) },
+        input.id
+      )
+    ),
+    correct: onProject(correctMockupSchema).mutation(({ ctx, input }) =>
+      correctProjectMockup(
+        ctx.db,
+        { mockupGenerator: ctx.mockupGenerator, designTeam: Boolean(ctx.designTeam) },
+        { projectId: input.id, screenId: input.screenId, correction: input.correction }
+      )
+    ),
+    approve: onProject(projectIdSchema).mutation(({ ctx, input }) =>
+      approveProjectMockups(ctx.db, input.id)
+    ),
   }),
   website: t.router({
     read: onProject(readWebsiteSchema).mutation(({ ctx, input }) =>

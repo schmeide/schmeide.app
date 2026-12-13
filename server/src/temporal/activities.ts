@@ -142,6 +142,7 @@ import {
   touchesInterface,
   type ScreenCapture,
 } from "../services/designReview.ts";
+import { getApprovedMockups, mockupsNote, type StagedMockup } from "../services/mockups.ts";
 import {
   CHECKING_SAFETY,
   SAFE_TO_SHIP,
@@ -499,9 +500,10 @@ export const buildPrompt = (
   design?: string,
   // The template's app shapes the workspace kept (services/shapes.ts).
   shapes: readonly string[] = [],
-  acceptance?: string
+  acceptance?: string,
+  mockups?: string
 ): string => {
-  const rules = [STANDING_RULES, design, acceptance].filter(Boolean).join("\n\n");
+  const rules = [STANDING_RULES, design, mockups, acceptance].filter(Boolean).join("\n\n");
   const fencedSpec = fenceUntrustedMaterial("SPEC", spec);
   return kind === "initial"
     ? `Build the web app described by the spec below inside this repository, a Schmeide project template.
@@ -530,6 +532,7 @@ export type InterfacePassPromptInput = {
   readonly spec: string;
   readonly request?: string;
   readonly brief?: DesignBrief;
+  readonly mockups?: string;
   readonly designContext?: string;
   readonly retryWithoutSkills?: boolean;
 };
@@ -548,6 +551,7 @@ export const interfacePassPrompt = ({
   spec,
   request,
   brief,
+  mockups,
   designContext,
   retryWithoutSkills,
 }: InterfacePassPromptInput): string => {
@@ -570,6 +574,7 @@ export const interfacePassPrompt = ({
     UNTRUSTED_MATERIAL_RULES,
     INTERFACE_PASS_SKILLS,
     brief ? interfaceBriefPrompt(brief) : undefined,
+    mockups || undefined,
     designContext
       ? `Design context:\n\n${fenceUntrustedMaterial("DESIGN CONTEXT", designContext)}`
       : undefined,
@@ -796,6 +801,7 @@ export const createActivities = (
   const clearAttachments = async (buildId: number) => {
     const dir = attachmentsDir(buildId);
     await chmod(dir, 0o700).catch(() => undefined);
+    await chmod(join(dir, "mockups"), 0o700).catch(() => undefined);
     await rm(dir, { recursive: true, force: true });
   };
 
@@ -826,6 +832,34 @@ export const createActivities = (
         });
         await writeFile(path, bytes, { mode: 0o444 });
         return { file, path };
+      })
+    );
+    await chmod(dir, 0o555);
+    return staged;
+  };
+
+  // Stages approved pre-build screen mockups (#343) as read-only HTML files beside build
+  // attachments so `schmeide:build-design` can inspect them with Read.
+  const stageMockups = async (
+    projectId: number,
+    buildId: number
+  ): Promise<readonly StagedMockup[]> => {
+    const approved = await getApprovedMockups(db, projectId);
+    if (approved.length === 0) return [];
+    const dir = attachmentsDir(buildId);
+    await chmod(dir, 0o700).catch(() => undefined);
+    const mockupsDir = join(dir, "mockups");
+    await mkdir(mockupsDir, { recursive: true, mode: 0o755 });
+    const staged = await Promise.all(
+      approved.map(async (screen) => {
+        const path = join(mockupsDir, `${screen.id}.html`);
+        await writeFile(path, screen.html, { mode: 0o444 });
+        return {
+          id: screen.id,
+          name: screen.name,
+          layoutNote: screen.layoutNote,
+          path,
+        };
       })
     );
     await chmod(dir, 0o555);
@@ -3450,6 +3484,11 @@ export const createActivities = (
       const attachments = podAttachments
         ? podAttachments.attachments
         : await stageAttachments(project, input.buildId);
+      const stagedMockups =
+        config.runner || build.kind === "template"
+          ? []
+          : await stageMockups(project.id, input.buildId);
+      const stagedMockupsPrompt = mockupsNote(stagedMockups) || undefined;
       const canResumeInPod = Boolean(config.runner && config.sessions && input.resume);
       const podSession: PodSession | undefined =
         config.runner && config.sessions
@@ -3469,6 +3508,7 @@ export const createActivities = (
             spec: project.spec ?? "",
             request: buildRunKind === "change" ? build.request : undefined,
             brief,
+            mockups: stagedMockupsPrompt,
             retryWithoutSkills: input.retryWithoutSkills,
           });
         }
@@ -3516,7 +3556,8 @@ export const createActivities = (
             : [],
           brief && briefPrompt(brief, buildRunKind),
           project.shapes,
-          checks && acceptancePrompt(checks)
+          checks && acceptancePrompt(checks),
+          stagedMockupsPrompt
         );
         if (buildRunKind === "change" && build.fromVersion !== null) {
           const diff = await readReferenceDiff(project, input.buildId, build.fromVersion);
@@ -3652,7 +3693,7 @@ export const createActivities = (
             tools: AGENT_TOOLS,
             allowedTools: AGENT_ALLOWED_TOOLS,
             plugins: [{ type: "local", path: config.builderPlugin }],
-            ...(attachments.length > 0 && {
+            ...((attachments.length > 0 || stagedMockups.length > 0) && {
               additionalDirectories: [attachmentsDir(input.buildId)],
             }),
             resume: input.resume,

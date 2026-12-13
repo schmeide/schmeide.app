@@ -218,6 +218,53 @@ export const outboundProblems = async (workspace: string): Promise<readonly stri
   ...(await backendProblems(workspace)),
 ];
 
+const MOCKUP_TAG = /<[a-z][\w-]*\b[^>]*>/gi;
+const MOCKUP_EVENT_HANDLER = /\s+on[a-z]+\s*=/i;
+const MOCKUP_JAVASCRIPT_URI = /\bjavascript\s*:/i;
+const MOCKUP_META_REFRESH = /<meta\b[^>]*\bhttp-equiv\s*=\s*["']?refresh\b/i;
+
+// Static safety check for pre-build screen mockup HTML (#343). Reuses htmlLoads, CSS_LOADS, and
+// outside so no script, active embed, inline handler, javascript: URI, or external host URL can
+// ever be stored or rendered in a mockup preview.
+export const mockupHtmlProblems = (html: string): readonly string[] => {
+  const problems: string[] = [];
+  if (/<script\b/i.test(html)) {
+    problems.push("Mockup HTML must not contain <script> tags.");
+  }
+  const tags = html.match(MOCKUP_TAG) ?? [];
+  if (tags.some((tag) => MOCKUP_EVENT_HANDLER.test(tag))) {
+    problems.push("Mockup HTML must not contain inline event handler attributes.");
+  }
+  if (
+    tags.some((tag) => MOCKUP_JAVASCRIPT_URI.test(tag)) ||
+    Array.from(html.matchAll(/url\(\s*["']?\s*([^"')]+)/gi), (m) => m[1]).some((uri) =>
+      MOCKUP_JAVASCRIPT_URI.test(uri)
+    )
+  ) {
+    problems.push("Mockup HTML must not contain javascript: URIs.");
+  }
+  if (/<iframe\b/i.test(html)) {
+    problems.push("Mockup HTML must not contain <iframe> tags.");
+  }
+  if (/<object\b/i.test(html)) {
+    problems.push("Mockup HTML must not contain <object> tags.");
+  }
+  if (/<embed\b/i.test(html)) {
+    problems.push("Mockup HTML must not contain <embed> tags.");
+  }
+  if (MOCKUP_META_REFRESH.test(html)) {
+    problems.push("Mockup HTML must not contain meta refresh tags.");
+  }
+  const addresses = [
+    ...htmlLoads(html),
+    ...Array.from(html.matchAll(CSS_LOADS), (match) => match[1]),
+  ];
+  for (const origin of new Set(addresses.filter(outside).map(originOf))) {
+    problems.push(`Mockup HTML loads from external host ${origin}.`);
+  }
+  return problems;
+};
+
 export const buildProblems = async (
   workspace: string,
   base?: string
