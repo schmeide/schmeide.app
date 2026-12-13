@@ -84,6 +84,7 @@ export const copy = {
     privacy: "Privacy",
     acceptableUse: "Acceptable use",
     report: "Report an app",
+    devEmails: "Emails",
   },
   placeholder: "This page is not built yet.",
   admin: {
@@ -1280,4 +1281,29 @@ export const copy = {
   duration: (minutes: number, seconds: number) =>
     minutes > 0 ? `${minutes} min ${seconds} s` : `${seconds} s`,
   longDuration: (hours: number, minutes: number) => `${hours} h ${minutes} min`,
+  // Dev-only email preview page (/dev/emails, #69).
+  emailPreview: {
+    intro: (count: number) =>
+      `Every email Schmeide sends (${count} total), shown with sample values for review. Available only in development.`,
+    groupFilter: "Filter emails by group",
+    allGroups: (count: number) => `All (${count})`,
+    groupButton: (label: string, count: number) => `${label} (${count})`,
+    formatAll: "Format for all emails",
+    formatOne: (name: string) => `Format for ${name}`,
+    formatHtml: "HTML",
+    formatPlain: "Plain text",
+    subjectLabel: "Subject",
+    actionLabel: "Action link",
+    optionalOn: "Optional (on by default)",
+    optionalOff: "Optional (off by default)",
+    always: {
+      security: "Always sent (security)",
+      billing: "Always sent (billing)",
+      domain: "Always sent (domain)",
+      requested: "Always sent (requested)",
+      legal: "Always sent (legal)",
+    },
+    frameTitle: (name: string) => `HTML preview for ${name}`,
+    sampleValues: "Sample values",
+  },
 } as const;
