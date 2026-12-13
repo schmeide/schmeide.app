@@ -9,6 +9,7 @@ import {
   approvedEmails,
   buildEvents,
   builds,
+  businessLifecycleExemptions,
   memberships,
   projects,
   projectTiers,
@@ -99,7 +100,20 @@ export const getBusiness = async (db: Db, id: number) => {
     .from(projects)
     .where(eq(projects.tenantId, id))
     .orderBy(desc(projects.id));
-  return { business, members, projects: owned };
+  const exemptionRows = await db
+    .select({
+      reason: businessLifecycleExemptions.reason,
+      exemptedBy: businessLifecycleExemptions.exemptedBy,
+      createdAt: businessLifecycleExemptions.createdAt,
+    })
+    .from(businessLifecycleExemptions)
+    .where(eq(businessLifecycleExemptions.tenantId, id));
+  const lifecycleExemption: {
+    readonly reason: string;
+    readonly exemptedBy: string;
+    readonly createdAt: Date;
+  } | null = exemptionRows.length > 0 ? exemptionRows[0] : null;
+  return { business, members, projects: owned, lifecycleExemption };
 };
 
 // Every person with an account, and every approved address with none yet (`hasAccount` false,

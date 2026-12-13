@@ -48,7 +48,9 @@ import {
   renameProjectSchema,
   reportStatsSchema,
   restoreProjectSchema,
+  runLifecycleSweepSchema,
   setFeaturesSchema,
+  setLifecycleExemptSchema,
   setMovingOverDismissedSchema,
   setMovingOverStepSchema,
   setOrphanDeleteEnabledSchema,
@@ -193,6 +195,7 @@ import {
   setOrphanDeleteEnabled,
   type CloudInventory,
 } from "./services/orphans.ts";
+import { runLifecycleSweep, setBusinessLifecycleExemption } from "./services/lifecycle.ts";
 import {
   findAffectedProjects,
   listSecurityIncidents,
@@ -787,6 +790,63 @@ export const appRouter = t.router({
         });
         return result;
       }),
+    }),
+    // Daily app and business lifecycle policy: dry-run preview, manual run, and business exemptions (#335).
+    lifecycle: t.router({
+      preview: admin.query(({ ctx }) =>
+        runLifecycleSweep(
+          ctx.db,
+          {
+            email: ctx.email,
+            publicUrl: ctx.publicUrl,
+            workflows: ctx.workflows,
+            taskQueue: ctx.taskQueue,
+            buildsOff: ctx.buildsOff,
+            dataDir: ctx.dataDir,
+            cluster: ctx.cluster,
+            appDatabases: ctx.appDatabases,
+            forgejo: ctx.forgejo,
+            acr: ctx.acr,
+            files: ctx.files,
+            removeProject: ctx.removeProject,
+          },
+          { dryRun: true, actor: { id: ctx.person.id, label: ctx.person.email } }
+        )
+      ),
+      run: adminMutation("lifecycle.run")
+        .input(runLifecycleSweepSchema)
+        .mutation(async ({ ctx, input }) => {
+          const result = await runLifecycleSweep(
+            ctx.db,
+            {
+              email: ctx.email,
+              publicUrl: ctx.publicUrl,
+              workflows: ctx.workflows,
+              taskQueue: ctx.taskQueue,
+              buildsOff: ctx.buildsOff,
+              dataDir: ctx.dataDir,
+              cluster: ctx.cluster,
+              appDatabases: ctx.appDatabases,
+              forgejo: ctx.forgejo,
+              acr: ctx.acr,
+              files: ctx.files,
+              removeProject: ctx.removeProject,
+            },
+            { dryRun: input.dryRun, actor: { id: ctx.person.id, label: ctx.person.email } }
+          );
+          ctx.audit({
+            detail: `dryRun=${result.dryRun} planned=${result.planned.length} executed=${result.executed.length} errors=${result.errors.length}`,
+          });
+          return result;
+        }),
+      setExempt: adminMutation("lifecycle.setExempt")
+        .input(setLifecycleExemptSchema)
+        .mutation(({ ctx, input }) =>
+          setBusinessLifecycleExemption(ctx.db, ctx.audit, {
+            ...input,
+            adminId: ctx.person.id,
+          })
+        ),
     }),
     // Known-problem notice shown at the top of the help page (#90).
     support: t.router({

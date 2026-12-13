@@ -183,6 +183,8 @@ const walkInputs = async (): Promise<Readonly<Record<string, unknown>>> => {
     "admin.incidents.notify": { id: existingIncident.id },
     "admin.orphans.setDeleteEnabled": { kind: "kube_app", enabled: true },
     "admin.orphans.scan": undefined,
+    "admin.lifecycle.run": { dryRun: true },
+    "admin.lifecycle.setExempt": { tenantId: owner.tenantId, exempt: true, reason },
     "admin.projects.setTier": {
       projectId: incidentProject.id,
       tier: "guardrails",

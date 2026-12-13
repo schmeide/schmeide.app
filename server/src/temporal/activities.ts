@@ -104,7 +104,7 @@ import {
 } from "../services/builds.ts";
 import { businessSuspended } from "../services/businesses.ts";
 import { claudeEnv } from "../services/claudeEnv.ts";
-import type { BuildEmailNotifier } from "../services/email.ts";
+import type { BuildEmailNotifier, PlatformEmailService } from "../services/email.ts";
 import { BUSINESS_SUSPENDED } from "../services/errors.ts";
 import type { Acr } from "../services/acr.ts";
 import { contextTarFlags, taskYaml } from "../services/acr.ts";
@@ -116,6 +116,7 @@ import { collectAllLiveAppStats, ensureProjectStatsSecret } from "../services/ap
 import { createLocalLogStore, type LogStore, type SessionStore } from "../services/blobStore.ts";
 import { createLocalFileStore, type FileStore } from "../services/fileStore.ts";
 import { deployKeyPair, orgOf, type Forgejo } from "../services/forgejo.ts";
+import { runLifecycleSweep as runLifecycleSweepService } from "../services/lifecycle.ts";
 import { createCloudInventory, reconcileOrphans } from "../services/orphans.ts";
 import {
   LEAD_JSON_SCHEMA,
@@ -322,6 +323,9 @@ export type Config = {
   readonly traefikAccessLogPath?: string;
   // Secret salt for daily hashed visitor counts (raw visitor IPs are never stored).
   readonly trafficHashSalt?: string;
+  // Platform email service and public base URL for scheduled lifecycle notifications (#335).
+  readonly email?: Pick<PlatformEmailService, "send">;
+  readonly publicUrl?: string;
 };
 
 export type KubeRunner = {
@@ -4358,6 +4362,22 @@ export const createActivities = (
         logPath: config.traefikAccessLogPath,
         salt: config.trafficHashSalt,
         appsDomain: config.runner?.hosting.domain,
+      });
+    },
+
+    async runLifecycleSweep() {
+      return runLifecycleSweepService(db, {
+        email: config.email,
+        publicUrl: config.publicUrl,
+        workflows: deps.workflows,
+        taskQueue: deps.taskQueue,
+        buildsOff: deps.buildsOff,
+        dataDir: config.dataDir,
+        cluster: config.runner?.hosting.cluster,
+        appDatabases: config.runner?.hosting.databases,
+        forgejo: config.runner?.forgejo,
+        acr: config.runner?.hosting.acr,
+        files: store,
       });
     },
   };

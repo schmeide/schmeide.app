@@ -435,6 +435,13 @@
       "when": 1797170865864,
       "tag": "0061_build_schemas",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1797171877692,
+      "tag": "0062_app_lifecycle",
+      "breakpoints": true
     }
   ]
 }

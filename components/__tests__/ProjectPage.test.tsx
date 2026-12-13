@@ -1779,4 +1779,64 @@ describe("ProjectPage spec review", () => {
     expect(screen.queryByRole("button", { name: copy.project.release.promote })).toBeNull();
     expect(screen.queryByRole("heading", { name: copy.project.changeTitleForm })).toBeNull();
   });
+
+  it("shows the inactivity offline notice with a Bring it back button that calls projects.start", async () => {
+    const state = {
+      project: aProject({ status: "stopped", previewUrl: null, stagingUrl: null }),
+      hasBeenLive: true,
+      lifecycle: {
+        offlineReason: "inactive" as const,
+        offlineSince: new Date("2026-06-01T00:00:00Z"),
+      },
+    };
+    const calls = renderWithApi(<ProjectPage id={7} />, {
+      ...projectServer(state),
+      "projects.start": () => {
+        state.project = aProject({ status: "live", previewUrl: "http://localhost:8100" });
+        state.lifecycle = { offlineReason: null, offlineSince: null } as never;
+        return state.project;
+      },
+    });
+
+    const notice = await screen.findByRole("region", {
+      name: copy.project.lifecycle.inactiveTitle,
+    });
+    expect(notice).toHaveTextContent("because nobody used it for 6 months.");
+    const button = within(notice).getByRole("button", {
+      name: copy.project.lifecycle.bringBack,
+    });
+    await userEvent.click(button);
+
+    await waitFor(() => expect(calls).toContainEqual({ path: "projects.start", input: { id: 7 } }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("region", { name: copy.project.lifecycle.inactiveTitle })
+      ).toBeNull()
+    );
+  });
+
+  it("shows the business-closing offline notice without a Bring it back button", async () => {
+    renderWithApi(
+      <ProjectPage id={7} />,
+      projectServer({
+        project: aProject({ status: "stopped", previewUrl: null, stagingUrl: null }),
+        hasBeenLive: true,
+        lifecycle: {
+          offlineReason: "canceled",
+          offlineSince: new Date("2026-06-01T00:00:00Z"),
+        },
+      })
+    );
+
+    const notice = await screen.findByRole("region", {
+      name: copy.project.lifecycle.canceledTitle,
+    });
+    expect(notice).toHaveTextContent("because this business is closing.");
+    expect(
+      within(notice).queryByRole("button", { name: copy.project.lifecycle.bringBack })
+    ).toBeNull();
+    expect(
+      within(notice).getByRole("link", { name: copy.project.lifecycle.businessLink })
+    ).toHaveAttribute("href", "/business");
+  });
 });

@@ -47,6 +47,7 @@ import type {
   Project,
   ProjectAccess,
   ProjectFile,
+  ProjectLifecycle,
   ProjectLook,
   ProjectModeration,
   ProjectStatsResult,
@@ -207,6 +208,13 @@ const defaultSupportHandlers: Handlers = {
     queued: 0,
     skipped: 0,
     projectIds: [],
+  }),
+  "admin.lifecycle.setExempt": (input) => ({
+    tenantId: Number(input.tenantId ?? 1),
+    exempt: Boolean(input.exempt),
+    reason: input.exempt ? String(input.reason ?? "Exempted") : null,
+    exemptedBy: input.exempt ? "admin-1" : null,
+    createdAt: input.exempt ? at : null,
   }),
   "projects.needsAttention": () => [] as readonly ServerAttentionItem[],
   "projects.securityNotices": () => [] as readonly TenantSecurityNotice[],
@@ -925,6 +933,7 @@ export const projectServer = (state: {
   templateUpdateAvailable?: boolean;
   lastVisitAt?: Date | null;
   visitsLast30Days?: number;
+  lifecycle?: ProjectLifecycle;
   supportNotice?: SupportNotice;
   ask?: Partial<AskList>;
   movingOver?: MovingOverState;
@@ -996,6 +1005,7 @@ export const projectServer = (state: {
       templateUpdateAvailable: state.templateUpdateAvailable ?? false,
       lastVisitAt: state.lastVisitAt ?? null,
       visitsLast30Days: state.visitsLast30Days ?? 0,
+      lifecycle: state.lifecycle ?? null,
     }),
     "projects.updateTemplate": () => ({
       project: state.project,

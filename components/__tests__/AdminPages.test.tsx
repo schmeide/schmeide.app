@@ -252,6 +252,7 @@ const aBusinessPage = (business: Partial<BusinessPage["business"]> = {}): Busine
   },
   members: [{ name: "Ada", email: "ada@example.com", role: "owner", admin: false }],
   projects: [{ id: 7, name: "Invoices", status: "live" }],
+  lifecycleExemption: null,
 });
 
 const aPerson = (overrides: Partial<PersonEntry> = {}): PersonEntry => ({
@@ -1846,5 +1847,76 @@ describe("moderating reported apps on AdminBusinessPage", () => {
         input: { projectId: 7, outcome: "Still infringes." },
       })
     );
+  });
+
+  it("shows lifecycle exemption status and lets an admin toggle exemption with a reason", async () => {
+    let exemption: BusinessPage["lifecycleExemption"] = null;
+    const calls = renderWithApi(
+      <AdminBusinessPage id={4} />,
+      {
+        "admin.businesses.get": () => ({
+          ...aBusinessPage(),
+          lifecycleExemption: exemption,
+        }),
+        "admin.projects.resources": () => [figures()],
+        "admin.usage.summary": noSummary,
+        "admin.lifecycle.setExempt": (input) => {
+          exemption = input.exempt
+            ? {
+                reason: String(input.reason ?? ""),
+                exemptedBy: "admin-1",
+                createdAt: created,
+              }
+            : null;
+          return {
+            tenantId: 4,
+            exempt: Boolean(input.exempt),
+            reason: exemption?.reason ?? null,
+            exemptedBy: exemption?.exemptedBy ?? null,
+            createdAt: exemption?.createdAt ?? null,
+          };
+        },
+      },
+      admin
+    );
+
+    expect(await screen.findByText(copy.business.lifecycleStandard)).toBeInTheDocument();
+    const exemptSummary = screen.getByText(copy.business.exemptBusiness);
+    await userEvent.click(exemptSummary);
+    const exemptDetails = exemptSummary.closest("details") as HTMLElement;
+    await userEvent.type(
+      within(exemptDetails).getByLabelText(copy.adminActions.reasonLabel),
+      "VIP contract"
+    );
+    await userEvent.click(
+      within(exemptDetails).getByRole("button", { name: copy.business.exemptBusinessAction })
+    );
+
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        path: "admin.lifecycle.setExempt",
+        input: { tenantId: 4, exempt: true, reason: "VIP contract" },
+      })
+    );
+    expect(await screen.findByText(copy.business.lifecycleExempt)).toBeInTheDocument();
+
+    const removeSummary = screen.getByText(copy.business.removeExemption);
+    await userEvent.click(removeSummary);
+    const removeDetails = removeSummary.closest("details") as HTMLElement;
+    await userEvent.type(
+      within(removeDetails).getByLabelText(copy.adminActions.reasonLabel),
+      "Contract ended"
+    );
+    await userEvent.click(
+      within(removeDetails).getByRole("button", { name: copy.business.removeExemptionAction })
+    );
+
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        path: "admin.lifecycle.setExempt",
+        input: { tenantId: 4, exempt: false, reason: "Contract ended" },
+      })
+    );
+    expect(await screen.findByText(copy.business.lifecycleStandard)).toBeInTheDocument();
   });
 });

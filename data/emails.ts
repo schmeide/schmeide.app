@@ -1046,6 +1046,114 @@ export const emailTemplates = {
       helpUrl: "https://schmeide.app/help",
     },
   }),
+
+  appInactiveWarning: defineEmail({
+    group: "account",
+    name: "App inactive warning",
+    delivery: { kind: "always", reason: "billing" },
+    content: ({
+      appName,
+      businessName,
+      offlineDate,
+      appUrl,
+    }: {
+      readonly appName: string;
+      readonly businessName: string;
+      readonly offlineDate: string;
+      readonly appUrl: string;
+    }) => ({
+      subject: `${appName} will go offline on ${offlineDate}`,
+      body: [
+        `${appName} for ${businessName} has not been used for several months, so it is scheduled to go offline on ${offlineDate}.`,
+        `Visit your app or make a change before ${offlineDate} to keep it online. Everything stored in your app stays safe even if it goes offline.`,
+      ],
+      details: [
+        { label: "App", value: appName },
+        { label: "Business", value: businessName },
+        { label: "Goes offline", value: offlineDate },
+      ],
+      action: { label: "Open your app", url: appUrl },
+    }),
+    sample: {
+      appName: "Order book",
+      businessName: "Ada's bakery",
+      offlineDate: "June 1, 2026",
+      appUrl: "https://schmeide.app/projects/7",
+    },
+  }),
+
+  appOfflineForInactivity: defineEmail({
+    group: "account",
+    name: "App taken offline for inactivity",
+    delivery: { kind: "always", reason: "billing" },
+    content: ({
+      appName,
+      businessName,
+      offlineDate,
+      deleteDate,
+      appUrl,
+    }: {
+      readonly appName: string;
+      readonly businessName: string;
+      readonly offlineDate: string;
+      readonly deleteDate: string;
+      readonly appUrl: string;
+    }) => ({
+      subject: `${appName} was taken offline for inactivity`,
+      body: [
+        `${appName} for ${businessName} went offline on ${offlineDate} because it had not been used.`,
+        `Your app and its saved information are still kept. Open your app's home page and choose "Bring it back" before ${deleteDate} to put it back online.`,
+      ],
+      details: [
+        { label: "App", value: appName },
+        { label: "Offline since", value: offlineDate },
+        { label: "Scheduled deletion", value: deleteDate },
+      ],
+      action: { label: "Bring your app back", url: appUrl },
+    }),
+    sample: {
+      appName: "Order book",
+      businessName: "Ada's bakery",
+      offlineDate: "June 1, 2026",
+      deleteDate: "August 30, 2026",
+      appUrl: "https://schmeide.app/projects/7",
+    },
+  }),
+
+  appDeletionWarning: defineEmail({
+    group: "account",
+    name: "App scheduled for deletion",
+    delivery: { kind: "always", reason: "billing" },
+    content: ({
+      appName,
+      businessName,
+      deleteDate,
+      appUrl,
+    }: {
+      readonly appName: string;
+      readonly businessName: string;
+      readonly deleteDate: string;
+      readonly appUrl: string;
+    }) => ({
+      subject: `${appName} will be permanently deleted on ${deleteDate}`,
+      body: [
+        `${appName} for ${businessName} has been offline and is scheduled to be permanently deleted on ${deleteDate}.`,
+        `Once deleted, your app, its settings, and its saved information cannot be recovered. Open your app before ${deleteDate} to download a copy of your information or bring it back online.`,
+      ],
+      details: [
+        { label: "App", value: appName },
+        { label: "Business", value: businessName },
+        { label: "Permanent deletion", value: deleteDate },
+      ],
+      action: { label: "Open your app", url: appUrl },
+    }),
+    sample: {
+      appName: "Order book",
+      businessName: "Ada's bakery",
+      deleteDate: "August 30, 2026",
+      appUrl: "https://schmeide.app/projects/7",
+    },
+  }),
 } as const;
 
 export type EmailId = keyof typeof emailTemplates;

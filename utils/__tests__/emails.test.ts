@@ -78,6 +78,9 @@ describe("email templates", () => {
       "businessClosing",
       "businessReopened",
       "businessClosed",
+      "appInactiveWarning",
+      "appOfflineForInactivity",
+      "appDeletionWarning",
     ]);
   });
 
@@ -131,6 +134,18 @@ describe("email templates", () => {
     expect(emailTemplates.businessClosed.delivery).toEqual({
       kind: "always",
       reason: "security",
+    });
+    expect(emailTemplates.appInactiveWarning.delivery).toEqual({
+      kind: "always",
+      reason: "billing",
+    });
+    expect(emailTemplates.appOfflineForInactivity.delivery).toEqual({
+      kind: "always",
+      reason: "billing",
+    });
+    expect(emailTemplates.appDeletionWarning.delivery).toEqual({
+      kind: "always",
+      reason: "billing",
     });
   });
 

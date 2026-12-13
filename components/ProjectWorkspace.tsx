@@ -1,13 +1,15 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useId } from "react";
 
 import { copy } from "../data/copy";
 import {
+  useRefreshProjects,
   useTRPC,
   type Build,
   type BuiltChange,
   type LeftOutVersion,
   type Project,
+  type ProjectLifecycle,
   type TimeTotals,
   type Usage,
 } from "../trpc";
@@ -20,6 +22,7 @@ import { AppUsersView } from "./AppUsersView";
 import { CopiesStep } from "./CopiesStep";
 import { canDelete, DeleteProject } from "./DeleteProject";
 import { Designer } from "./Designer";
+import { ErrorNote } from "./ErrorNote";
 import { Link } from "./Link";
 import { LookStep } from "./LookStep";
 import { MovingOverChecklist, MovingOverRestore } from "./MovingOverChecklist";
@@ -29,12 +32,18 @@ import { SiteStep } from "./SiteStep";
 import { TakedownNotice } from "./TakedownNotice";
 import { TemplateUpdateStep } from "./TemplateUpdateStep";
 import { Versions } from "./Versions";
+import { Working } from "./Working";
 
 import stepStyles from "./Step.module.css";
 import styles from "./ProjectWorkspace.module.css";
 
 export type ProjectView =
   "overview" | "changes" | "versions" | "users" | "information" | "settings";
+
+const lifecycleDate = new Intl.DateTimeFormat("en-US", {
+  dateStyle: "medium",
+  timeZone: "UTC",
+});
 
 type Props = {
   readonly view: ProjectView;
@@ -53,6 +62,7 @@ type Props = {
   readonly workingVersion: number | null;
   readonly leftOut: readonly LeftOutVersion[];
   readonly templateUpdateAvailable?: boolean;
+  readonly lifecycle?: ProjectLifecycle | null;
   readonly request: string;
   readonly onRequestChange: (request: string) => void;
   readonly onStop: () => void;
@@ -76,16 +86,27 @@ export function ProjectWorkspace({
   workingVersion,
   leftOut,
   templateUpdateAvailable = false,
+  lifecycle = null,
   request,
   onRequestChange,
   onStop,
 }: Props) {
   const trpc = useTRPC();
+  const refresh = useRefreshProjects();
   const openLockHeadingId = useId();
+  const lifecycleHeadingId = useId();
   const accessQuery = useQuery(trpc.projects.access.queryOptions({ id: project.id }));
+  const bringBack = useMutation(
+    trpc.projects.start.mutationOptions({ onSettled: () => refresh() })
+  );
   const openNeedsLockOnPromote = Boolean(accessQuery.data?.openNeedsLockOnPromote);
   const designerView = view === "overview" || view === "changes" ? view : null;
   const takenOffline = project.status === "taken_offline";
+  const offlineReason =
+    !takenOffline && project.status === "stopped" ? (lifecycle?.offlineReason ?? null) : null;
+  const offlineSinceLabel = lifecycle?.offlineSince
+    ? lifecycleDate.format(lifecycle.offlineSince)
+    : null;
   // A finished build changes the versions, so the views that list them start again.
   const latestKey = latestBuild && `${latestBuild.id} ${latestBuild.status}`;
 
@@ -145,6 +166,47 @@ export function ProjectWorkspace({
       </nav>
 
       <TakedownNotice project={project} />
+
+      {offlineReason && (
+        <section aria-labelledby={lifecycleHeadingId} className={styles.lifecycleNotice}>
+          <h2 id={lifecycleHeadingId}>
+            {offlineReason === "inactive"
+              ? copy.project.lifecycle.inactiveTitle
+              : copy.project.lifecycle.canceledTitle}
+          </h2>
+          <p>
+            {offlineReason === "inactive"
+              ? offlineSinceLabel
+                ? copy.project.lifecycle.inactiveSince(offlineSinceLabel)
+                : copy.project.lifecycle.inactiveGeneric
+              : offlineSinceLabel
+                ? copy.project.lifecycle.canceledSince(offlineSinceLabel)
+                : copy.project.lifecycle.canceledGeneric}
+          </p>
+          {offlineReason === "inactive" ? (
+            <>
+              <div className={styles.lifecycleActions}>
+                <button
+                  type="button"
+                  data-variant="primary"
+                  onClick={() => bringBack.mutate({ id: project.id })}
+                  disabled={bringBack.isPending}
+                >
+                  {copy.project.lifecycle.bringBack}
+                </button>
+                <span aria-live="polite">
+                  {bringBack.isPending && <Working>{copy.project.lifecycle.bringingBack}</Working>}
+                </span>
+              </div>
+              <ErrorNote error={bringBack.error} />
+            </>
+          ) : (
+            <p>
+              <Link to={pathTo("business")}>{copy.project.lifecycle.businessLink}</Link>
+            </p>
+          )}
+        </section>
+      )}
 
       {designerView && (
         <>
