@@ -19,7 +19,7 @@ import { pipeline } from "node:stream/promises";
 import { query as sdkQuery, type Options, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { Context } from "@temporalio/activity";
 import { ApplicationFailure, CancelledFailure } from "@temporalio/common";
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { pickModel, type ModelRouting, type RoutedKind } from "../agentModel.ts";
 import type { Db } from "../db/client.ts";
 import {
@@ -89,13 +89,16 @@ import { createLocalFileStore, type FileStore } from "../services/fileStore.ts";
 import { deployKeyPair, orgOf, type Forgejo } from "../services/forgejo.ts";
 import {
   LEAD_JSON_SCHEMA,
+  briefIdentity,
   briefPrompt,
   designBrief,
   leadPrompt,
   parseLead,
+  pointOfBrief,
   type DesignBrief,
   type Lead,
 } from "../services/designBrief.ts";
+import type { DesignPoint } from "../services/designSpace.ts";
 import { chooseShapes, parseShapeList, shapesPrompt } from "../services/shapes.ts";
 import {
   REVIEW_JSON_SCHEMA,
@@ -124,7 +127,7 @@ import {
   packagesReport,
   type Audit,
 } from "../services/packageChecks.ts";
-import { THEMES, styleById } from "../services/designStyles.ts";
+import { THEMES } from "../services/designStyles.ts";
 import { planBrief, planItemsOf } from "../services/interview.ts";
 import {
   NARROWEST_PHONE_PX,
@@ -532,7 +535,7 @@ ${features}
 
 ${SPEC_FORMAT}`;
 
-const styleName = (id: string): string => styleById(id)?.name ?? id;
+const briefName = (brief: DesignBrief): string => briefIdentity(brief).name;
 
 // A model's answer as JSON, or undefined when it is not JSON at all.
 const parseJson = (text: string): unknown => {
@@ -2049,6 +2052,20 @@ export const createActivities = (
     (await db.select().from(projectDesigns).where(eq(projectDesigns.projectId, projectId)))[0]
       ?.brief;
 
+  // Points already used by the business's other apps, passed as `avoid` so one business's apps
+  // do not look alike (#345).
+  const tenantDesignPoints = async (
+    tenantId: number,
+    excludeProjectId: number
+  ): Promise<readonly DesignPoint[]> => {
+    const rows = await db
+      .select({ brief: projectDesigns.brief })
+      .from(projectDesigns)
+      .innerJoin(projects, eq(projectDesigns.projectId, projects.id))
+      .where(and(eq(projects.tenantId, tenantId), ne(projects.id, excludeProjectId)));
+    return rows.map((row) => pointOfBrief(row.brief));
+  };
+
   // Said in the build's log, or the worker's when there is no build.
   const note = async (buildId: number | null, text: string) => {
     if (buildId === null) Context.current().log.warn(text);
@@ -2710,16 +2727,16 @@ export const createActivities = (
       const { build, project } = await stepOfBuild(buildId);
       const kept = await briefOf(project.id);
       if (kept) {
-        await event(
-          buildId,
-          "step",
-          `Design: keeping the ${styleName(kept.style)} look chosen before`
-        );
+        await event(buildId, "step", `Design: keeping the ${briefName(kept)} look chosen before`);
         return { base: await headOf(project) };
       }
       if (build.kind !== "initial") return null;
       await event(buildId, "step", "The design lead is choosing the app's look");
-      const brief = designBrief(await runLead(project, buildId), project.brandColors);
+      const avoid = await tenantDesignPoints(project.tenantId, project.id);
+      const brief = designBrief(await runLead(project, buildId), project.brandColors, {
+        avoid,
+        seed: project.id,
+      });
       await db
         .insert(projectDesigns)
         .values({ projectId: project.id, style: brief.style, chosenBy: brief.chosenBy, brief })
@@ -2728,8 +2745,8 @@ export const createActivities = (
         buildId,
         "step",
         brief.chosenBy === "lead"
-          ? `Design: the ${styleName(brief.style)} look. ${brief.reason}`
-          : `Design: the design lead's answer could not be used, so the app gets the default ${styleName(brief.style)} look`
+          ? `Design: the ${briefName(brief)} look. ${brief.reason}`
+          : `Design: the design lead's answer could not be used, so the app gets the default ${briefName(brief)} look`
       );
       for (const theme of project.brandColors.length > 0 ? THEMES : []) {
         const color = brief.brand[theme];

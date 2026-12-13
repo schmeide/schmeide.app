@@ -16,8 +16,9 @@ import { Worker } from "@temporalio/worker";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDb } from "../../db/client.ts";
-import { builds, projects } from "../../db/schema.ts";
+import { builds, projectDesigns, projects } from "../../db/schema.ts";
 import { appendEvent, getBuild, listEvents } from "../../services/builds.ts";
+import { briefIdentity, type Lead } from "../../services/designBrief.ts";
 import { createProject, transition } from "../../services/projects.ts";
 import { GIT_CONFIG, INTERRUPTED_NOTE, createActivities, gitConfigFile } from "../activities.ts";
 import {
@@ -37,6 +38,27 @@ afterAll(async () => {
   await env?.teardown();
   await db.$client.end();
 });
+
+const DESIGN_LEAD: Lead = {
+  region: {
+    axes: {
+      shape: { center: 0.75, spread: 0.1 },
+      chroma: { center: 0.35, spread: 0.1 },
+      warmth: { center: 0.55, spread: 0.1 },
+      mood: { center: 0.1, spread: 0.1 },
+      density: { center: 0.25, spread: 0.1 },
+      weight: { center: 0.35, spread: 0.1 },
+      depth: { center: 0.15, spread: 0.1 },
+      voice: { center: 0.1, spread: 0.1 },
+      energy: { center: 0.2, spread: 0.1 },
+      play: { center: 0.05, spread: 0.05 },
+    },
+    hue: { center: 150, spread: 20 },
+    harmonies: ["analogous"],
+  },
+  reason: "Notes are personal.",
+  screens: [],
+};
 
 // A template whose `make test` fails while a file named `broken` exists, and a fake agent
 // (SCHMEIDE_AGENT_CMD) that creates `broken` on its first run and removes it on run `fixOnRun`.
@@ -80,12 +102,13 @@ const setup = (
   const prompts = join(root, "prompts");
   const agent = join(root, "agent.sh");
   const reviews = join(root, "reviews");
+  const lead = JSON.stringify(DESIGN_LEAD);
   const problem = `{"severity":"serious","screen":"Notes","problem":"The list ignores the tokens.","fix":"Use them."}`;
   writeFileSync(
     agent,
     `#!/bin/sh
 case "$1" in
-  design) echo '{"style":"calm","reason":"Notes are personal.","screens":[]}'; exit 0;;
+  design) printf '%s\\n' '${lead}'; exit 0;;
   review)
     r=$(( $(cat ${reviews} 2>/dev/null || echo 0) + 1 )); echo $r > ${reviews}
     if [ "${review}" = never ] || [ $r -eq 1 ]; then echo '{"problems":[${problem}]}'; else echo '{"problems":[]}'; fi
@@ -367,9 +390,15 @@ describe("buildWorkflow check and fix loop", () => {
     expect(prompts[0]).toContain("Foundation first");
     expect(prompts[1]).toContain("design review");
     expect(prompts[1]).toContain("1. [serious] Notes: The list ignores the tokens.");
+    const [savedDesign] = await db
+      .select()
+      .from(projectDesigns)
+      .where(eq(projectDesigns.projectId, build.projectId));
+    expect(savedDesign.chosenBy).toBe("lead");
+    const lookName = briefIdentity(savedDesign.brief).name;
     expect(events).toEqual(
       expect.arrayContaining([
-        "Design: the Calm look. Notes are personal.",
+        `Design: the ${lookName} look. ${DESIGN_LEAD.reason}`,
         "Design review found 1 problem (1 serious)",
         "Agent is fixing design problems",
         "Design review passed",

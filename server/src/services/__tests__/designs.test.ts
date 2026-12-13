@@ -4,7 +4,8 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { createDb } from "../../db/client.ts";
 import { builds, projectDesigns } from "../../db/schema.ts";
 import { DEMO_TENANT_ID } from "../../__tests__/testAuth.ts";
-import { designBrief } from "../designBrief.ts";
+import { GENERATED_STYLE, briefIdentity, designBrief } from "../designBrief.ts";
+import { DEFAULT_POINT } from "../designSpace.ts";
 import { STYLES } from "../designStyles.ts";
 import { getDesign, pickLook, pickLookSchema, restyleRequest } from "../designs.ts";
 import { createProject, transition, type Deps } from "../projects.ts";
@@ -63,6 +64,36 @@ describe("getDesign", () => {
         reason: LEAD.reason,
       },
       styles: STYLES.map(({ id, name, summary }) => ({ id, name, summary })),
+    });
+  });
+
+  it("describes a generative design brief as well as a legacy style", async () => {
+    const { deps } = setup();
+    const project = await aProject("live");
+    const brief = designBrief(
+      {
+        point: { ...DEFAULT_POINT, hue: 35, harmony: "complementary" },
+        reason: "Warm and approachable for bakery customers.",
+        screens: [],
+      },
+      []
+    );
+    await db.insert(projectDesigns).values({
+      projectId: project.id,
+      style: GENERATED_STYLE,
+      chosenBy: "lead",
+      brief,
+    });
+
+    const design = await getDesign(deps, project.id);
+    const identity = briefIdentity(brief);
+
+    expect(design.current).toEqual({
+      style: GENERATED_STYLE,
+      name: identity.name,
+      summary: identity.summary,
+      chosenBy: "lead",
+      reason: "Warm and approachable for bakery customers.",
     });
   });
 

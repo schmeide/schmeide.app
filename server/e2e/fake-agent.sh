@@ -44,7 +44,7 @@ case "${1:-}" in
     fi
     ;;
   design)
-    printf '%s\n' '{"style":"calm","reason":"The end-to-end fixture gets the calm look.","screens":[]}'
+    printf '%s\n' '{"region":{"axes":{"shape":{"center":0.75,"spread":0.1},"chroma":{"center":0.35,"spread":0.1},"warmth":{"center":0.55,"spread":0.1},"mood":{"center":0.1,"spread":0.1},"density":{"center":0.25,"spread":0.1},"weight":{"center":0.35,"spread":0.1},"depth":{"center":0.15,"spread":0.1},"voice":{"center":0.1,"spread":0.1},"energy":{"center":0.2,"spread":0.1},"play":{"center":0.05,"spread":0.05}},"hue":{"center":150,"spread":20},"harmonies":["analogous"]},"reason":"The end-to-end fixture gets a calm, spacious look.","screens":[]}'
     ;;
   review)
     printf '%s\n' '{"problems":[]}'

@@ -51,7 +51,14 @@ import {
 } from "../../services/acceptance.ts";
 import type { AppBrowser, Step } from "../../services/appBrowser.ts";
 import { JOURNEY_PASSED, checkHash } from "../../services/journeys.ts";
-import { briefPrompt, designBrief } from "../../services/designBrief.ts";
+import {
+  GENERATED_STYLE,
+  briefIdentity,
+  briefPrompt,
+  designBrief,
+  type Lead,
+} from "../../services/designBrief.ts";
+import { distance } from "../../services/designSpace.ts";
 import { reviewFeedbackPrompt, type ScreenCapture } from "../../services/designReview.ts";
 import { DEFAULT_STYLE } from "../../services/designStyles.ts";
 import { JPEG, PNG, WEBP } from "../../services/__tests__/fileFixtures.ts";
@@ -2010,8 +2017,23 @@ const leadQuery = (
     })();
   }) as unknown as Query;
 
-const LEAD = {
-  style: "ledger",
+const LEAD: Lead = {
+  region: {
+    axes: {
+      shape: { center: 0.25, spread: 0.15 },
+      chroma: { center: 0.25, spread: 0.15 },
+      warmth: { center: 0.2, spread: 0.15 },
+      mood: { center: 0.2, spread: 0.1 },
+      density: { center: 0.85, spread: 0.1 },
+      weight: { center: 0.3, spread: 0.15 },
+      depth: { center: 0.15, spread: 0.15 },
+      voice: { center: 0.1, spread: 0.1 },
+      energy: { center: 0.15, spread: 0.15 },
+      play: { center: 0.05, spread: 0.05 },
+    },
+    hue: { center: 220, spread: 25 },
+    harmonies: ["analogous"],
+  },
   reason: "Staff work through many orders a day, so a dense, orderly look fits.",
   screens: [{ name: "Orders", layout: "A table of open orders with New order top right." }],
 };
@@ -2061,20 +2083,48 @@ describe("the design lead", () => {
       persistSession: false,
       outputFormat: { type: "json_schema" },
     });
-    expect(await designOf(project.id)).toMatchObject({
-      style: "ledger",
+    const saved = await designOf(project.id);
+    expect(saved).toMatchObject({
+      style: GENERATED_STYLE,
       chosenBy: "lead",
       brief: { reason: LEAD.reason, screens: LEAD.screens },
     });
-    expect(await messages(build.id)).toContain(`Design: the Ledger look. ${LEAD.reason}`);
-    expect(await messages(again.id)).toContain("Design: keeping the Ledger look chosen before");
+    expect(saved.brief.point).toBeDefined();
+    const lookName = briefIdentity(saved.brief).name;
+    expect(await messages(build.id)).toContain(`Design: the ${lookName} look. ${LEAD.reason}`);
+    expect(await messages(again.id)).toContain(
+      `Design: keeping the ${lookName} look chosen before`
+    );
     expect(await db.select().from(usage).where(eq(usage.buildId, build.id))).toEqual([
       expect.objectContaining({ runKind: "design", model: "claude-lead", costUsd: 0.02 }),
     ]);
   });
 
+  it("samples distinct points across apps of the same business", async () => {
+    const { plan } = designing();
+    const first = await newBuild();
+    const second = await newBuild();
+
+    await plan(first.build.id);
+    await plan(second.build.id);
+
+    const firstPoint = (await designOf(first.project.id)).brief.point!;
+    const secondPoint = (await designOf(second.project.id)).brief.point!;
+    expect(distance(firstPoint, secondPoint)).toBeGreaterThan(0.2);
+  });
+
   it.each([
-    ["names a style that is not in the library", { ...LEAD, style: "neon" }, false],
+    [
+      "gives an out-of-range axis center",
+      {
+        ...LEAD,
+        region: {
+          ...LEAD.region,
+          axes: { ...LEAD.region.axes, shape: { center: 2, spread: 0.1 } },
+        },
+      },
+      false,
+    ],
     ["answers in the wrong form", "ledger, I think", false],
     ["fails", LEAD, true],
     ["cannot be reached", new Error("network down"), false],
@@ -3060,7 +3110,7 @@ describe("the design review", () => {
     await env.run(activities.prepareWorkspace, build.id);
     await db.insert(projectDesigns).values({
       projectId: project.id,
-      style: "ledger",
+      style: GENERATED_STYLE,
       chosenBy: "lead",
       brief: designBrief(LEAD, []),
     });
