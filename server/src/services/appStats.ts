@@ -8,6 +8,7 @@ import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import {
   appStats,
+  appTrafficDaily,
   projects,
   projectStatsState,
   type AppStatsStatus,
@@ -204,6 +205,12 @@ export type StoredAppStatsRow = {
   readonly fetchedAt: Date;
 };
 
+export type AppTrafficDayRecord = {
+  readonly day: string;
+  readonly requests: number;
+  readonly updatedAt: Date;
+};
+
 export type AppStatsStore = {
   readonly findProject: (projectId: number) => Promise<AppStatsProjectRecord | null>;
   readonly listLiveProjects: () => Promise<readonly AppStatsProjectRecord[]>;
@@ -228,6 +235,12 @@ export type AppStatsStore = {
     from: string,
     to: string
   ) => Promise<readonly StoredAppStatsRow[]>;
+  // Production ingress traffic from app_traffic_daily (#334), joined when a day has no visits.
+  readonly listProductionTraffic?: (
+    projectId: number,
+    from: string,
+    to: string
+  ) => Promise<readonly AppTrafficDayRecord[]>;
 };
 
 export const appStatsBaseUrl = (
@@ -582,12 +595,37 @@ export const getProjectStatsWithStore = async (
     state = await store.getState(projectId);
   }
 
-  const rows = await store.listDays(projectId, from, to);
-  const days: readonly AppStatsDayRow[] = rows.map((row) => ({
-    day: row.day,
-    data: row.data,
-    fetchedAt: row.fetchedAt,
-  }));
+  const [rows, trafficRows] = await Promise.all([
+    store.listDays(projectId, from, to),
+    store.listProductionTraffic
+      ? store.listProductionTraffic(projectId, from, to)
+      : Promise.resolve([] as readonly AppTrafficDayRecord[]),
+  ]);
+  const trafficByDay = new Map(trafficRows.map((entry) => [entry.day, entry]));
+  const existingDays = new Set(rows.map((row) => row.day));
+  const mergedDays: AppStatsDayRow[] = rows.map((row) => {
+    const traffic = trafficByDay.get(row.day);
+    const data: AppStatsDayData =
+      row.data.visits === undefined && traffic !== undefined
+        ? { ...row.data, visits: { total: traffic.requests, mobile: 0, desktop: 0 } }
+        : row.data;
+    return {
+      day: row.day,
+      data,
+      fetchedAt: row.fetchedAt,
+    };
+  });
+  for (const traffic of trafficRows) {
+    if (existingDays.has(traffic.day) || traffic.requests === 0) continue;
+    mergedDays.push({
+      day: traffic.day,
+      data: { visits: { total: traffic.requests, mobile: 0, desktop: 0 } },
+      fetchedAt: traffic.updatedAt,
+    });
+  }
+  const days: readonly AppStatsDayRow[] = mergedDays.sort((left, right) =>
+    left.day.localeCompare(right.day)
+  );
 
   const canRefresh = isRefreshAllowed(project, state, now, options);
   const lastRefreshedAt = state?.lastRefreshedAt ?? null;
@@ -727,6 +765,23 @@ const createDbAppStatsStore = (db: Db): AppStatsStore => ({
       .from(appStats)
       .where(and(eq(appStats.projectId, projectId), gte(appStats.day, from), lte(appStats.day, to)))
       .orderBy(asc(appStats.day)),
+  listProductionTraffic: (projectId, from, to) =>
+    db
+      .select({
+        day: appTrafficDaily.day,
+        requests: appTrafficDaily.requests,
+        updatedAt: appTrafficDaily.updatedAt,
+      })
+      .from(appTrafficDaily)
+      .where(
+        and(
+          eq(appTrafficDaily.projectId, projectId),
+          eq(appTrafficDaily.copy, "production"),
+          gte(appTrafficDaily.day, from),
+          lte(appTrafficDaily.day, to)
+        )
+      )
+      .orderBy(asc(appTrafficDaily.day)),
 });
 
 export const collectStatsForProject = (

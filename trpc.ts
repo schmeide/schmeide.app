@@ -58,6 +58,7 @@ export type TenantUsageSummary = Outputs["usage"]["summary"];
 export type ProjectUsageSummary = TenantUsageSummary["byProject"][number];
 export type BuildUsageSummary = ProjectUsageSummary["builds"][number];
 export type BusinessDetails = Outputs["business"]["get"];
+export type BusinessActivity = Outputs["business"]["activity"];
 export type Member = BusinessDetails["members"][number];
 export type Invitation = BusinessDetails["invitations"][number];
 export type MemberRole = Member["role"];

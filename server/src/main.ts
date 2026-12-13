@@ -46,6 +46,7 @@ import { createForgejo } from "./services/forgejo.ts";
 import { createAsker } from "./services/ask.ts";
 import { createMockupGenerator } from "./services/mockups.ts";
 import { createKubeAppDbConnector } from "./services/appData.ts";
+import { ensureAppTrafficSchedule } from "./services/activity.ts";
 import { ensureAppStatsSchedule } from "./services/appStats.ts";
 import { createInterviewer, createReadBackWriter } from "./services/interviewer.ts";
 import { createUsageAlertChecker } from "./services/metering.ts";
@@ -276,6 +277,8 @@ const startWorker = async () => {
         openBrowser: openChromium,
         notifyBuild: emailService.notifyBuild(publicUrl),
         checkUsageAlerts: createUsageAlertChecker(db, emailService, publicUrl),
+        traefikAccessLogPath: env.SCHMEIDE_TRAEFIK_ACCESS_LOG?.trim() || undefined,
+        trafficHashSalt: env.SCHMEIDE_TRAFFIC_HASH_SALT ?? authConfig?.secret,
       },
       undefined,
       fileStore,
@@ -301,6 +304,13 @@ const startWorker = async () => {
       }
     );
     if (statsStatus) console.log(`App stats schedule: ${statsStatus}.`);
+    const trafficStatus = await ensureAppTrafficSchedule(client.schedule, taskQueue).catch(
+      (error: unknown) => {
+        console.error("Failed to register app traffic schedule:", error);
+        return undefined;
+      }
+    );
+    if (trafficStatus) console.log(`App traffic schedule: ${trafficStatus}.`);
   }
   // On the worker, which keeps the build logs: at start and each day after (services/retention.ts).
   const sweep = () =>

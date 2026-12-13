@@ -154,6 +154,12 @@ const defaultSupportHandlers: Handlers = {
     createdAt: at,
   }),
   "business.get": () => aBusiness(),
+  "business.activity": () => ({
+    members: [],
+    lastOwnerSignInAt: null,
+    lastMemberSignInAt: null,
+    lastAppChangeAt: null,
+  }),
   "usage.summary": () => aUsageSummary(),
   "usage.setLimits": (input) => ({
     allowanceUsd: 25,
@@ -838,6 +844,8 @@ export const projectServer = (state: {
   estimate?: BuildEstimate | null;
   latestTemplateSha?: string | null;
   templateUpdateAvailable?: boolean;
+  lastVisitAt?: Date | null;
+  visitsLast30Days?: number;
   supportNotice?: SupportNotice;
   ask?: Partial<AskList>;
   movingOver?: MovingOverState;
@@ -905,6 +913,8 @@ export const projectServer = (state: {
       estimate: state.estimate ?? null,
       latestTemplateSha: state.latestTemplateSha ?? null,
       templateUpdateAvailable: state.templateUpdateAvailable ?? false,
+      lastVisitAt: state.lastVisitAt ?? null,
+      visitsLast30Days: state.visitsLast30Days ?? 0,
     }),
     "projects.updateTemplate": () => ({
       project: state.project,

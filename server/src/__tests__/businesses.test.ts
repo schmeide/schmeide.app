@@ -84,6 +84,7 @@ const everyCall = (id: number, buildId: number): Readonly<Record<string, unknown
   "invites.join": { token: "no-such-token" },
   "setup.createBusiness": { yourName: "Taken over", country: "DE" },
   "business.get": undefined,
+  "business.activity": undefined,
   "business.update": { name: "Taken over", country: null },
   "business.invite": { email: "taken-over@example.com" },
   "business.reissueInvitation": { email: "taken-over@example.com" },

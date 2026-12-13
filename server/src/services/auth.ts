@@ -18,6 +18,7 @@ import {
   verifications,
 } from "../db/schema.ts";
 import { claimPendingAdmin, isApproved } from "./access.ts";
+import { recordUserSignIn } from "./activity.ts";
 
 export const PROVIDERS = ["google", "microsoft", "apple"] as const;
 export type Provider = (typeof PROVIDERS)[number];
@@ -172,6 +173,11 @@ export const createAuth = (db: Db, config: AuthConfig) =>
                 code: REFUSED.notApproved,
                 message: "This email is not on the prelaunch list",
               });
+          },
+          after: async (session) => {
+            // Do not count an admin impersonation session as the viewed person signing in.
+            if (session.impersonatedBy) return;
+            await recordUserSignIn(db, session.userId).catch(() => undefined);
           },
         },
       },
