@@ -215,6 +215,14 @@ describe("formatAttentionItems", () => {
         projectSlug: "invoices",
         failedAt: new Date("2026-12-10T14:30:00Z"),
       },
+      {
+        kind: "checks_waiting",
+        projectId: 8,
+        projectName: "Bakery Portal",
+        projectPageTitle: null,
+        projectSlug: "bakery-portal",
+        count: 2,
+      },
     ]);
 
     expect(items).toEqual([
@@ -241,6 +249,14 @@ describe("formatAttentionItems", () => {
         instruction: copy.list.attention.failedBuildAction,
         actionLabel: copy.list.attention.openFailedApp("Maple Invoices"),
         to: "/projects/4",
+      },
+      {
+        id: "checks-waiting-8",
+        tone: "warning",
+        summary: copy.list.attention.checksWaitingSummary("Bakery Portal", 2),
+        instruction: copy.list.attention.checksWaitingAction,
+        actionLabel: copy.list.attention.openChecksApp("Bakery Portal"),
+        to: "/projects/8",
       },
     ]);
   });

@@ -209,4 +209,55 @@ describe("buildNeedsAttention", () => {
       })
     ).toEqual([]);
   });
+
+  it("emits checks_waiting for spec_ready projects with unconfirmed checks only", () => {
+    const items = buildNeedsAttention({
+      projects: [
+        {
+          id: 9,
+          name: "Bakery Portal",
+          pageTitle: "Maple Portal",
+          slug: "bakery-portal",
+          status: "spec_ready",
+          latestBuildStatus: null,
+          failedAt: null,
+          unconfirmedChecksCount: 2,
+        },
+        {
+          id: 10,
+          name: "Draft App",
+          pageTitle: null,
+          slug: "draft-app",
+          status: "draft",
+          latestBuildStatus: null,
+          failedAt: null,
+          unconfirmedChecksCount: 1,
+        },
+        {
+          id: 11,
+          name: "Confirmed Ready App",
+          pageTitle: null,
+          slug: "confirmed-ready-app",
+          status: "spec_ready",
+          latestBuildStatus: null,
+          failedAt: null,
+          unconfirmedChecksCount: 0,
+        },
+      ],
+      monthCostUsd: 0,
+      allowanceUsd: 25,
+      monthlyLimitUsd: null,
+    });
+
+    expect(items).toEqual([
+      {
+        kind: "checks_waiting",
+        projectId: 9,
+        projectName: "Bakery Portal",
+        projectPageTitle: "Maple Portal",
+        projectSlug: "bakery-portal",
+        count: 2,
+      },
+    ]);
+  });
 });

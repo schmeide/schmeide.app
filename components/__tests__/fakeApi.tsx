@@ -47,6 +47,7 @@ import type {
   Project,
   ProjectAccess,
   ProjectFile,
+  ProjectHeadsUps,
   ProjectLifecycle,
   ProjectLook,
   ProjectModeration,
@@ -220,6 +221,13 @@ const defaultSupportHandlers: Handlers = {
   "projects.securityNotices": () => [] as readonly TenantSecurityNotice[],
   "projects.look": () => aProjectLook(),
   "projects.tier": () => aProjectTier(),
+  "projects.headsUps": () => aProjectHeadsUps(),
+  "projects.checkHeadsUp": () => ({
+    status: "ok" as const,
+    ruleVersion: "2026-04-v1",
+    headsUps: [],
+  }),
+  "projects.confirmCheck": () => aProjectHeadsUps(),
   "projects.setLook": (input) =>
     aProjectLook({
       brandColor: input.brandColor === undefined ? null : (input.brandColor as string | null),
@@ -483,6 +491,15 @@ export const aProjectTier = (overrides: Partial<ProjectTierInfo> = {}): ProjectT
   overriddenBy: null,
   overrideReason: null,
   updatedAt: at,
+  ...overrides,
+});
+
+export const aProjectHeadsUps = (overrides: Partial<ProjectHeadsUps> = {}): ProjectHeadsUps => ({
+  ruleVersion: "2026-04-v1",
+  headsUps: [],
+  unconfirmedChecks: [],
+  confirmations: [],
+  canApprove: true,
   ...overrides,
 });
 

@@ -1040,6 +1040,12 @@ export const copy = {
       failedBuildSummary: (app: string) => `${app}: the latest build failed.`,
       failedBuildAction: "Open the app to see what went wrong and try again.",
       openFailedApp: (app: string) => `Open ${app}`,
+      checksWaitingSummary: (app: string, count: number) =>
+        count === 1
+          ? `${app}: 1 check needs confirmation before building.`
+          : `${app}: ${count} checks need confirmation before building.`,
+      checksWaitingAction: "Open the app to review and confirm before starting the build.",
+      openChecksApp: (app: string) => `Review ${app}`,
       atLimitSummary: (limit: string) => `You reached your ${limit} monthly spending limit.`,
       atLimitAction:
         "New changes wait until next month or until a business owner raises the limit. Your live apps stay online.",

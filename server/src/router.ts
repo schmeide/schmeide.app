@@ -18,7 +18,9 @@ import {
   pictureSchema,
   businessStateSchema,
   changeRequestSchema,
+  checkHeadsUpSchema,
   closeBusinessSchema,
+  confirmCheckSchema,
   deleteAccountSchema,
   deleteBusinessNowSchema,
   editChangeSchema,
@@ -225,6 +227,11 @@ import {
 } from "./services/moderation.ts";
 import { getMovingOver, setMovingOverDismissed, setMovingOverStep } from "./services/movingOver.ts";
 import { deleteFile, listFiles, readFileIntoProposals, renameFile } from "./services/files.ts";
+import {
+  confirmProjectCheck,
+  evaluateTextHeadsUps,
+  getProjectHeadsUps,
+} from "./services/headsUps.ts";
 import {
   addNote,
   addPlanItem,
@@ -1102,6 +1109,29 @@ export const appRouter = t.router({
     }),
     tier: onProject(projectIdSchema).query(({ ctx, input }) =>
       getProjectTier(ctx.db, input.id, { dataDir: ctx.dataDir, tenantId: ctx.tenantId })
+    ),
+    // Legal and compliance heads-ups and immutable Check confirmations (#80).
+    headsUps: onProject(projectIdSchema).query(({ ctx, input }) =>
+      getProjectHeadsUps(ctx.db, input.id)
+    ),
+    checkHeadsUp: onProject(checkHeadsUpSchema).mutation(({ ctx, input }) =>
+      evaluateTextHeadsUps(
+        ctx.dataDir,
+        { tenantId: ctx.tenantId, projectId: input.id },
+        {
+          text: input.text,
+          source: input.source,
+          owner: input.owner,
+          purpose: input.purpose,
+        }
+      )
+    ),
+    confirmCheck: onProject(confirmCheckSchema).mutation(({ ctx, input }) =>
+      confirmProjectCheck(ctx.db, {
+        projectId: input.id,
+        ruleId: input.ruleId,
+        userId: ctx.person.id,
+      })
     ),
     create: signedIn
       .input(newProjectSchema)

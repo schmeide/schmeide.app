@@ -75,7 +75,7 @@ describe("project tier classification API and approval gate", () => {
       {
         id: projectId,
         section: "keeps",
-        text: "Store customer credit card numbers and CVV codes",
+        text: "Store clinical medical records and patient diagnoses",
       },
       owner.cookie
     );
@@ -88,7 +88,7 @@ describe("project tier classification API and approval gate", () => {
     expect(projectDetails.data.tier.causes).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          ruleId: "data.payment_cards_and_bank_logins",
+          ruleId: "data.clinical_records",
           tier: "cant_build",
           planItemId: blockedItemId,
         }),
@@ -97,13 +97,13 @@ describe("project tier classification API and approval gate", () => {
 
     await transition(db, projectId, ["draft"], {
       status: "spec_ready",
-      spec: "## Features\n- Store customer credit card numbers and CVV codes",
+      spec: "## Features\n- Store clinical medical records and patient diagnoses",
     });
 
     const refused = await callApi(app, "projects.approveSpec", { id: projectId }, owner.cookie);
     expect(refused.code).toBe("FORBIDDEN");
-    expect(refused.message).toMatch(/payment card/i);
-    expect(refused.message).toMatch(/Stripe|Square|instead/i);
+    expect(refused.message).toMatch(/clinical|medical/i);
+    expect(refused.message).toMatch(/instead|appointment|scheduler/i);
     expect(start).not.toHaveBeenCalled();
 
     // Removing the offending item returns the project to guardrails and clears the block.

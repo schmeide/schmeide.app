@@ -27,6 +27,7 @@ import type { PendingAnswerChange } from "../services/interviewReconcile.ts";
 import type { BuildSchemaTable } from "../services/schemaCheck.ts";
 import type { SpecSections } from "../services/spec.ts";
 import { PROJECT_TIERS, type ProjectTier, type TierCause } from "../services/tierRules.ts";
+import { HEADS_UP_SOURCES } from "../services/headsUpRules.ts";
 
 // Tables are the single source: validation and API types derive from them.
 
@@ -1867,3 +1868,44 @@ export const setLifecycleExemptSchema = z.object({
 
 export type ProjectLifecycleRow = typeof projectLifecycle.$inferSelect;
 export type BusinessLifecycleExemptionRow = typeof businessLifecycleExemptions.$inferSelect;
+
+// Immutable, append-only record of explicit Check confirmations for a project (#80).
+// Never edited or deleted while the project exists; removed only when the project is deleted.
+// A reworded Check rule bumps ruleVersion so prior confirmations keep the exact wording shown.
+export const projectConfirmations = pgTable(
+  "project_confirmations",
+  {
+    id: serial("id").primaryKey(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    ruleId: text("rule_id").notNull(),
+    ruleVersion: text("rule_version").notNull(),
+    wording: text("wording").notNull(),
+    confirmedBy: text("confirmed_by").notNull(),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("project_confirmations_project_rule_version_idx").on(
+      table.projectId,
+      table.ruleId,
+      table.ruleVersion
+    ),
+    index("project_confirmations_project_id_idx").on(table.projectId),
+  ]
+);
+
+export const checkHeadsUpSchema = z.object({
+  id: projectId,
+  text: z.string().trim().max(5000).optional(),
+  source: z.enum(HEADS_UP_SOURCES).default("change"),
+  owner: z.enum(FILE_OWNERS).optional(),
+  purpose: z.enum(FILE_PURPOSES).optional(),
+});
+
+export const confirmCheckSchema = z.object({
+  id: projectId,
+  ruleId: z.string().trim().min(1).max(120),
+});
+
+export type ProjectConfirmationRow = typeof projectConfirmations.$inferSelect;

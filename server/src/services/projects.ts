@@ -40,6 +40,7 @@ import {
   readBacks,
   projectAcceptance,
   projectAccess,
+  projectConfirmations,
   projectDesigns,
   projectIcons,
   projectLifecycle,
@@ -88,6 +89,12 @@ import {
 import { estimateChangeRequest, estimateInitialBuild, type BuildEstimate } from "./estimate.ts";
 import { acceptUpload, passingScanner, type FileScanner } from "./fileScan.ts";
 import type { FileStore } from "./fileStore.ts";
+import {
+  assertTextHeadsUpsAllowed,
+  formatCantBuildHeadsUpMessage,
+  formatUnconfirmedChecksMessage,
+  getProjectHeadsUps,
+} from "./headsUps.ts";
 import {
   checkSpendingLimitForBuild,
   customerPriceFor,
@@ -852,6 +859,14 @@ export const approveSpec = (deps: Deps, id: number, byUserId?: string) =>
       if (tierInfo.tier === "cant_build" || tierInfo.tier === "needs_review") {
         throw new ForbiddenError(formatTierRefusalMessage(tierInfo));
       }
+      const headsUps = await getProjectHeadsUps(tx, id);
+      const cantBuild = headsUps.headsUps.filter((item) => item.level === "cant_build");
+      if (cantBuild.length > 0) {
+        throw new ForbiddenError(formatCantBuildHeadsUpMessage(cantBuild));
+      }
+      if (headsUps.unconfirmedChecks.length > 0) {
+        throw new ForbiddenError(formatUnconfirmedChecksMessage(headsUps.unconfirmedChecks));
+      }
     }
     const limit = await checkSpendingLimitForBuild(tx, project.tenantId);
     if (limit.blocked && limit.limitReason) {
@@ -980,6 +995,12 @@ export const requestChange = (
       : [];
     const unknown = fileIds.find((fileId) => !attached.some(({ id }) => id === fileId));
     if (unknown !== undefined) throw new NotFoundError(`File ${unknown} not found`);
+    // Check incoming change request for cant_build legal/compliance heads-ups before queueing (#80).
+    await assertTextHeadsUpsAllowed(
+      deps.dataDir,
+      { tenantId: project.tenantId, projectId: project.id },
+      { text: input.request, source: "change" }
+    );
     // Check the whole app with this change before touching the queue or starting a build (#264).
     // Do not mutate project_tiers here: stored tier updates only when the change is built.
     const drift = await assertChangeDriftAllowed(tx, project, input.request, {
@@ -1727,6 +1748,11 @@ export const editQueuedChange = (
       .where(eq(projects.id, existing.projectId));
     if (project) {
       const tenantId = options?.tenantId ?? project.tenantId;
+      await assertTextHeadsUpsAllowed(
+        options?.dataDir,
+        { tenantId, projectId: project.id },
+        { text: input.request, source: "change" }
+      );
       await assertChangeDriftAllowed(tx, { id: project.id, tenantId }, input.request, {
         excludeBuildId: existing.id,
         dataDir: options?.dataDir,
@@ -1877,6 +1903,7 @@ export const deleteProjectRows = (db: Db, id: number): Promise<void> =>
     await tx.delete(appTrafficDaily).where(eq(appTrafficDaily.projectId, id));
     await tx.delete(projectStatsState).where(eq(projectStatsState.projectId, id));
     await tx.delete(projectTiers).where(eq(projectTiers.projectId, id));
+    await tx.delete(projectConfirmations).where(eq(projectConfirmations.projectId, id));
     await tx.delete(projectLifecycle).where(eq(projectLifecycle.projectId, id));
     await tx.delete(planItems).where(eq(planItems.projectId, id));
     await tx.delete(interviewQuestions).where(eq(interviewQuestions.projectId, id));

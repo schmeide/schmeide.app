@@ -4,9 +4,10 @@
 // its daily app user stats (`app_stats`), stats state (`project_stats_state`, #350), app access
 // settings (`project_access`), invited-people list (`app_invites`, #84), spreadsheet import
 // batches (`app_data_imports`, #85), pre-build screen mockups (`project_mockups`, #343),
-// project classification tier (`project_tiers`, #263), app lifecycle state (`project_lifecycle`,
-// #335), and recorded build schemas (`build_schemas`, #265, which cascade with `builds`), which
-// are kept as long as the project exists. Business lifecycle exemptions
+// project classification tier (`project_tiers`, #263), immutable Check confirmations
+// (`project_confirmations`, #80), app lifecycle state (`project_lifecycle`, #335), and recorded
+// build schemas (`build_schemas`, #265, which cascade with `builds`), which are kept as long as
+// the project exists. Business lifecycle exemptions
 // (`business_lifecycle_exemptions`, #335) are kept as long as the business exists and cascade when
 // the business is deleted.
 // App database access logs (`app_data_access_log`, #85) are kept as an audit record when a project
