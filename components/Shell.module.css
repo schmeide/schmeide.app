@@ -149,3 +149,16 @@
   margin: 0 auto;
   padding: var(--space-l) var(--space-gutter) var(--space-xl);
 }
+
+@media print {
+  .skip,
+  .header,
+  .banner {
+    display: none;
+  }
+
+  .main {
+    max-width: none;
+    padding: 0;
+  }
+}

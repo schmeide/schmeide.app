@@ -60,3 +60,9 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+@media print {
+  .stepper {
+    display: none;
+  }
+}

@@ -342,3 +342,19 @@ summary {
     scroll-behavior: auto !important;
   }
 }
+
+/* Print view (#51): hide app navigation, banners, footer, and buttons for a clean document. */
+@media print {
+  body {
+    background: var(--palette-white);
+    color: var(--palette-ink-strong);
+  }
+
+  header,
+  footer,
+  nav,
+  aside,
+  button {
+    display: none;
+  }
+}

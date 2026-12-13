@@ -11,6 +11,8 @@ type Props = {
   readonly editing: boolean;
   readonly onEditingChange: (editing: boolean) => void;
   readonly specFailed: Project["specError"];
+  readonly focusPlanItemId?: number | null;
+  readonly onFocusPlanItemConsumed?: () => void;
 };
 
 // The two ways to describe an app: answer questions that build a plan, or type the requests.
@@ -26,7 +28,10 @@ export function DescribeStep(props: Props) {
   const hasPlan = data !== undefined && (data.items.length > 0 || data.questions.length > 0);
   const started = hasPlan || Boolean(data?.current);
   const typed = project.features.trim() !== "" || project.status !== "draft";
-  const mode = chosen ?? (started || !typed ? "interview" : "write");
+  const mode =
+    props.focusPlanItemId != null && data
+      ? "interview"
+      : (chosen ?? (started || !typed ? "interview" : "write"));
   // Without the interview (it could not be loaded), typing the requests still works.
   if (!data || mode === "write") {
     return (

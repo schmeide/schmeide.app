@@ -1,11 +1,14 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { copy } from "../data/copy";
 import { useRefreshProjects, useTRPC, type Project } from "../trpc";
+import { formatEstimate } from "../utils/estimate";
 import { ErrorNote } from "./ErrorNote";
 
 import stepStyles from "./Step.module.css";
+
+const ESTIMATE_DEBOUNCE_MS = 150;
 
 type Props = {
   readonly project: Project;
@@ -25,6 +28,20 @@ export function ChangeForm({ project, request, onRequestChange, note, focusSigna
   const refresh = useRefreshProjects();
   const field = useRef<HTMLTextAreaElement>(null);
   const [missing, setMissing] = useState(false);
+  const trimmed = request.trim();
+  const [debouncedRequest, setDebouncedRequest] = useState("");
+  useEffect(() => {
+    if (trimmed === "") return;
+    const timer = setTimeout(() => setDebouncedRequest(trimmed), ESTIMATE_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [trimmed]);
+  const activeRequest = trimmed === "" ? "" : debouncedRequest;
+  const estimate = useQuery(
+    trpc.projects.estimateChange.queryOptions(
+      { id: project.id, request: activeRequest },
+      { enabled: activeRequest.length > 0 }
+    )
+  );
   // A frame later: a move to the changes view first gives the focus to the page's heading.
   useEffect(() => {
     if (focusSignal === 0) return;
@@ -82,6 +99,11 @@ export function ChangeForm({ project, request, onRequestChange, note, focusSigna
         </p>
       )}
       {note && <p id="change-note">{note}</p>}
+      {trimmed.length > 0 && estimate.data && (
+        <p className={stepStyles.muted}>
+          {copy.project.estimate.changeLabel(formatEstimate(estimate.data))}
+        </p>
+      )}
       <div className={stepStyles.actions}>
         <button type="submit" data-variant="primary" disabled={change.isPending}>
           {change.isPending ? copy.project.requesting : copy.project.requestChange}

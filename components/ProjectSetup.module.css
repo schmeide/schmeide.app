@@ -5,3 +5,9 @@
   gap: var(--space-s);
   margin-top: var(--space-l);
 }
+
+@media print {
+  .controls {
+    display: none;
+  }
+}

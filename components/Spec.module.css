@@ -1,3 +1,97 @@
+.structured {
+  display: grid;
+  gap: var(--space-m);
+}
+
+.section {
+  container-type: inline-size;
+}
+
+.section + .section {
+  margin-top: var(--space-gutter);
+}
+
+.section h3 {
+  margin-top: 0;
+  margin-bottom: var(--space-s);
+}
+
+.list {
+  display: grid;
+  gap: var(--space-s);
+  margin: 0;
+  padding-inline-start: var(--space-gutter);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: var(--space-m);
+  overflow-wrap: anywhere;
+}
+
+.fix {
+  composes: mark from "./Step.module.css";
+}
+
+@container (max-width: 32rem) {
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fix {
+    justify-self: start;
+    margin-inline-start: calc(-1 * var(--space-s));
+  }
+}
+
+.later {
+  container-type: inline-size;
+  padding: var(--space-gutter);
+  background: var(--color-inset);
+  border: 2px dashed var(--color-border);
+  border-radius: var(--radius-input);
+  overflow-wrap: anywhere;
+}
+
+.later h3 {
+  margin-top: 0;
+  margin-bottom: var(--space-xs);
+}
+
+.later p {
+  margin-top: 0;
+}
+
+.estimate {
+  margin-top: var(--space-m);
+  padding: var(--space-m) var(--space-gutter);
+  background: var(--color-inset);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-input);
+}
+
+.estimate h3 {
+  margin-top: 0;
+  margin-bottom: var(--space-xs);
+}
+
+.estimateSummary {
+  margin: 0 0 var(--space-xs);
+  font-weight: 700;
+}
+
+.estimateNote {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+
+.noPrint {
+  display: block;
+}
+
 .checks {
   margin-block: var(--space-xs) var(--space-s);
   font-size: var(--text-small);
@@ -21,4 +115,23 @@
 .checkList > li + li {
   padding-top: var(--space-m);
   border-top: 1px solid var(--color-border);
+}
+
+/* Print view (#51): clean specification document without interactive controls. */
+@media print {
+  .fix,
+  .noPrint {
+    display: none;
+  }
+
+  .section,
+  .later,
+  .estimate {
+    break-inside: avoid;
+  }
+
+  .later,
+  .estimate {
+    background: transparent;
+  }
 }

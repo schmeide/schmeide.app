@@ -91,4 +91,30 @@ describe("ChangeForm", () => {
     );
     release({ project: aProject(), build: aBuild() });
   });
+
+  it("shows a live time and cost estimate as the user writes a change request", async () => {
+    const calls = renderWithApi(<Harness />, {
+      "projects.requestChange": () => ({ project: aProject(), build: aBuild() }),
+      "projects.estimateChange": () => ({
+        minutesLow: 2,
+        minutesHigh: 4,
+        costLowUsd: 0.25,
+        costHighUsd: 0.65,
+        sampleSize: 0,
+        basis: "baseline" as const,
+      }),
+    });
+
+    await userEvent.type(field(), "Add a due date to each invoice");
+
+    expect(
+      await screen.findByText(
+        copy.project.estimate.changeLabel("About 2 to 4 minutes and about $0.25 to $0.65.")
+      )
+    ).toBeVisible();
+    expect(calls).toContainEqual({
+      path: "projects.estimateChange",
+      input: { id: 7, request: "Add a due date to each invoice" },
+    });
+  });
 });

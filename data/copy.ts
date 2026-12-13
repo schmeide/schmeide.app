@@ -973,6 +973,31 @@ export const copy = {
     specWriting:
       "Writing your spec. This usually takes under a minute, and this page updates by itself.",
     specIntro: "This is what Schmeide will build. Read it through before approving it.",
+    specSections: {
+      whatItDoes: "What it does",
+      screens: "Screens",
+      whatItKeeps: "What it keeps",
+      whoUsesIt: "Who uses it",
+      laterTitle: "Not in this build (for later)",
+      laterIntro:
+        "These are saved in your plan for a later change and will not be built in this first version.",
+    },
+    specFixItem: "Fix this",
+    specFixItemName: (line: string) => `Fix this: “${line}”`,
+    specRetry: "Write the spec again",
+    printSpec: "Print this spec",
+    estimate: {
+      title: "Estimated time and cost",
+      minutesSingle: (minutes: number) =>
+        minutes === 1 ? "About 1 minute" : `About ${minutes} minutes`,
+      minutesRange: (low: number, high: number) => `About ${low} to ${high} minutes`,
+      costSingle: (amount: string) => `about ${amount}`,
+      costRange: (low: string, high: string) => `about ${low} to ${high}`,
+      summary: (minutes: string, cost: string) => `${minutes} and ${cost}.`,
+      overrunNote:
+        "This is an estimate based on similar builds. If the build runs past the high figure, it keeps going up to your spending limit rather than stopping halfway.",
+      changeLabel: (summary: string) => `Estimated build: ${summary}`,
+    },
     approve: "Approve and build",
     approving: "Starting the build…",
     // The acceptance checks under each feature of the spec (#357).
@@ -1444,6 +1469,8 @@ export const copy = {
     keepQuestions: "Keep these questions",
     discardWarning:
       "Answering more questions or editing your plan can change it. If it changes, the spec below is thrown away and written again from the new plan.",
+    editSpecInPlaceNote:
+      "Editing a plan item updates that part of the spec without throwing the rest away. Answering more questions rewrites the spec from your new plan.",
   },
   // Said back to the owner after the questions and before the spec, so mistakes are caught here.
   readBack: {

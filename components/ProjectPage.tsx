@@ -92,6 +92,9 @@ export function ProjectPage({ id, view = "overview" }: Props) {
     liveVersion,
     workingVersion,
     leftOut,
+    specSections,
+    specError,
+    estimate,
   } = query.data;
   const onStop = () => setStoppingAt(project.updatedAt.getTime());
   // The project stays `failed` so a retry still starts, but a cancel is not a failure.
@@ -145,7 +148,9 @@ export function ProjectPage({ id, view = "overview" }: Props) {
         <ProjectSetup
           project={project}
           latestBuild={latestBuild}
-          specFailed={project.specError}
+          specSections={specSections ?? project.specSections ?? null}
+          specFailed={specError ?? project.specError}
+          estimate={estimate ?? null}
           request={request}
           onRequestChange={setRequest}
           onStop={onStop}

@@ -44,3 +44,10 @@
     margin-left: calc((100% - var(--wide)) / 2);
   }
 }
+
+@media print {
+  .back,
+  .status {
+    display: none;
+  }
+}

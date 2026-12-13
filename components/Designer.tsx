@@ -303,7 +303,7 @@ export function Designer({
             )}
             <details>
               <summary>{copy.project.showSpec}</summary>
-              <Spec source={project.spec} />
+              <Spec source={project.spec} sections={project.specSections} />
             </details>
             {project.need && (
               <details>
