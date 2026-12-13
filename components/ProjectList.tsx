@@ -5,9 +5,9 @@ import { copy } from "../data/copy";
 import { useTRPC, type ListedProject } from "../trpc";
 import { appName } from "../utils/appName";
 import {
-  buildAttentionItems,
   canOpenApp,
   displayAddress,
+  formatAttentionItems,
   isCanceledBuild,
   monthlySpendTotalUsd,
   partitionProjects,
@@ -113,12 +113,16 @@ export function ProjectList() {
     ...trpc.usage.summary.queryOptions({}),
     enabled: hasProjects,
   });
+  const needsAttention = useQuery({
+    ...trpc.projects.needsAttention.queryOptions(),
+    enabled: hasProjects,
+  });
 
   if (list.data?.length === 0) return <StartPage />;
 
   const projects = list.data ?? [];
   const { built, unbuilt } = partitionProjects(projects);
-  const attention = list.data ? buildAttentionItems(projects, usage.data ?? null) : [];
+  const attention = needsAttention.data ? formatAttentionItems(needsAttention.data) : [];
   const usageSummary = usage.data ?? null;
 
   return (

@@ -14,6 +14,7 @@ import {
   like,
   lt,
   ne,
+  notLike,
   or,
   sql,
 } from "drizzle-orm";
@@ -63,8 +64,16 @@ import {
   getBuild,
 } from "./builds.ts";
 import { assertActive, businessSuspended } from "./businesses.ts";
-import { BUILDS_OFF, ConflictError, NotFoundError } from "./errors.ts";
+import {
+  BUILDS_OFF,
+  BadInputError,
+  ConflictError,
+  NotFoundError,
+  UploadRefusedError,
+} from "./errors.ts";
 import { estimateChangeRequest, estimateInitialBuild, type BuildEstimate } from "./estimate.ts";
+import { acceptUpload, passingScanner, type FileScanner } from "./fileScan.ts";
+import type { FileStore } from "./fileStore.ts";
 import {
   checkSpendingLimitForBuild,
   customerPriceFor,
@@ -73,6 +82,15 @@ import {
 } from "./metering.ts";
 import { listMovingOverSummaries, type MovingOverSummary } from "./movingOver.ts";
 import { copyOf } from "./resources.ts";
+import {
+  LOGO_FILE_PREFIX,
+  LOGO_MIME,
+  isLogoType,
+  logoFileName,
+  primaryBrandColor,
+  updateBrandColors,
+  validateAndStripLogo,
+} from "./site.ts";
 import { parseSpecSections, type SpecSections } from "./spec.ts";
 import { isTemplateBehind, isValidSha } from "./templateUpdate.ts";
 import {
@@ -830,7 +848,13 @@ export const requestChange = (
       ? await tx
           .select({ id: files.id })
           .from(files)
-          .where(and(eq(files.projectId, input.id), inArray(files.id, fileIds)))
+          .where(
+            and(
+              eq(files.projectId, input.id),
+              inArray(files.id, fileIds),
+              notLike(files.originalName, `${LOGO_FILE_PREFIX}%`)
+            )
+          )
       : [];
     const unknown = fileIds.find((fileId) => !attached.some(({ id }) => id === fileId));
     if (unknown !== undefined) throw new NotFoundError(`File ${unknown} not found`);
@@ -854,6 +878,7 @@ export const requestChange = (
   });
 
 export const SITE_REQUEST = "Apply the page title and icon";
+export const LOOK_REQUEST = "Apply the app color and logo";
 export const TEMPLATE_UPDATE_REQUEST = "Update to the latest app template";
 
 // Queues or starts a `template` build to update one app to the latest schmeide/template commit (#213).
@@ -945,6 +970,188 @@ export const setSite = (
     if (waiting) return project;
     return (await startOrQueue(deps, tx, project, "site", SITE_REQUEST)).project;
   });
+
+export type ProjectLook = {
+  readonly brandColor: string | null;
+  readonly hasLogo: boolean;
+  readonly logoMime: string | null;
+  readonly logoDataUrl: string | null;
+};
+
+const logoRowsOf = (db: Db, projectId: number) =>
+  db
+    .select()
+    .from(files)
+    .where(and(eq(files.projectId, projectId), like(files.originalName, `${LOGO_FILE_PREFIX}%`)))
+    .orderBy(desc(files.id));
+
+const toLogoDataUrl = (mime: string, bytes: unknown): string | null =>
+  Buffer.isBuffer(bytes) ? `data:${mime};base64,${bytes.toString("base64")}` : null;
+
+export const getProjectLook = async (
+  db: Db,
+  store: FileStore,
+  id: number
+): Promise<ProjectLook> => {
+  const project = await findProject(db, id);
+  const [logoRow] = await logoRowsOf(db, id);
+  const brandColor = primaryBrandColor(project.brandColors);
+  if (!logoRow || !isLogoType(logoRow.type)) {
+    return { brandColor, hasLogo: false, logoMime: null, logoDataUrl: null };
+  }
+  const logoMime = LOGO_MIME[logoRow.type];
+  const bytes = await store
+    .get({ tenantId: project.tenantId, projectId: project.id, fileId: logoRow.id })
+    .catch(() => null);
+  return {
+    brandColor,
+    hasLogo: true,
+    logoMime,
+    logoDataUrl: toLogoDataUrl(logoMime, bytes),
+  };
+};
+
+// Stores the project's main brand color and logo (null clears, undefined keeps). Applies on live
+// or building apps through a deterministic `site` build without spending agent tokens (#89).
+export const setProjectLook = async (
+  deps: Deps & { readonly files: FileStore; readonly scanner?: FileScanner },
+  input: {
+    readonly id: number;
+    readonly brandColor?: string | null;
+    readonly logo?: string | null;
+    readonly uploadedBy?: string | null;
+  }
+): Promise<ProjectLook> => {
+  let preparedLogo: { readonly type: "png" | "jpeg" | "webp"; readonly bytes: Buffer } | null =
+    null;
+  if (typeof input.logo === "string") {
+    const stripped = validateAndStripLogo(input.logo);
+    try {
+      const accepted = await acceptUpload({
+        type: stripped.type,
+        bytes: stripped.bytes,
+        owner: "mine",
+        purpose: "in_app",
+        scanner: deps.scanner ?? passingScanner,
+      });
+      preparedLogo = { type: stripped.type, bytes: accepted };
+    } catch (error) {
+      if (error instanceof UploadRefusedError) {
+        throw new BadInputError(error.message);
+      }
+      throw error;
+    }
+  }
+
+  const removedKeys: {
+    readonly tenantId: number;
+    readonly projectId: number;
+    readonly fileId: number;
+  }[] = [];
+
+  const result = await deps.db.transaction(async (raw) => {
+    const tx = raw as unknown as Db;
+    const current = await lockProject(tx, input.id);
+    const nextBrandColors = updateBrandColors(current.brandColors, input.brandColor);
+    const [project] =
+      input.brandColor !== undefined
+        ? await tx
+            .update(projects)
+            .set({ brandColors: nextBrandColors })
+            .where(eq(projects.id, input.id))
+            .returning()
+        : [current];
+
+    let logoRow: { readonly id: number; readonly type: string } | undefined;
+    if (input.logo === null || preparedLogo !== null) {
+      const existing = await logoRowsOf(tx, input.id);
+      if (existing.length > 0) {
+        await tx.delete(files).where(
+          and(
+            eq(files.projectId, input.id),
+            inArray(
+              files.id,
+              existing.map((row) => row.id)
+            )
+          )
+        );
+        for (const row of existing) {
+          removedKeys.push({ tenantId: current.tenantId, projectId: current.id, fileId: row.id });
+        }
+      }
+      if (preparedLogo !== null) {
+        const name = logoFileName(preparedLogo.type);
+        const [inserted] = await tx
+          .insert(files)
+          .values({
+            projectId: current.id,
+            uploadedBy: input.uploadedBy ?? null,
+            owner: "mine",
+            purpose: "in_app",
+            type: preparedLogo.type,
+            size: preparedLogo.bytes.length,
+            originalName: name,
+            displayName: name,
+          })
+          .returning();
+        await deps.files.put(
+          { tenantId: current.tenantId, projectId: current.id, fileId: inserted.id },
+          preparedLogo.bytes
+        );
+        logoRow = inserted;
+      }
+    } else {
+      const [existing] = await logoRowsOf(tx, input.id);
+      logoRow = existing;
+    }
+
+    if (current.status === "live" || current.status === "building") {
+      const [waiting] = await tx
+        .select({ id: builds.id })
+        .from(builds)
+        .where(
+          and(eq(builds.projectId, input.id), eq(builds.status, "queued"), eq(builds.kind, "site"))
+        );
+      if (!waiting) {
+        await startOrQueue(deps, tx, project, "site", LOOK_REQUEST);
+      }
+    }
+
+    return { project, logoRow };
+  });
+
+  for (const key of removedKeys) {
+    await deps.files.remove(key).catch(() => undefined);
+  }
+
+  const brandColor = primaryBrandColor(result.project.brandColors);
+  if (preparedLogo !== null) {
+    const logoMime = LOGO_MIME[preparedLogo.type];
+    return {
+      brandColor,
+      hasLogo: true,
+      logoMime,
+      logoDataUrl: toLogoDataUrl(logoMime, preparedLogo.bytes),
+    };
+  }
+  if (!result.logoRow || !isLogoType(result.logoRow.type)) {
+    return { brandColor, hasLogo: false, logoMime: null, logoDataUrl: null };
+  }
+  const logoMime = LOGO_MIME[result.logoRow.type];
+  const bytes = await deps.files
+    .get({
+      tenantId: result.project.tenantId,
+      projectId: result.project.id,
+      fileId: result.logoRow.id,
+    })
+    .catch(() => null);
+  return {
+    brandColor,
+    hasLogo: true,
+    logoMime,
+    logoDataUrl: toLogoDataUrl(logoMime, bytes),
+  };
+};
 
 export const PROMOTE_REQUEST = "Put the version being worked on live";
 export const DISCARD_REQUEST = "Throw away the changes your customers do not see yet";

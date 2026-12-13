@@ -4,6 +4,7 @@ import {
   buildAttentionItems,
   canOpenApp,
   displayAddress,
+  formatAttentionItems,
   isCanceledBuild,
   isFailedBuild,
   monthlySpendTotalUsd,
@@ -184,6 +185,62 @@ describe("buildAttentionItems", () => {
         instruction: copy.list.attention.nearLimitAction("$4.00"),
         actionLabel: copy.list.attention.reviewUsage,
         to: "/usage",
+      },
+    ]);
+  });
+});
+
+describe("formatAttentionItems", () => {
+  it("maps server attention items for failed builds and spending limits/warnings", () => {
+    const items = formatAttentionItems([
+      {
+        kind: "spending_limit",
+        monthCostUsd: 25,
+        effectiveLimitUsd: 25,
+        remainingUsd: 0,
+        hasHardLimit: true,
+      },
+      {
+        kind: "spending_warning",
+        monthCostUsd: 21,
+        effectiveLimitUsd: 25,
+        remainingUsd: 4,
+        hasHardLimit: false,
+      },
+      {
+        kind: "failed_build",
+        projectId: 4,
+        projectName: "Invoices",
+        projectPageTitle: "Maple Invoices",
+        projectSlug: "invoices",
+        failedAt: new Date("2026-12-10T14:30:00Z"),
+      },
+    ]);
+
+    expect(items).toEqual([
+      {
+        id: "spending-at-limit",
+        tone: "danger",
+        summary: copy.list.attention.atLimitSummary("$25.00"),
+        instruction: copy.list.attention.atLimitAction,
+        actionLabel: copy.list.attention.reviewUsage,
+        to: "/usage",
+      },
+      {
+        id: "spending-near-limit",
+        tone: "warning",
+        summary: copy.list.attention.allowanceNearLimitSummary("$21.00", "$25.00"),
+        instruction: copy.list.attention.allowanceNearLimitAction("$4.00"),
+        actionLabel: copy.list.attention.reviewUsage,
+        to: "/usage",
+      },
+      {
+        id: "failed-build-4",
+        tone: "danger",
+        summary: copy.list.attention.failedBuildSummary("Maple Invoices"),
+        instruction: copy.list.attention.failedBuildAction,
+        actionLabel: copy.list.attention.openFailedApp("Maple Invoices"),
+        to: "/projects/4",
       },
     ]);
   });

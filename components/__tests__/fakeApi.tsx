@@ -29,8 +29,10 @@ import type {
   PlannedFeature,
   Project,
   ProjectFile,
+  ProjectLook,
   Question,
   ReadBack,
+  ServerAttentionItem,
   SpecSections,
   SupportNotice,
   TenantUsageSummary,
@@ -145,6 +147,13 @@ const defaultSupportHandlers: Handlers = {
     skipped: 0,
     projectIds: [],
   }),
+  "projects.needsAttention": () => [] as readonly ServerAttentionItem[],
+  "projects.look": () => aProjectLook(),
+  "projects.setLook": (input) =>
+    aProjectLook({
+      brandColor: input.brandColor === undefined ? null : (input.brandColor as string | null),
+      hasLogo: typeof input.logo === "string",
+    }),
   "projects.movingOver": () => aMovingOverState(),
   "projects.setMovingOverStep": () => aMovingOverState(),
   "projects.setMovingOverDismissed": (input) =>
@@ -275,6 +284,14 @@ export const aListedProject = (overrides: Partial<ListedProject> = {}): ListedPr
   lastChangeAt: null,
   monthCostUsd: 0,
   movingOver: null,
+  ...overrides,
+});
+
+export const aProjectLook = (overrides: Partial<ProjectLook> = {}): ProjectLook => ({
+  brandColor: null,
+  hasLogo: false,
+  logoMime: null,
+  logoDataUrl: null,
   ...overrides,
 });
 
@@ -561,8 +578,11 @@ export const projectServer = (state: {
   ask?: Partial<AskList>;
   movingOver?: MovingOverState;
   files?: readonly ProjectFile[];
+  look?: ProjectLook;
 }): Handlers => {
   let movingOverState: MovingOverState = state.movingOver ?? aMovingOverState();
+  let lookState: ProjectLook =
+    state.look ?? aProjectLook({ brandColor: state.project.brandColors[0] ?? null });
   return {
     "support.notice": () => state.supportNotice ?? null,
     "support.sendHelp": () => ({ id: 1, createdAt: at }),
@@ -571,6 +591,25 @@ export const projectServer = (state: {
     "design.get": () => state.design ?? { enabled: false, current: null, styles: [] },
     "interview.get": () => state.interview ?? anInterview(),
     "projects.list": () => [aListedProject(state.project)],
+    "projects.needsAttention": () => [] as readonly ServerAttentionItem[],
+    "projects.look": () => lookState,
+    "projects.setLook": (input) => {
+      const nextColor =
+        input.brandColor === undefined ? lookState.brandColor : (input.brandColor as string | null);
+      const nextHasLogo =
+        input.logo === undefined ? lookState.hasLogo : typeof input.logo === "string";
+      lookState = {
+        brandColor: nextColor,
+        hasLogo: nextHasLogo,
+        logoMime: nextHasLogo ? (lookState.logoMime ?? "image/png") : null,
+        logoDataUrl: nextHasLogo
+          ? typeof input.logo === "string"
+            ? `data:image/png;base64,${input.logo}`
+            : lookState.logoDataUrl
+          : null,
+      };
+      return lookState;
+    },
     "business.get": () => aBusiness(),
     "projects.get": () => ({
       project: state.project,

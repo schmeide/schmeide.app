@@ -111,6 +111,32 @@ describe("Settings view layout and ordering (#56)", () => {
     ).toBeVisible();
   });
 
+  it("allows setting a main color from Settings right beside page title and icon", async () => {
+    const calls = renderWithApi(
+      <ProjectPage id={7} view="settings" />,
+      projectServer({
+        project: liveProject,
+        latestBuild: passedBuild,
+        hasBeenLive: true,
+      })
+    );
+
+    const siteSection = await screen.findByRole("region", { name: copy.project.site.title });
+    const colorField = within(siteSection).getByLabelText(copy.project.site.colorLabel);
+    await userEvent.type(colorField, "#2d6a4f");
+    await userEvent.click(
+      within(siteSection).getByRole("button", { name: copy.project.site.saveBrand })
+    );
+
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        path: "projects.setLook",
+        input: { id: 7, brandColor: "#2d6a4f" },
+      })
+    );
+    expect(document.querySelectorAll('[data-variant="primary"]')).toHaveLength(0);
+  });
+
   it.each(["live", "stopped", "failed"] as const)(
     "keeps Delete this app reachable in Settings when status is %s",
     async (status) => {

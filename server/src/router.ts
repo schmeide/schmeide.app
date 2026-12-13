@@ -80,6 +80,7 @@ import {
   setEmailPreferencesSchema,
 } from "./services/email.ts";
 import { askProjectQuestion, listProjectQuestions, type Asker } from "./services/ask.ts";
+import { getNeedsAttention } from "./services/attention.ts";
 import { auditFilters, listAdminActions, withAudit, type Actor } from "./services/audit.ts";
 import {
   currentPerson,
@@ -124,6 +125,7 @@ import {
   TooManyRequestsError,
 } from "./services/errors.ts";
 import type { FileReader } from "./services/fileReader.ts";
+import type { FileScanner } from "./services/fileScan.ts";
 import type { FileStore } from "./services/fileStore.ts";
 import type { Forgejo } from "./services/forgejo.ts";
 import {
@@ -183,7 +185,7 @@ import {
   updateBusinessSchema,
   withdrawInvitation,
 } from "./services/members.ts";
-import { siteSchema } from "./services/site.ts";
+import { lookSchema, siteSchema } from "./services/site.ts";
 import { getDesign, pickLook, pickLookSchema } from "./services/designs.ts";
 import { listProjectsBehindTemplate, upgradeAllBehindTemplate } from "./services/templateSweep.ts";
 import { readWebsite, type WebsiteDeps } from "./services/website.ts";
@@ -197,6 +199,7 @@ import {
   editQueuedChange,
   generateSpec,
   getProject,
+  getProjectLook,
   listProjects,
   promoteStaging,
   removeQueuedChange,
@@ -206,6 +209,7 @@ import {
   requestChange,
   setFeatures,
   renameProject,
+  setProjectLook,
   setSite,
   startProject,
   stopProject,
@@ -234,6 +238,7 @@ export type AppContext = Deps &
     readonly askDailyLimit?: number;
     readonly files: FileStore;
     readonly reader: FileReader;
+    readonly scanner?: FileScanner;
     // What hosted projects take up, read from the container runtime and the disk when asked.
     readonly resources: ResourceReader;
     // Review records live under this directory (services/review.ts). Absent in tests that
@@ -809,6 +814,8 @@ export const appRouter = t.router({
   }),
   projects: t.router({
     list: signedIn.query(({ ctx }) => listProjects(ctx.db, ctx.tenantId)),
+    // Failed builds and spending warnings/limits across the caller's business (#89).
+    needsAttention: signedIn.query(({ ctx }) => getNeedsAttention(ctx.db, ctx.tenantId)),
     get: onProject(projectIdSchema).query(async ({ ctx, input }) => {
       const [latestTemplateSha, allowed] = await Promise.all([
         ctx.latestTemplateSha ? ctx.latestTemplateSha().catch(() => null) : Promise.resolve(null),
@@ -847,6 +854,13 @@ export const appRouter = t.router({
     ),
     // The deployed app's page title and icon (base64 PNG or ICO); see services/site.ts.
     setSite: building(siteSchema).mutation(({ ctx, input }) => setSite(ctx, input)),
+    // The deployed app's main color and logo (base64 PNG, JPEG, or WebP); see services/site.ts.
+    look: onProject(projectIdSchema).query(({ ctx, input }) =>
+      getProjectLook(ctx.db, ctx.files, input.id)
+    ),
+    setLook: building(lookSchema).mutation(({ ctx, input }) =>
+      setProjectLook(ctx, { ...input, uploadedBy: ctx.person.id })
+    ),
     // Production runs what staging runs; or staging goes back to what production runs. Each is a
     // build of its own, recorded with who asked.
     promote: building(projectIdSchema).mutation(({ ctx, input }) =>

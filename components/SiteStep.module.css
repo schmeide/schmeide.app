@@ -1,0 +1,51 @@
+.divider {
+  margin-block: var(--space-l);
+  border: 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.subheading {
+  margin-top: 0;
+  margin-bottom: var(--space-s);
+  font-size: var(--text-lead);
+}
+
+.colorRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-s);
+}
+
+.colorPicker {
+  inline-size: var(--hit-target);
+  block-size: var(--hit-target);
+  padding: var(--space-xs);
+  border: 1px solid var(--color-field-border);
+  border-radius: var(--radius-input);
+  background: var(--color-field);
+  cursor: pointer;
+}
+
+.colorText {
+  inline-size: min(12rem, 100%);
+  font-family: var(--font-mono);
+}
+
+.logoPreview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 4rem;
+  block-size: 4rem;
+  padding: var(--space-xs);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-input);
+  background: var(--color-inset);
+}
+
+.logoImage {
+  max-inline-size: 100%;
+  max-block-size: 100%;
+  object-fit: contain;
+}

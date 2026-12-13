@@ -184,6 +184,16 @@ describe("ProjectList", () => {
           latestBuildStatus: "failed",
         }),
       ],
+      "projects.needsAttention": () => [
+        {
+          kind: "failed_build",
+          projectId: 1,
+          projectName: "Invoices",
+          projectPageTitle: null,
+          projectSlug: "invoices",
+          failedAt: CHANGE_TIME,
+        },
+      ],
     });
 
     const attention = await screen.findByRole("region", { name: copy.list.attention.title });
@@ -206,6 +216,15 @@ describe("ProjectList", () => {
   it("shows a Needs attention item linking to /usage when close to the monthly spending limit", async () => {
     renderWithApi(<ProjectList />, {
       "projects.list": () => [aListedProject({ id: 2, name: "Recipes", status: "live" })],
+      "projects.needsAttention": () => [
+        {
+          kind: "spending_warning",
+          monthCostUsd: 21,
+          effectiveLimitUsd: 25,
+          remainingUsd: 4,
+          hasHardLimit: true,
+        },
+      ],
       "usage.summary": () =>
         aUsageSummary({
           buildingUsedUsd: 21,
@@ -231,6 +250,15 @@ describe("ProjectList", () => {
   it("shows a Needs attention item linking to /usage when the monthly spending limit is reached", async () => {
     renderWithApi(<ProjectList />, {
       "projects.list": () => [aListedProject({ id: 2, name: "Recipes", status: "live" })],
+      "projects.needsAttention": () => [
+        {
+          kind: "spending_limit",
+          monthCostUsd: 25,
+          effectiveLimitUsd: 25,
+          remainingUsd: 0,
+          hasHardLimit: true,
+        },
+      ],
       "usage.summary": () =>
         aUsageSummary({
           buildingUsedUsd: 25,
@@ -267,11 +295,14 @@ describe("ProjectList", () => {
     expect(screen.getByText(copy.list.monthTotal.breakdown("$8.50", "$10.00"))).toBeInTheDocument();
   });
 
-  it("still renders apps cleanly when usage.summary fails", async () => {
+  it("still renders apps cleanly when usage.summary or projects.needsAttention fails", async () => {
     renderWithApi(<ProjectList />, {
       "projects.list": () => [
         aListedProject({ id: 2, name: "Recipes", status: "live", monthCostUsd: 5 }),
       ],
+      "projects.needsAttention": () => {
+        throw new ApiFailure("INTERNAL_SERVER_ERROR", "Attention temporarily unavailable");
+      },
       "usage.summary": () => {
         throw new ApiFailure("INTERNAL_SERVER_ERROR", "Usage temporarily unavailable");
       },

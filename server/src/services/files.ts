@@ -1,4 +1,4 @@
-import { and, asc, count, eq, sql } from "drizzle-orm";
+import { and, asc, count, eq, notLike, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import {
   FILE_NAME_MAX,
@@ -23,6 +23,7 @@ import type { FileReader } from "./fileReader.ts";
 import type { FileStore } from "./fileStore.ts";
 import { TYPE_LABEL, isPicture, sniffType } from "./fileTypes.ts";
 import { findProject } from "./projects.ts";
+import { LOGO_FILE_PREFIX } from "./site.ts";
 import { csvTable, xlsxTable, type Table } from "./spreadsheet.ts";
 import {
   acceptUpload,
@@ -178,7 +179,12 @@ export const uploadFile = async (
     const [{ held }] = await tx
       .select({ held: count() })
       .from(files)
-      .where(eq(files.projectId, upload.projectId));
+      .where(
+        and(
+          eq(files.projectId, upload.projectId),
+          notLike(files.originalName, `${LOGO_FILE_PREFIX}%`)
+        )
+      );
     if (held >= limits.filesPerProject) {
       refuse(
         "too_many_files",
@@ -218,10 +224,18 @@ export const uploadFile = async (
 };
 
 export const listFiles = (db: Db, projectId: number): Promise<readonly FileRow[]> =>
-  db.select().from(files).where(eq(files.projectId, projectId)).orderBy(asc(files.id));
+  db
+    .select()
+    .from(files)
+    .where(and(eq(files.projectId, projectId), notLike(files.originalName, `${LOGO_FILE_PREFIX}%`)))
+    .orderBy(asc(files.id));
 
 const inProject = (input: { readonly id: number; readonly fileId: number }) =>
-  and(eq(files.id, input.fileId), eq(files.projectId, input.id));
+  and(
+    eq(files.id, input.fileId),
+    eq(files.projectId, input.id),
+    notLike(files.originalName, `${LOGO_FILE_PREFIX}%`)
+  );
 
 const missing = (fileId: number): NotFoundError => new NotFoundError(`File ${fileId} not found`);
 

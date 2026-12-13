@@ -78,6 +78,7 @@ export const buildApp = (
         req: { headers: Parameters<typeof fromNodeHeaders>[0]; ip?: string };
       }): Context => ({
         ...context,
+        ...(scanner ? { scanner } : {}),
         headers: fromNodeHeaders(req.headers),
         clientIp: clientAddress(req.headers["x-forwarded-for"], req.ip ?? "unknown"),
         responseCookies: [],
