@@ -10,7 +10,7 @@ describe("RoutePage", () => {
     "renders a page with a heading for $name, which has a title",
     async (route) => {
       renderWithApi(
-        <RoutePage name={route.name} params={{ id: 7 }} />,
+        <RoutePage name={route.name} params={{ id: 7, token: "sample-token" }} />,
         projectServer({ project: aProject() })
       );
       expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();

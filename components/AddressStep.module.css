@@ -61,7 +61,145 @@
   font-weight: 500;
 }
 
-.note {
-  margin-bottom: 0;
-  color: var(--color-muted);
+.customDomain {
+  display: grid;
+  gap: var(--space-m);
+  margin-top: var(--space-l);
+  padding-top: var(--space-l);
+  border-top: 2px solid var(--color-border);
+  min-width: 0;
+}
+
+.domainHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-s) var(--space-m);
+}
+
+.subHeading {
+  margin: 0;
+}
+
+.domainName {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-body);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.statusBadge {
+  display: inline-block;
+  padding: var(--space-xs) var(--space-m);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-badge);
+  font-size: var(--text-label);
+  font-weight: 700;
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.statusBadge[data-state="waiting_records"],
+.statusBadge[data-state="securing"] {
+  background: var(--color-inset);
+  color: var(--color-fg);
+}
+
+.statusBadge[data-state="connected"] {
+  background: var(--color-inset);
+  border-color: var(--color-success);
+  color: var(--color-success);
+}
+
+.statusBadge[data-state="records_wrong"] {
+  background: var(--color-warning-bg);
+  border-color: var(--color-warning);
+  color: var(--color-fg);
+}
+
+.statusBadge[data-state="stopped_working"] {
+  background: var(--color-danger-bg);
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+}
+
+.reassurance {
+  margin: 0;
+  padding: 0.75rem var(--space-m);
+  background: var(--color-inset);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-input);
+  font-size: var(--text-small);
+}
+
+.notice {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: var(--space-m);
+  background: var(--color-warning-bg);
+  border-radius: var(--radius-input);
+  box-shadow: inset 4px 0 0 var(--color-warning);
+}
+
+.urgentNotice {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: var(--space-m);
+  background: var(--color-danger-bg);
+  border-radius: var(--radius-input);
+  box-shadow: inset 4px 0 0 var(--color-danger);
+}
+
+.noticeTitle {
+  margin: 0;
+  font-weight: 700;
+}
+
+.noticeBody {
+  margin: 0;
+}
+
+.infoBox {
+  display: grid;
+  gap: var(--space-s);
+  padding: var(--space-m);
+  background: var(--color-inset);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-input);
+  min-width: 0;
+}
+
+.shareBox {
+  display: grid;
+  gap: var(--space-s);
+  padding: var(--space-m);
+  background: var(--color-inset);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-input);
+  min-width: 0;
+}
+
+.shareHeading {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 700;
+}
+
+.shareUrl {
+  margin: 0;
+  padding: var(--space-s);
+  background: var(--color-surface);
+  border-radius: var(--radius-tail);
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+
+.removeConfirm {
+  display: grid;
+  gap: var(--space-s);
 }

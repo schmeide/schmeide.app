@@ -1,0 +1,104 @@
+.page {
+  display: grid;
+  gap: var(--space-m);
+  max-width: var(--prose-width);
+  min-width: 0;
+}
+
+.card {
+  display: grid;
+  gap: var(--space-m);
+  min-width: 0;
+  padding: var(--space-gutter);
+  background: var(--color-surface);
+  border-radius: var(--radius-card);
+}
+
+@media (min-width: 640px) {
+  .card {
+    padding: var(--space-l);
+  }
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-s) var(--space-m);
+}
+
+.domain {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-lead);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.statusBadge {
+  display: inline-block;
+  padding: var(--space-xs) var(--space-m);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-badge);
+  font-size: var(--text-label);
+  font-weight: 700;
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  background: var(--color-inset);
+}
+
+.statusBadge[data-state="connected"] {
+  border-color: var(--color-success);
+  color: var(--color-success);
+}
+
+.statusBadge[data-state="records_wrong"] {
+  background: var(--color-warning-bg);
+  border-color: var(--color-warning);
+}
+
+.statusBadge[data-state="stopped_working"] {
+  background: var(--color-danger-bg);
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+}
+
+.warning {
+  margin: 0;
+  padding: var(--space-m);
+  background: var(--color-warning-bg);
+  border-radius: var(--radius-input);
+  box-shadow: inset 4px 0 0 var(--color-warning);
+}
+
+.urgent {
+  margin: 0;
+  padding: var(--space-m);
+  background: var(--color-danger-bg);
+  border-radius: var(--radius-input);
+  box-shadow: inset 4px 0 0 var(--color-danger);
+}
+
+.infoBox {
+  display: grid;
+  gap: var(--space-s);
+  padding: var(--space-m);
+  background: var(--color-inset);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-input);
+}
+
+.infoTitle {
+  margin: 0;
+  font-weight: 700;
+}
+
+.infoBody {
+  margin: 0;
+}
+
+.muted {
+  margin: 0;
+  color: var(--color-muted);
+}

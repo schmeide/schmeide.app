@@ -164,7 +164,7 @@ describe("Settings view layout and ordering (#56)", () => {
 });
 
 describe("AddressStep", () => {
-  it("shows live and staging addresses with Open links, Copy buttons, live Copied status, and custom domain note", async () => {
+  it("shows live and staging addresses with Open links, Copy buttons, live Copied status, and custom domain setup", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
@@ -176,7 +176,7 @@ describe("AddressStep", () => {
     const section = screen.getByRole("region", { name: copy.project.address.title });
     expect(within(section).getByText(LIVE_URL)).toBeVisible();
     expect(within(section).getByText(STAGING_URL)).toBeVisible();
-    expect(within(section).getByText(copy.project.address.customDomainNote)).toBeVisible();
+    expect(await within(section).findByText(copy.project.address.customDomain.title)).toBeVisible();
 
     const liveGroup = within(section).getByRole("group", {
       name: copy.project.address.liveLabel,
@@ -230,7 +230,7 @@ describe("AddressStep", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(copy.project.address.copyFailed);
   });
 
-  it("shows an offline note when the app is stopped with no live address", () => {
+  it("shows an offline note when the app is stopped with no live address", async () => {
     renderWithApi(
       <AddressStep
         project={aProject({
@@ -244,11 +244,11 @@ describe("AddressStep", () => {
     );
 
     expect(screen.getByText(copy.project.address.offline)).toBeVisible();
-    expect(screen.getByText(copy.project.address.customDomainNote)).toBeVisible();
+    expect(await screen.findByText(copy.project.address.customDomain.title)).toBeVisible();
     expect(screen.queryByRole("button", { name: copy.project.address.copy })).toBeNull();
   });
 
-  it("shows a not-live-yet note when the app has no addresses yet", () => {
+  it("shows a not-live-yet note when the app has no addresses yet", async () => {
     renderWithApi(
       <AddressStep
         project={aProject({
@@ -262,7 +262,7 @@ describe("AddressStep", () => {
     );
 
     expect(screen.getByText(copy.project.address.notLiveYet)).toBeVisible();
-    expect(screen.getByText(copy.project.address.customDomainNote)).toBeVisible();
+    expect(await screen.findByText(copy.project.address.customDomain.title)).toBeVisible();
   });
 });
 
