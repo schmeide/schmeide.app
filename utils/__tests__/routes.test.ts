@@ -1,6 +1,7 @@
 import {
   approvalEntryUrl,
   carryPlan,
+  devRoutes,
   entryRoutes,
   GO_INTENTS,
   goTo,
@@ -58,6 +59,12 @@ describe("the route table", () => {
     expect(matchRoute("/nowhere")).toBeNull();
     expect(matchRoute("/projects/abc")).toBeNull();
     expect(matchRoute("/projects/7/extra/deep")).toBeNull();
+  });
+
+  it("exposes dev-only routes only in dev mode", () => {
+    expect([...devRoutes]).toEqual(["devEmails"]);
+    expect(matchRoute("/dev/emails", true)?.route.name).toBe("devEmails");
+    expect(matchRoute("/dev/emails", false)).toBeNull();
   });
 });
 

@@ -13,7 +13,9 @@ import { AdminProjectsPage } from "./AdminProjectsPage";
 import { AdminReviewPage } from "./AdminReviewPage";
 import { AdminUsagePage } from "./AdminUsagePage";
 import { BusinessPage } from "./BusinessPage";
+import { EmailPreviewPage } from "./EmailPreviewPage";
 import { FirstRun } from "./FirstRun";
+import { NotFoundPage } from "./NotFoundPage";
 import { PlaceholderPage } from "./PlaceholderPage";
 import { ProjectList } from "./ProjectList";
 import { ProjectPage } from "./ProjectPage";
@@ -58,6 +60,7 @@ const pages: Readonly<Record<RouteName, (params: RouteParams) => ReactNode>> = {
   privacy: placeholder("privacy"),
   acceptableUse: placeholder("acceptableUse"),
   report: () => <PlaceholderPage title={copy.routes.report} note={copy.report.lookedAt} />,
+  devEmails: () => (import.meta.env.DEV ? <EmailPreviewPage /> : <NotFoundPage />),
 };
 
 type Props = { readonly name: RouteName; readonly params: RouteParams };

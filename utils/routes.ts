@@ -40,6 +40,7 @@ const table = {
   privacy: { path: "/privacy", access: "public" },
   acceptableUse: { path: "/acceptable-use", access: "public" },
   report: { path: "/report", access: "public" },
+  devEmails: { path: "/dev/emails", access: "public" },
 } as const satisfies Record<string, { readonly path: string; readonly access: Access }>;
 
 export type RouteName = keyof typeof table;
@@ -61,6 +62,9 @@ export const entryRoutes: ReadonlySet<RouteName> = new Set<RouteName>([
   "welcome",
 ]);
 
+// Routes that exist only in development builds; production treats them as not found.
+export const devRoutes: ReadonlySet<RouteName> = new Set<RouteName>(["devEmails"]);
+
 const names = Object.keys(table) as RouteName[];
 
 export const routes: readonly Route[] = names.map((name) => ({
@@ -73,9 +77,10 @@ const segments = (path: string) => path.split("/").filter(Boolean);
 const ID = /^\d+$/;
 
 // The route a pathname names, or null when it names none. A trailing slash is ignored.
-export const matchRoute = (pathname: string): RouteMatch | null => {
+export const matchRoute = (pathname: string, dev = import.meta.env.DEV): RouteMatch | null => {
   const parts = segments(pathname);
   for (const route of routes) {
+    if (!dev && devRoutes.has(route.name)) continue;
     const pattern = segments(route.path);
     if (pattern.length !== parts.length) continue;
     const params: Record<string, number> = {};
