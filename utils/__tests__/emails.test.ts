@@ -75,6 +75,9 @@ describe("email templates", () => {
       "businessRepeatWarning",
       "businessSuspendedForReports",
       "reportDecision",
+      "businessClosing",
+      "businessReopened",
+      "businessClosed",
     ]);
   });
 
@@ -116,6 +119,18 @@ describe("email templates", () => {
     expect(emailTemplates.reportDecision.delivery).toEqual({
       kind: "always",
       reason: "legal",
+    });
+    expect(emailTemplates.businessClosing.delivery).toEqual({
+      kind: "always",
+      reason: "security",
+    });
+    expect(emailTemplates.businessReopened.delivery).toEqual({
+      kind: "always",
+      reason: "security",
+    });
+    expect(emailTemplates.businessClosed.delivery).toEqual({
+      kind: "always",
+      reason: "security",
     });
   });
 

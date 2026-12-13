@@ -18,7 +18,9 @@ import {
   pictureSchema,
   businessStateSchema,
   changeRequestSchema,
+  closeBusinessSchema,
   deleteAccountSchema,
+  deleteBusinessNowSchema,
   editChangeSchema,
   editPlanItemSchema,
   estimateChangeSchema,
@@ -126,6 +128,16 @@ import {
   type Person,
   type Provider,
 } from "./services/auth.ts";
+import type { Cluster } from "./kube/client.ts";
+import type { Acr } from "./services/acr.ts";
+import type { AppDatabases } from "./services/appDatabases.ts";
+import {
+  closeBusiness,
+  deleteBusinessEverything,
+  getBusinessClosureStatus,
+  reopenBusiness,
+  type ClosableProject,
+} from "./services/businessClose.ts";
 import {
   assertBuildIn,
   assertProjectIn,
@@ -309,8 +321,14 @@ export type AppContext = Deps &
     // Review records live under this directory (services/review.ts). Absent in tests that
     // never open the review list: it is empty, and closing an item is not found.
     readonly dataDir?: string;
-    // Forgejo archive reader in Kubernetes mode, for downloading a project's code zip.
-    readonly forgejo?: Pick<Forgejo, "archiveZip">;
+    // Forgejo client in Kubernetes mode, for downloading a project's code zip and business teardown.
+    readonly forgejo?: Pick<Forgejo, "archiveZip"> &
+      Partial<Pick<Forgejo, "deleteRepo" | "deleteOrg">>;
+    // Cloud cleanup adapters used by owner-initiated immediate business deletion (#336).
+    readonly cluster?: Pick<Cluster, "remove">;
+    readonly appDatabases?: Pick<AppDatabases, "drop">;
+    readonly acr?: Partial<Pick<Acr, "deleteImages">>;
+    readonly removeProject?: (project: ClosableProject) => Promise<void>;
     // Cloud inventory adapters for on-demand admin orphan scans (#337); absent in tests/host-only mode.
     readonly orphanInventory?: CloudInventory;
     readonly auth: Auth;
@@ -937,6 +955,62 @@ export const appRouter = t.router({
       .input(memberSchema)
       .mutation(({ ctx, input }) =>
         transferOwnership(ctx.db, ctx.tenantId, ctx.person.id, input.userId)
+      ),
+    closure: signedIn.query(({ ctx }) => getBusinessClosureStatus(ctx.db, ctx.tenantId)),
+    close: ownerOnly
+      .use(refuseImpersonation)
+      .input(closeBusinessSchema)
+      .mutation(({ ctx, input }) =>
+        closeBusiness(
+          ctx.db,
+          { email: ctx.email, publicUrl: ctx.publicUrl },
+          {
+            tenantId: ctx.tenantId,
+            userId: ctx.person.id,
+            userEmail: ctx.person.email,
+            confirmName: input.confirmName,
+            reason: input.reason,
+            feedback: input.feedback,
+          }
+        )
+      ),
+    reopen: ownerOnly.use(refuseImpersonation).mutation(({ ctx }) =>
+      reopenBusiness(
+        ctx.db,
+        { email: ctx.email, publicUrl: ctx.publicUrl },
+        {
+          tenantId: ctx.tenantId,
+          userId: ctx.person.id,
+          userEmail: ctx.person.email,
+        }
+      )
+    ),
+    deleteNow: ownerOnly
+      .use(refuseImpersonation)
+      .input(deleteBusinessNowSchema)
+      .mutation(({ ctx, input }) =>
+        deleteBusinessEverything(
+          ctx.db,
+          {
+            removeProject: ctx.removeProject,
+            cluster: ctx.cluster,
+            databases: ctx.appDatabases,
+            forgejo: ctx.forgejo,
+            acr: ctx.acr,
+            files: ctx.files,
+            dataDir: ctx.dataDir,
+            email: ctx.email,
+            publicUrl: ctx.publicUrl,
+          },
+          {
+            tenantId: ctx.tenantId,
+            userId: ctx.person.id,
+            userEmail: ctx.person.email,
+            confirmName: input.confirmName,
+            reason: input.reason,
+            feedback: input.feedback,
+          }
+        )
       ),
   }),
   projects: t.router({

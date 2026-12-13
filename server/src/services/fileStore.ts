@@ -11,6 +11,7 @@ export type FileStore = {
   readonly get: (key: FileKey) => Promise<Buffer>;
   readonly remove: (key: FileKey) => Promise<void>;
   readonly removeProject: (key: ProjectKey) => Promise<void>;
+  readonly removeTenant?: (tenantId: number) => Promise<void>;
   // Lists `files/<tenantId>/<projectId>` prefixes present in storage, for orphan reconciliation.
   readonly listPrefixes?: () => Promise<readonly string[]>;
   // Present on blob-backed stores: mints a short-lived read-only SAS URL for a build pod.
@@ -23,6 +24,8 @@ export const fileBlobName = (key: FileKey): string =>
 export const projectBlobPrefix = (key: ProjectKey): string =>
   `${Math.trunc(key.tenantId)}/${Math.trunc(key.projectId)}/`;
 
+export const tenantBlobPrefix = (tenantId: number): string => `${Math.trunc(tenantId)}/`;
+
 export const createBlobFileStore = (
   client: BlobClient,
   container: string = BLOB_CONTAINERS.files
@@ -32,6 +35,9 @@ export const createBlobFileStore = (
   remove: (key) => client.remove(container, fileBlobName(key)),
   removeProject: async (key) => {
     await client.removePrefix(container, projectBlobPrefix(key));
+  },
+  removeTenant: async (tenantId) => {
+    await client.removePrefix(container, tenantBlobPrefix(tenantId));
   },
   listPrefixes: async () => {
     const entries = await client.list(container);
@@ -48,8 +54,9 @@ export const createBlobFileStore = (
 
 export const createLocalFileStore = (dataDir: string): FileStore => {
   const filesRoot = join(dataDir, "files");
+  const tenantDir = (tenantId: number) => join(filesRoot, String(Math.trunc(tenantId)));
   const projectDir = ({ tenantId, projectId }: ProjectKey) =>
-    join(filesRoot, String(Math.trunc(tenantId)), String(Math.trunc(projectId)));
+    join(tenantDir(tenantId), String(Math.trunc(projectId)));
   const pathOf = (key: FileKey) => join(projectDir(key), String(Math.trunc(key.fileId)));
   return {
     put: async (key, bytes) => {
@@ -65,6 +72,7 @@ export const createLocalFileStore = (dataDir: string): FileStore => {
     get: (key) => readFile(pathOf(key)),
     remove: (key) => rm(pathOf(key), { force: true }),
     removeProject: (key) => rm(projectDir(key), { recursive: true, force: true }),
+    removeTenant: (tenantId) => rm(tenantDir(tenantId), { recursive: true, force: true }),
     listPrefixes: async () => {
       const tenantDirs = await readdir(filesRoot, { withFileTypes: true }).catch(() => []);
       const prefixes: string[] = [];

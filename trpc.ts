@@ -62,6 +62,10 @@ export type ProjectUsageSummary = TenantUsageSummary["byProject"][number];
 export type BuildUsageSummary = ProjectUsageSummary["builds"][number];
 export type BusinessDetails = Outputs["business"]["get"];
 export type BusinessActivity = Outputs["business"]["activity"];
+export type BusinessClosureStatus = Outputs["business"]["closure"];
+export type BusinessExitReason = NonNullable<
+  NonNullable<BusinessClosureStatus["closure"]>["reason"]
+>;
 export type Member = BusinessDetails["members"][number];
 export type Invitation = BusinessDetails["invitations"][number];
 export type MemberRole = Member["role"];

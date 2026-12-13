@@ -421,6 +421,13 @@
       "when": 1797168321855,
       "tag": "0059_project_tiers",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1797169360514,
+      "tag": "0060_business_closures",
+      "breakpoints": true
     }
   ]
 }

@@ -357,6 +357,9 @@ const startApi = (authConfig: AuthConfig) => {
       resources: createResourceReader(config.dataDir),
       dataDir: config.dataDir,
       forgejo: apiForgejo,
+      cluster: runner?.hosting.cluster,
+      appDatabases: runner?.hosting.databases,
+      acr: runner?.hosting.acr,
       orphanInventory: createCloudInventory({
         cluster: runner?.hosting.cluster,
         databases: runner?.hosting.databases,

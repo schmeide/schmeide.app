@@ -24,6 +24,7 @@ import type {
   BuildEstimate,
   BuildEvent,
   BuildSummary,
+  BusinessClosureStatus,
   BusinessDetails,
   Design,
   EmailPreference,
@@ -155,6 +156,29 @@ const defaultSupportHandlers: Handlers = {
     createdAt: at,
   }),
   "business.get": () => aBusiness(),
+  "business.closure": () => aBusinessClosure(),
+  "business.close": () =>
+    aBusinessClosure({
+      state: "closing",
+      closure: {
+        state: "closing",
+        requestedBy: "user-olive",
+        requestedAt: at,
+        offlineAt: new Date("2026-12-01T00:00:00Z"),
+        deleteAt: new Date("2026-12-31T00:00:00Z"),
+        reason: null,
+        feedback: null,
+        lastError: null,
+        updatedAt: at,
+      },
+    }),
+  "business.reopen": () => aBusinessClosure(),
+  "business.deleteNow": () => ({
+    deleted: true as const,
+    tenantId: 1,
+    businessName: "Demo business",
+    deletedProjects: 0,
+  }),
   "business.activity": () => ({
     members: [],
     lastOwnerSignInAt: null,
@@ -798,6 +822,16 @@ export const aBusiness = (overrides: Partial<BusinessDetails> = {}): BusinessDet
   role: "owner",
   members: [aMember()],
   invitations: [],
+  ...overrides,
+});
+
+export const aBusinessClosure = (
+  overrides: Partial<BusinessClosureStatus> = {}
+): BusinessClosureStatus => ({
+  state: "open",
+  closure: null,
+  projectCount: 0,
+  hasLiveApps: false,
   ...overrides,
 });
 

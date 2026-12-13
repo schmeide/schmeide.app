@@ -164,6 +164,10 @@ export const createForgejo = (config: ForgejoConfig) => {
       await call("DELETE", repoPath(org, repo));
     },
 
+    deleteOrg: async (org: string): Promise<void> => {
+      await call("DELETE", `/orgs/${name(org)}`);
+    },
+
     listRepos: async (): Promise<readonly { readonly org: string; readonly repo: string }[]> => {
       const repos: { readonly org: string; readonly repo: string }[] = [];
       for (let orgPage = 1; ; orgPage++) {
