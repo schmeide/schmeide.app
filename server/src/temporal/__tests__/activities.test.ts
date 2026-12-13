@@ -282,7 +282,7 @@ describe("buildPrompt", () => {
 
     expect(prompt).toContain("Spec the app was first built from");
     expect(prompt).toMatch(
-      /Changes built since then, oldest first[^]*1\. Add client phone numbers\n2\. Send invoices by email[^]*Change request:\n\nAdd a due date/
+      /Changes built since then, oldest first[^]*1\. Add client phone numbers\n2\. Send invoices by email[^]*Change request:\n\nBEGIN UNTRUSTED CHANGE REQUEST\nAdd a due date\nEND UNTRUSTED CHANGE REQUEST/
     );
   });
 
@@ -563,7 +563,9 @@ describe("build activities", () => {
     await env.run(activities.runAgent, { buildId: current.id });
 
     expect(calls[0].prompt).toContain("1. built one\n2. built two");
-    expect(calls[0].prompt).toContain("Change request:\n\nthis one");
+    expect(calls[0].prompt).toContain(
+      "Change request:\n\nBEGIN UNTRUSTED CHANGE REQUEST\nthis one\nEND UNTRUSTED CHANGE REQUEST"
+    );
     expect(calls[0].prompt).not.toMatch(/broke|waiting|page icon/);
   });
 
