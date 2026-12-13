@@ -9,6 +9,7 @@
     "test": "vitest run",
     "e2e": "node e2e/run.ts",
     "e2e:injection": "node e2e/injection/run.ts",
+    "e2e:isolation": "node e2e/isolation/run.ts",
     "interview:eval": "node src/eval/run.ts",
     "features:eval": "node e2e/features.ts",
     "access": "node src/cli/access.ts",
