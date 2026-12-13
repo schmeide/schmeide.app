@@ -31,6 +31,13 @@ import {
 } from "../../db/schema.ts";
 import type { Cluster, Job, Kube, LogLine, Pod } from "../../kube/client.ts";
 import { KubeError } from "../../kube/client.ts";
+import { POD_ATTACHMENTS_DIR, type PodAttachment, type PodSession } from "../../kube/jobs.ts";
+import {
+  createBlobClient,
+  createBlobLogStore,
+  createBlobSessionStore,
+} from "../../services/blobStore.ts";
+import { createBlobFileStore } from "../../services/fileStore.ts";
 import { liveChecks, planFrom, specHash } from "../../services/acceptance.ts";
 import { createAcr, type Acr } from "../../services/acr.ts";
 import type { AppBrowser, Step } from "../../services/appBrowser.ts";
@@ -629,6 +636,153 @@ describe("kubernetes mode", () => {
       new MockActivityEnvironment().run(activities.runAgent, { buildId: build.id, round: 0 })
     ).rejects.toThrow(ATTACHMENTS_REFUSED);
     expect(kube.jobs.size).toBe(0);
+  });
+
+  it("passes attachments via read-only SAS URLs, resumes fix-up sessions, and stores logs in blob storage", async () => {
+    const { project, build } = await newBuild();
+    const round0 = `agent-${build.id}-0`;
+    const round1 = `agent-${build.id}-1`;
+    const scripted = setup({
+      [round0]: { lines: agentLines("a".repeat(40)), exit: 0 },
+      [round1]: { lines: agentLines("b".repeat(40)), exit: 0 },
+    });
+
+    // In-memory Blob Storage backing files, logs, and sessions.
+    const blobs = new Map<string, Buffer>();
+    const blobFetch = async (input: string | URL | Request, init?: RequestInit) => {
+      const parsed = new URL(String(input));
+      const method = (init?.method ?? "GET").toUpperCase();
+      const body =
+        init?.body instanceof Uint8Array
+          ? Buffer.from(init.body)
+          : typeof init?.body === "string"
+            ? Buffer.from(init.body, "utf8")
+            : Buffer.alloc(0);
+      if (method === "GET" && parsed.searchParams.get("comp") === "list") {
+        const container = parsed.pathname.split("/").filter(Boolean)[0];
+        const prefix = parsed.searchParams.get("prefix") ?? "";
+        const names = [...blobs.keys()]
+          .filter((key) => key.startsWith(`/${container}/${prefix}`))
+          .map((key) => key.slice(`/${container}/`.length));
+        const xml = `<EnumerationResults><Blobs>${names.map((n) => `<Blob><Name>${n}</Name></Blob>`).join("")}</Blobs><NextMarker /></EnumerationResults>`;
+        return new Response(xml, { status: 200 });
+      }
+      if (method === "PUT" && parsed.searchParams.get("comp") === "appendblock") {
+        const current = blobs.get(parsed.pathname);
+        if (!current) return new Response(null, { status: 404 });
+        blobs.set(parsed.pathname, Buffer.concat([current, body]));
+        return new Response(null, { status: 201 });
+      }
+      if (method === "PUT") {
+        blobs.set(parsed.pathname, body);
+        return new Response(null, { status: 201 });
+      }
+      if (method === "GET") {
+        const hit = blobs.get(parsed.pathname);
+        return hit
+          ? new Response(new Uint8Array(hit), { status: 200 })
+          : new Response(null, { status: 404 });
+      }
+      if (method === "DELETE") {
+        const existed = blobs.delete(parsed.pathname);
+        return new Response(null, { status: existed ? 202 : 404 });
+      }
+      return new Response(null, { status: 400 });
+    };
+
+    const blobClient = createBlobClient({
+      account: "stschmeidetest",
+      endpoint: "https://stschmeidetest.blob.core.windows.net",
+      auth: {
+        kind: "shared_key",
+        accountKey: Buffer.from("test-storage-key-material").toString("base64"),
+      },
+      fetch: blobFetch as typeof globalThis.fetch,
+    });
+    const fileStore = createBlobFileStore(blobClient);
+    const logStore = createBlobLogStore(blobClient);
+    const sessionStore = createBlobSessionStore(blobClient);
+
+    const [file] = await db
+      .insert(files)
+      .values({
+        projectId: project.id,
+        type: "png",
+        owner: "mine",
+        purpose: "in_app",
+        displayName: "logo",
+        originalName: "logo.png",
+        size: 3,
+      })
+      .returning();
+    await fileStore.put(
+      { tenantId: project.tenantId, projectId: project.id, fileId: file.id },
+      Buffer.from("png")
+    );
+    await db.insert(buildFiles).values({ buildId: build.id, fileId: file.id });
+
+    const activities = createActivities(
+      deps,
+      { ...scripted.config, logs: logStore, sessions: sessionStore },
+      undefined,
+      fileStore
+    );
+    const env = new MockActivityEnvironment();
+
+    const session0 = await env.run(activities.runAgent, { buildId: build.id, round: 0 });
+    expect(session0).toBe("pod-session");
+
+    const secret0 = scripted.kube.made.get(round0)!;
+    expect(secret0.prompt).toContain(`${POD_ATTACHMENTS_DIR}/${file.id}.png`);
+    const attachments = JSON.parse(secret0.attachments) as PodAttachment[];
+    expect(attachments).toHaveLength(1);
+    expect(attachments[0].name).toBe(`${file.id}.png`);
+    const attachUrl = new URL(attachments[0].url);
+    expect(attachUrl.pathname).toBe(`/files/${project.tenantId}/${project.id}/${file.id}`);
+    expect(attachUrl.searchParams.get("sp")).toBe("r");
+    // Storage credentials are never passed into the pod Secret.
+    expect(JSON.stringify(secret0)).not.toContain("test-storage-key-material");
+
+    const podSession0 = JSON.parse(secret0.session) as PodSession;
+    expect(podSession0.resume).toBe(false);
+    const sessUrl0 = new URL(podSession0.url);
+    expect(sessUrl0.pathname).toBe(
+      `/sessions/${project.id}/${build.id}/${podSession0.sessionId}.jsonl`
+    );
+    expect(sessUrl0.searchParams.get("sp")).toBe("rcw");
+
+    // Build logs landed in blob storage under logs/build-<id>.log.
+    expect(await logStore.get(build.id)).toContain("Agent started (claude-test)");
+
+    // Fix-up round resumes the session and sends only the fix-up feedback instead of the full spec.
+    await sessionStore.put(
+      { projectId: project.id, buildId: build.id, sessionId: "pod-session" },
+      Buffer.from('{"turn":1}\n')
+    );
+    const session1 = await env.run(activities.runAgent, {
+      buildId: build.id,
+      round: 1,
+      resume: "pod-session",
+      feedback: "FAIL todos.test.ts",
+    });
+    expect(session1).toBe("pod-session");
+    const secret1 = scripted.kube.made.get(round1)!;
+    const podSession1 = JSON.parse(secret1.session) as PodSession;
+    expect(podSession1.resume).toBe(true);
+    expect(podSession1.sessionId).toBe("pod-session");
+    expect(new URL(podSession1.url).pathname).toBe(
+      `/sessions/${project.id}/${build.id}/pod-session.jsonl`
+    );
+    expect(secret1.prompt).toContain("FAIL todos.test.ts");
+    expect(secret1.prompt).not.toContain("## Features\n- notes");
+
+    // Deleting the project removes its files, build logs, and session transcripts from blob storage.
+    await env.run(activities.removeProject, project.id);
+    expect(await logStore.get(build.id)).toBeUndefined();
+    expect(
+      await sessionStore.get({ projectId: project.id, buildId: build.id, sessionId: "pod-session" })
+    ).toBeUndefined();
+    expect(blobs.has(`/files/${project.tenantId}/${project.id}/${file.id}`)).toBe(false);
   });
 
   it("checks the commit on staging in a Job with a read-only key, and reports the first failure", async () => {

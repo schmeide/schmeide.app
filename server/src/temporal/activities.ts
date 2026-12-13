@@ -2,7 +2,6 @@ import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import {
-  appendFile,
   chmod,
   mkdir,
   mkdtemp,
@@ -41,13 +40,17 @@ import {
 import { KubeError, type Cluster, type DeploymentStatus, type Kube } from "../kube/client.ts";
 import { appHeaderProblems, withSecurityHeaders } from "../kube/headers.ts";
 import {
+  AGENT_DEADLINE_SECONDS,
   buildSelector,
   LABELS,
   parseChecksMarker,
   parseJourneysMarker,
   parseRunName,
+  POD_ATTACHMENTS_DIR,
   runName,
   WORK_DIR,
+  type PodAttachment,
+  type PodSession,
   type RunJob,
   type RunKind,
 } from "../kube/jobs.ts";
@@ -89,6 +92,7 @@ import { BUSINESS_SUSPENDED } from "../services/errors.ts";
 import type { Acr } from "../services/acr.ts";
 import { contextTarFlags, taskYaml } from "../services/acr.ts";
 import { appDatabaseUrl, copyPassword, type AppDatabases } from "../services/appDatabases.ts";
+import { createLocalLogStore, type LogStore, type SessionStore } from "../services/blobStore.ts";
 import { createLocalFileStore, type FileStore } from "../services/fileStore.ts";
 import { deployKeyPair, orgOf, type Forgejo } from "../services/forgejo.ts";
 import {
@@ -238,6 +242,11 @@ export type Config = {
   readonly runner?: KubeRunner;
   // Sends platform emails when a build passes or fails (#88). Unset skips build emails.
   readonly notifyBuild?: BuildEmailNotifier;
+  // Build log store (services/blobStore.ts). Defaults to local disk under dataDir/logs.
+  readonly logs?: LogStore;
+  // Agent session transcript store (services/blobStore.ts). When set in Kubernetes mode, pods
+  // restore and upload Claude session transcripts via short-lived SAS URLs so fix-up rounds resume.
+  readonly sessions?: SessionStore;
 };
 
 export type KubeRunner = {
@@ -682,16 +691,19 @@ export const createActivities = (
     await rm(dir, { recursive: true, force: true });
   };
 
-  const stageAttachments = async (
-    project: Project,
-    buildId: number
-  ): Promise<readonly Attachment[]> => {
-    const attached = await db
+  const attachedFiles = (buildId: number) =>
+    db
       .select({ file: files })
       .from(buildFiles)
       .innerJoin(files, eq(files.id, buildFiles.fileId))
       .where(eq(buildFiles.buildId, buildId))
       .orderBy(asc(files.id));
+
+  const stageAttachments = async (
+    project: Project,
+    buildId: number
+  ): Promise<readonly Attachment[]> => {
+    const attached = await attachedFiles(buildId);
     await clearAttachments(buildId);
     if (attached.length === 0) return [];
     const dir = attachmentsDir(buildId);
@@ -712,6 +724,38 @@ export const createActivities = (
     return staged;
   };
 
+  // For Kubernetes agent pods: mints short-lived read-only SAS URLs when blob storage is
+  // configured, or refuses attachments cleanly when running without blob storage (Slice 1).
+  const preparePodAttachments = async (
+    project: Project,
+    buildId: number
+  ): Promise<{
+    readonly attachments: readonly Attachment[];
+    readonly manifest: readonly PodAttachment[];
+  }> => {
+    const attached = await attachedFiles(buildId);
+    if (attached.length === 0) return { attachments: [], manifest: [] };
+    if (!store.readUrl) throw ApplicationFailure.nonRetryable(ATTACHMENTS_REFUSED);
+    const readUrl = store.readUrl;
+    const entries = await Promise.all(
+      attached.map(async ({ file }) => {
+        const name = `${file.id}.${file.type}`;
+        const url = await readUrl(
+          { tenantId: project.tenantId, projectId: project.id, fileId: file.id },
+          AGENT_DEADLINE_SECONDS
+        );
+        return {
+          attachment: { file, path: join(POD_ATTACHMENTS_DIR, name) },
+          manifest: { name, url },
+        };
+      })
+    );
+    return {
+      attachments: entries.map((entry) => entry.attachment),
+      manifest: entries.map((entry) => entry.manifest),
+    };
+  };
+
   const workspaceFiles = async (dir: string): Promise<readonly string[]> =>
     (
       await Promise.all(
@@ -727,11 +771,10 @@ export const createActivities = (
       )
     ).flat();
 
-  const copiesOf = async (
+  const copiesOfBytes = async (
     workspace: string,
-    attachments: readonly Attachment[]
+    originals: readonly Buffer[]
   ): Promise<readonly string[]> => {
-    const originals = await Promise.all(attachments.map(({ path }) => readFile(path)));
     const sizes = new Set(originals.map((bytes) => bytes.length));
     const hashes = new Set(originals.map(sha256));
     const candidates = await Promise.all(
@@ -741,12 +784,9 @@ export const createActivities = (
     );
     return candidates.flat();
   };
-  const logFile = (buildId: number) => join(config.dataDir, "logs", `build-${buildId}.log`);
 
-  const log = async (buildId: number, text: string) => {
-    await mkdir(join(config.dataDir, "logs"), { recursive: true });
-    await appendFile(logFile(buildId), text.endsWith("\n") ? text : `${text}\n`);
-  };
+  const logs: LogStore = config.logs ?? createLocalLogStore(config.dataDir);
+  const log = (buildId: number, text: string) => logs.append(buildId, text);
 
   const event = async (buildId: number, kind: BuildEventKind, message: string) => {
     await appendEvent(db, buildId, kind, truncate(message, 2000));
@@ -865,16 +905,14 @@ export const createActivities = (
     return result.output.trim();
   };
 
-  const removeReferenceCopies = async (
+  const removeReferenceCopiesInDir = async (
     project: Project,
     buildId: number,
-    attachments: readonly Attachment[]
-  ): Promise<void> => {
-    const reference = attachments.filter(({ file }) => !mayGoIntoApp(file));
-    if (reference.length === 0) return;
-    const workspace = workspaceOf(project);
-    const copies = await copiesOf(workspace, reference);
-    if (copies.length === 0) return;
+    workspace: string,
+    originals: readonly Buffer[]
+  ): Promise<boolean> => {
+    const copies = await copiesOfBytes(workspace, originals);
+    if (copies.length === 0) return false;
     await Promise.all(copies.map((path) => rm(path, { force: true })));
     await mustRun(project, "git", ["add", "-A"], workspace);
     const staged = await run("git", ["diff", "--cached", "--quiet"], {
@@ -896,6 +934,49 @@ export const createActivities = (
         .map((path) => relative(workspace, path))
         .join(", ")}`
     );
+    return true;
+  };
+
+  const removeReferenceCopies = async (
+    project: Project,
+    buildId: number,
+    attachments: readonly Attachment[]
+  ): Promise<void> => {
+    const reference = attachments.filter(({ file }) => !mayGoIntoApp(file));
+    if (reference.length === 0) return;
+    const workspace = workspaceOf(project);
+    const originals = await Promise.all(reference.map(({ path }) => readFile(path)));
+    await removeReferenceCopiesInDir(project, buildId, workspace, originals);
+  };
+
+  const removePodReferenceCopies = async (
+    runner: KubeRunner,
+    project: Project,
+    buildId: number,
+    attachments: readonly Attachment[]
+  ): Promise<void> => {
+    const reference = attachments.filter(({ file }) => !mayGoIntoApp(file));
+    if (reference.length === 0) return;
+    const { org, repo } = repoOf(project);
+    if (!(await runner.forgejo.branchCommit(org, repo, "staging"))) return;
+    const originals = await Promise.all(
+      reference.map(({ file }) =>
+        store.get({ tenantId: project.tenantId, projectId: project.id, fileId: file.id })
+      )
+    );
+    await onClone(runner, project, buildId, async (dir, env) => {
+      const removed = await removeReferenceCopiesInDir(project, buildId, dir, originals);
+      if (removed) {
+        await mustRun(
+          project,
+          "git",
+          ["push", "-q", "origin", "HEAD:refs/heads/staging"],
+          dir,
+          buildId,
+          env
+        );
+      }
+    });
   };
 
   // What ships is a commit, so work the builder left uncommitted is committed first. Answers the
@@ -1456,15 +1537,6 @@ export const createActivities = (
 
   const repoOf = (project: Project) => ({ org: orgOf(project.tenantId), repo: project.slug });
 
-  const refuseAttachments = async (buildId: number) => {
-    const [attached] = await db
-      .select({ id: buildFiles.fileId })
-      .from(buildFiles)
-      .where(eq(buildFiles.buildId, buildId))
-      .limit(1);
-    if (attached) throw ApplicationFailure.nonRetryable(ATTACHMENTS_REFUSED);
-  };
-
   // How far the follower of an earlier attempt got in its run's log, from its last heartbeat. The
   // heartbeat can lag the last line handled by a few seconds, so a little may be handled twice.
   const resumePosition = (): Position | undefined => {
@@ -1860,7 +1932,11 @@ export const createActivities = (
     resumeAt: Position | undefined,
     prompt: string,
     model: string,
-    take: (message: SDKMessage, workspace: string, adopted: boolean) => Promise<string | undefined>
+    take: (message: SDKMessage, workspace: string, adopted: boolean) => Promise<string | undefined>,
+    extras: {
+      readonly attachments?: readonly PodAttachment[];
+      readonly session?: PodSession;
+    } = {}
   ): Promise<string> => {
     const name = runName("agent", buildId, round);
     const context = Context.current();
@@ -1875,7 +1951,14 @@ export const createActivities = (
             buildId,
             round,
             { SCHMEIDE_MODEL: model },
-            { prompt }
+            {
+              prompt,
+              ...(extras.attachments &&
+                extras.attachments.length > 0 && {
+                  attachments: JSON.stringify(extras.attachments),
+                }),
+              ...(extras.session && { session: JSON.stringify(extras.session) }),
+            }
           );
           if (started === "adopted")
             await event(buildId, "agent", "Following the agent that was already running");
@@ -1908,9 +1991,9 @@ export const createActivities = (
           });
           if (exit !== 0)
             throw ApplicationFailure.nonRetryable(`The agent's pod failed (exit ${exit}): ${tail}`);
-          // Nothing resumes a pod's session (a fix-up round starts a new one), and the pod's exit
-          // code already says whether the agent succeeded.
-          return session ?? "";
+          // When blob session storage is configured, fall back to the pre-assigned session id if
+          // an adopted follower already replayed the result message before restart.
+          return session ?? extras.session?.sessionId ?? "";
         } finally {
           await endJob(runner, project, name);
         }
@@ -3034,8 +3117,9 @@ export const createActivities = (
     },
 
     // Returns the session id so a later fix-up run can resume the same conversation.
-    // In a pod (SCHMEIDE_RUNNER=kubernetes) the session dies with the pod, so a fix-up round
-    // starts a new one with the task and the checks' output instead of resuming.
+    // In a pod (SCHMEIDE_RUNNER=kubernetes), when blob session storage is configured the transcript
+    // is saved and restored via short-lived SAS URLs so fix-up rounds resume; otherwise a fix-up
+    // round starts a new session with the task and the checks' output.
     async runAgent(input: {
       buildId: number;
       // Which run of the build this is, 0 for the first: it names the run's Job.
@@ -3050,10 +3134,26 @@ export const createActivities = (
       const { build, project } = await stepOfBuild(input.buildId);
       const retried = Context.current().info.attempt > 1;
       const runKind: RoutedKind = build.kind === "initial" ? "initial" : "change";
-      if (config.runner) await refuseAttachments(input.buildId);
       const brief = config.designTeam ? await briefOf(project.id) : undefined;
       const checks = await checksFor(project.id);
-      const attachments = config.runner ? [] : await stageAttachments(project, input.buildId);
+      const podAttachments = config.runner
+        ? await preparePodAttachments(project, input.buildId)
+        : undefined;
+      const attachments = podAttachments
+        ? podAttachments.attachments
+        : await stageAttachments(project, input.buildId);
+      const canResumeInPod = Boolean(config.runner && config.sessions && input.resume);
+      const podSession: PodSession | undefined =
+        config.runner && config.sessions
+          ? await (async () => {
+              const sessionId = input.resume || randomUUID();
+              const url = await config.sessions!.readWriteUrl(
+                { projectId: project.id, buildId: input.buildId, sessionId },
+                AGENT_DEADLINE_SECONDS
+              );
+              return { sessionId, url, resume: canResumeInPod };
+            })()
+          : undefined;
       const task = async () => {
         const prompt = buildPrompt(
           runKind,
@@ -3085,7 +3185,11 @@ export const createActivities = (
         (input.feedback === undefined ? undefined : checksFeedbackPrompt(input.feedback));
       const prompt =
         (retried ? `${INTERRUPTED_NOTE}\n\n` : "") +
-        (fix === undefined ? await task() : config.runner ? `${await task()}\n\n${fix}` : fix) +
+        (fix === undefined
+          ? await task()
+          : config.runner && !canResumeInPod
+            ? `${await task()}\n\n${fix}`
+            : fix) +
         attachmentsNote(attachments) +
         (config.runner ? `\n\n${POD_NOTE}` : "");
       await event(
@@ -3154,8 +3258,8 @@ export const createActivities = (
         }
         return undefined;
       };
-      if (config.runner)
-        return runAgentJob(
+      if (config.runner) {
+        const session = await runAgentJob(
           config.runner,
           project,
           input.buildId,
@@ -3163,8 +3267,15 @@ export const createActivities = (
           resumePosition(),
           prompt,
           model,
-          take
+          take,
+          {
+            attachments: podAttachments?.manifest,
+            session: podSession,
+          }
         );
+        await removePodReferenceCopies(config.runner, project, input.buildId, attachments);
+        return session;
+      }
       return withHeartbeat(async (signal) => {
         const abortController = new AbortController();
         signal.addEventListener("abort", () => abortController.abort(), { once: true });
@@ -3514,10 +3625,29 @@ export const createActivities = (
       // A failure here leaves the startup sweep, the Jobs' deadlines, and their TTL to clean up.
       // Heartbeating: each Job can take a while to go.
       const { runner } = config;
-      if (runner)
+      if (runner) {
+        if (store.readUrl) {
+          const attached = await attachedFiles(buildId);
+          await removePodReferenceCopies(
+            runner,
+            project,
+            buildId,
+            attached.map(({ file }) => ({
+              file,
+              path: join(POD_ATTACHMENTS_DIR, `${file.id}.${file.type}`),
+            }))
+          ).catch((cause: unknown) =>
+            event(
+              buildId,
+              "error",
+              `Could not check the app for reference-only files: ${String(cause)}`
+            )
+          );
+        }
         await withHeartbeat(() => endBuildJobs(runner, project, buildId)).catch((cause: unknown) =>
           event(buildId, "error", `Could not remove the build's Jobs and keys: ${String(cause)}`)
         );
+      }
       await clearAttachments(buildId);
       const build = await finishBuildRow(db, buildId, error, outcome);
       if (outcome === "canceled") {
@@ -3653,6 +3783,12 @@ export const createActivities = (
         await forgejo.deleteRepo(repoOf(project).org, repoOf(project).repo);
         await hosting.acr.deleteImages(project.tenantId, project.slug);
       }
+      const projectBuilds = await db
+        .select({ id: builds.id })
+        .from(builds)
+        .where(eq(builds.projectId, projectId));
+      await Promise.all(projectBuilds.map(({ id }) => logs.remove(id)));
+      await config.sessions?.removeProject(projectId);
       await store.removeProject({ tenantId: project.tenantId, projectId });
       await removeProjectFiles(db, config.dataDir, project);
       await deleteProjectRows(db, projectId);
