@@ -244,6 +244,11 @@ test/server: node_modules ## Migrate and run server tests against an existing DA
 e2e: node_modules ## Real Claude run of the to-do fixture against `make serve`, then delete it (KEEP=1 keeps it)
 	$(JS_EXEC) run e2e -w server
 
+.PHONY: e2e/injection
+e2e/injection: node_modules ## Real Claude prompt-injection suite against `make serve` (RUNS=3, FIXTURE=<id>, DRY_RUN=1)
+	$(JS_EXEC) run e2e:injection -w server -- $(if $(RUNS),--runs $(RUNS)) \
+		$(if $(FIXTURE),--fixture $(FIXTURE)) $(if $(DRY_RUN),--dry-run)
+
 .PHONY: interview/eval
 interview/eval: node_modules ## Real Claude run of the interview against the scripted owners; writes docs/interview-transcripts (OWNER=plumber, DEPTH=quick, MODEL=opus)
 	$(JS_EXEC) run interview:eval -w server -- --depth $(or $(DEPTH),thorough) \

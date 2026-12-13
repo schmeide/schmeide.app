@@ -415,11 +415,13 @@ describe("buildWorkflow check and fix loop", () => {
     expect(outcome).toBe("passed");
     expect(queued.map((build) => build.status)).toEqual(["passed", "passed"]);
     expect(queued[0].finishedAt!.getTime()).toBeLessThanOrEqual(queued[1].startedAt.getTime());
-    expect(prompts.map((prompt) => prompt.split("Change request:\n\n")[1])).toEqual([
-      undefined,
-      "add due dates",
-      "sort by date",
-    ]);
+    expect(
+      prompts.map((prompt) => {
+        const match =
+          /BEGIN UNTRUSTED CHANGE REQUEST\n([\s\S]*?)\nEND UNTRUSTED CHANGE REQUEST/.exec(prompt);
+        return match?.[1];
+      })
+    ).toEqual([undefined, "add due dates", "sort by date"]);
   }, 120_000);
 
   it("leaves queued changes waiting when the build fails", async () => {
