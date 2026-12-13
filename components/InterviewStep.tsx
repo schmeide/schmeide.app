@@ -6,6 +6,7 @@ import {
   useRefreshProjects,
   useTRPC,
   type Answer,
+  type AnswerChangePreview,
   type Interview,
   type PlanItem,
   type Project,
@@ -45,23 +46,55 @@ type QuestionProps = {
   readonly busy: boolean;
   // Move focus to the question when it appears after an answer, not on the first page load.
   readonly focus: boolean;
+  // Present when editing an earlier answer: pre-fills the old answer instead of reading a draft.
+  readonly initial?: Answer | null;
+  readonly submitLabel?: string;
+  readonly onCancel?: () => void;
   readonly onAnswer: (answer: Answer) => void;
 };
 
+const initialPicked = (initial?: Answer | null): readonly string[] => {
+  if (!initial) return [];
+  if (initial.type === "choices") return initial.values;
+  if (initial.type === "yes_no") return [initial.value ? YES : NO];
+  return [];
+};
+
+const initialWords = (initial?: Answer | null): string =>
+  initial?.type === "text" ? initial.value : "";
+
 // One question as a form. Every question can also be answered in the person's own words, or
 // handed to Schmeide with “You decide”.
-function QuestionForm({ question, busy, focus, onAnswer }: QuestionProps) {
+function QuestionForm({
+  question,
+  busy,
+  focus,
+  initial,
+  submitLabel,
+  onCancel,
+  onAnswer,
+}: QuestionProps) {
+  const editing = initial !== undefined;
   const errorId = useId();
   const questionId = useId();
   const whyId = useId();
+  const groupName = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const fields = useRef<HTMLDivElement>(null);
-  const [picked, setPicked] = useState<readonly string[]>([]);
+  const [picked, setPicked] = useState<readonly string[]>(() => initialPicked(initial));
   // Own words not yet sent are kept as a draft; one restored to a question with choices reopens
-  // "Other" so it shows. ponytail: a sent answer's draft stays until the tab closes; its question
-  // never comes back, so it is never shown.
-  const [words, setWords] = useDraft(`answer:${question.id}`);
-  const [other, setOther] = useState(question.kind !== "text" && words !== "");
+  // "Other" so it shows. When editing an earlier answer, local state starts from the saved answer.
+  const [draftWords, setDraftWords] = useDraft(`answer:${question.id}`);
+  const [editWords, setEditWords] = useState(() => initialWords(initial));
+  const words = editing ? editWords : draftWords;
+  const setWords = editing ? setEditWords : setDraftWords;
+  const [other, setOther] = useState(() =>
+    editing
+      ? question.kind !== "text" && initial?.type === "text"
+      : question.kind !== "text" && draftWords !== ""
+  );
+  // Only auto-focus the "Other" text box when the user toggles it on, not on initial edit mount.
+  const [focusOther, setFocusOther] = useState(false);
   const [missing, setMissing] = useState(false);
   // Only as it appears: a note sent while it waits leaves focus with the note.
   const focusOnMount = useRef(focus);
@@ -103,6 +136,9 @@ function QuestionForm({ question, busy, focus, onAnswer }: QuestionProps) {
     else fields.current?.querySelector<HTMLElement>("input, textarea")?.focus();
   };
 
+  const youDecideMarked =
+    editing && initial?.type === "you_decide" && picked.length === 0 && !other;
+
   return (
     <form onSubmit={onSubmit} className={stepStyles.form} noValidate>
       <fieldset
@@ -120,6 +156,9 @@ function QuestionForm({ question, busy, focus, onAnswer }: QuestionProps) {
           <p id={whyId} className={stepStyles.muted}>
             {question.why}
           </p>
+        )}
+        {editing && initial?.type === "you_decide" && (
+          <p className={stepStyles.muted}>{copy.interview.youDecideCurrent}</p>
         )}
         <div ref={fields} className={styles.choices}>
           {question.kind === "text" ? (
@@ -140,7 +179,7 @@ function QuestionForm({ question, busy, focus, onAnswer }: QuestionProps) {
                 <label key={choice} className={styles.choice}>
                   <input
                     type={many ? "checkbox" : "radio"}
-                    name={`question-${question.id}`}
+                    name={groupName}
                     checked={picked.includes(choice)}
                     onChange={(event) => toggle(choice, event.target.checked)}
                   />
@@ -150,11 +189,12 @@ function QuestionForm({ question, busy, focus, onAnswer }: QuestionProps) {
               <label className={styles.choice}>
                 <input
                   type={many ? "checkbox" : "radio"}
-                  name={`question-${question.id}`}
+                  name={groupName}
                   checked={other}
                   onChange={(event) => {
                     setMissing(false);
                     setOther(event.target.checked);
+                    setFocusOther(event.target.checked);
                     if (!many) setPicked([]);
                   }}
                 />
@@ -167,7 +207,7 @@ function QuestionForm({ question, busy, focus, onAnswer }: QuestionProps) {
                   maxLength={500}
                   value={words}
                   aria-invalid={missing}
-                  autoFocus
+                  autoFocus={focusOther}
                   onChange={(event) => {
                     setWords(event.target.value);
                     setMissing(false);
@@ -185,11 +225,21 @@ function QuestionForm({ question, busy, focus, onAnswer }: QuestionProps) {
       )}
       <div className={stepStyles.actions}>
         <button type="submit" data-variant="primary" disabled={busy}>
-          {copy.interview.continue}
+          {submitLabel ?? copy.interview.continue}
         </button>
-        <button type="button" disabled={busy} onClick={() => onAnswer({ type: "you_decide" })}>
+        <button
+          type="button"
+          disabled={busy}
+          aria-pressed={editing ? youDecideMarked : undefined}
+          onClick={() => onAnswer({ type: "you_decide" })}
+        >
           {copy.interview.youDecide}
         </button>
+        {onCancel && (
+          <button type="button" disabled={busy} onClick={onCancel}>
+            {copy.interview.keepOldAnswer}
+          </button>
+        )}
         <span className={stepStyles.muted}>{copy.interview.youDecideHint}</span>
       </div>
     </form>
@@ -630,6 +680,253 @@ function Restart({ need, answers, items, busy, onRestart }: RestartProps) {
   );
 }
 
+type PendingPreview = Extract<AnswerChangePreview, { readonly applied: false }>;
+
+type AnswerEditState =
+  | { readonly status: "reading" }
+  | {
+      readonly status: "editing";
+      readonly question: Question;
+      readonly draft: Answer;
+      readonly error: { readonly message: string } | null;
+    }
+  | {
+      readonly status: "previewing";
+      readonly question: Question;
+      readonly draft: Answer;
+    }
+  | {
+      readonly status: "preview";
+      readonly question: Question;
+      readonly preview: PendingPreview;
+      readonly error: { readonly message: string } | null;
+      readonly stale: boolean;
+    }
+  | {
+      readonly status: "applying";
+      readonly question: Question;
+      readonly preview: PendingPreview;
+    };
+
+type AnswerTrailProps = {
+  readonly questions: readonly Question[];
+  readonly editable: boolean;
+  readonly busy: boolean;
+  readonly editState: AnswerEditState;
+  readonly focusAnswerId: number | null;
+  readonly onFocusConsumed: () => void;
+  readonly onStartEdit: (question: Question) => void;
+  readonly onCancelEdit: (questionId: number) => void;
+  readonly onSubmitChange: (question: Question, answer: Answer) => void;
+  readonly onApplyPreview: (question: Question, preview: PendingPreview) => void;
+};
+
+// Earlier answers and notes in order. While the plan is open, each answered question can be
+// changed with a named preview of what changes in the plan before anything is applied (#328).
+function AnswerTrail({
+  questions,
+  editable,
+  busy,
+  editState,
+  focusAnswerId,
+  onFocusConsumed,
+  onStartEdit,
+  onCancelEdit,
+  onSubmitChange,
+  onApplyPreview,
+}: AnswerTrailProps) {
+  const prefix = useId();
+  const previewTitleId = useId();
+  const previewHeading = useRef<HTMLHeadingElement>(null);
+  const answerControl = (id: number) => `${prefix}-answer-${id}`;
+
+  const previewId = editState.status === "preview" ? editState.preview.changeId : null;
+  useEffect(() => {
+    if (previewId) previewHeading.current?.focus();
+  }, [previewId]);
+
+  useEffect(() => {
+    if (focusAnswerId === null || busy) return;
+    const target = document.getElementById(answerControl(focusAnswerId));
+    if (target instanceof HTMLButtonElement && !target.disabled) {
+      target.focus();
+      onFocusConsumed();
+    }
+  });
+
+  const hasEditableAnswers = editable && questions.some((question) => !question.note);
+
+  return (
+    <details className={styles.answers}>
+      <summary className={styles.answersSummary}>
+        <span>{copy.interview.answersTitle(questions.length)}</span>
+        {hasEditableAnswers && (
+          <span className={styles.answersHint}>{copy.interview.answersHint}</span>
+        )}
+      </summary>
+      <dl>
+        {questions.map((question) => {
+          const active =
+            editable && editState.status !== "reading" && editState.question.id === question.id;
+          return (
+            <div key={question.id} className={styles.answerItem}>
+              <dt>{question.note ? copy.interview.noteAdded : question.text}</dt>
+              {active ? (
+                <dd className={styles.answerEdit}>
+                  {editState.status === "editing" && (
+                    <div>
+                      <QuestionForm
+                        key={`${question.id}-edit`}
+                        question={question}
+                        initial={editState.draft}
+                        busy={busy}
+                        focus
+                        submitLabel={copy.interview.previewChange}
+                        onAnswer={(next) => onSubmitChange(question, next)}
+                        onCancel={() => onCancelEdit(question.id)}
+                      />
+                      {editState.error &&
+                        (classifyError(editState.error) === "unavailable" ? (
+                          <p role="alert" className={stepStyles.fieldError}>
+                            {copy.interview.changeFailed}
+                          </p>
+                        ) : (
+                          <ErrorNote error={editState.error} />
+                        ))}
+                    </div>
+                  )}
+                  {editState.status === "previewing" && (
+                    <div role="status" className={stepStyles.muted}>
+                      <Working>{copy.interview.workingOutChange}</Working>
+                    </div>
+                  )}
+                  {(editState.status === "preview" || editState.status === "applying") && (
+                    <section aria-labelledby={previewTitleId} className={styles.preview}>
+                      <h4
+                        id={previewTitleId}
+                        ref={previewHeading}
+                        tabIndex={-1}
+                        className={styles.previewHeading}
+                      >
+                        {copy.interview.previewTitle}
+                      </h4>
+                      <p className={stepStyles.muted}>
+                        {copy.interview.previewNewAnswer(answerText(editState.preview.answer))}
+                      </p>
+                      {editState.preview.diff.added.length > 0 && (
+                        <div className={styles.previewGroup}>
+                          <h5>{copy.interview.previewAddedTitle}</h5>
+                          <ul>
+                            {editState.preview.diff.added.map((item, index) => (
+                              <li key={`${item.section}-${index}`}>
+                                {item.text}
+                                {item.phase === "later" && (
+                                  <span className={styles.tag}>{copy.interview.tagLater}</span>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {editState.preview.diff.reworded.length > 0 && (
+                        <div className={styles.previewGroup}>
+                          <h5>{copy.interview.previewRewordedTitle}</h5>
+                          <ul>
+                            {editState.preview.diff.reworded.map((item) => (
+                              <li key={item.id}>
+                                {copy.interview.previewRewordedItem(item.before, item.after)}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {editState.preview.diff.removed.length > 0 && (
+                        <div className={styles.previewGroup}>
+                          <h5>{copy.interview.previewRemovedTitle}</h5>
+                          <ul>
+                            {editState.preview.diff.removed.map((item) => (
+                              <li key={item.id}>{item.text}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {editState.preview.replacesWaiting && (
+                        <p className={stepStyles.muted}>{copy.interview.previewReplacesWaiting}</p>
+                      )}
+                      {editState.preview.asksFollowUp && (
+                        <p className={stepStyles.muted}>{copy.interview.previewAsksFollowUp}</p>
+                      )}
+                      {editState.status === "applying" && (
+                        <div role="status" className={stepStyles.muted}>
+                          <Working>{copy.interview.applyingChange}</Working>
+                        </div>
+                      )}
+                      {editState.status === "preview" && editState.stale && (
+                        <p role="alert" className={stepStyles.warning}>
+                          {copy.interview.previewStale}
+                        </p>
+                      )}
+                      {editState.status === "preview" && !editState.stale && editState.error && (
+                        <ErrorNote error={editState.error} />
+                      )}
+                      <div className={stepStyles.actions}>
+                        {editState.status === "preview" && editState.stale ? (
+                          <button
+                            type="button"
+                            data-variant="primary"
+                            disabled={busy}
+                            onClick={() => onSubmitChange(question, editState.preview.answer)}
+                          >
+                            {copy.interview.refreshPreview}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            data-variant="primary"
+                            disabled={busy}
+                            onClick={() => onApplyPreview(question, editState.preview)}
+                          >
+                            {copy.interview.useNewAnswer}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => onCancelEdit(question.id)}
+                        >
+                          {copy.interview.keepOldAnswer}
+                        </button>
+                      </div>
+                    </section>
+                  )}
+                </dd>
+              ) : (
+                <dd>
+                  <span className={styles.answerValue}>
+                    {question.answer && answerText(question.answer)}
+                  </span>
+                  {editable && !question.note && question.answer && (
+                    <button
+                      type="button"
+                      id={answerControl(question.id)}
+                      className={stepStyles.mark}
+                      aria-label={copy.interview.changeAnswerName(question.text)}
+                      disabled={busy || editState.status !== "reading"}
+                      onClick={() => onStartEdit(question)}
+                    >
+                      {copy.interview.changeAnswer}
+                    </button>
+                  )}
+                </dd>
+              )}
+            </div>
+          );
+        })}
+      </dl>
+    </details>
+  );
+}
+
 type Props = {
   readonly project: Project;
   readonly interview: Interview;
@@ -668,6 +965,10 @@ export function InterviewStep({
   const restart = useMutation(trpc.interview.restart.mutationOptions({ onSuccess: store }));
   const setDepth = useMutation(trpc.interview.setDepth.mutationOptions({ onSuccess: store }));
   const note = useMutation(trpc.interview.addNote.mutationOptions());
+  const previewChange = useMutation(trpc.interview.previewChange.mutationOptions());
+  const applyChange = useMutation(trpc.interview.applyChange.mutationOptions());
+  const [editState, setEditState] = useState<AnswerEditState>({ status: "reading" });
+  const [focusAnswerId, setFocusAnswerId] = useState<number | null>(null);
   const [depth, setChosenDepth] = useState<Depth>(interview.depth);
   const generate = useMutation(
     trpc.projects.generateSpec.mutationOptions({ onSettled: () => refresh() })
@@ -687,8 +988,9 @@ export function InterviewStep({
   const open = project.status === "draft" || (reviewing && editing);
   const started = interview.current !== null || interview.questions.length > 0;
   const thinking = start.isPending || answer.isPending || restart.isPending || setDepth.isPending;
-  // A note in flight holds everything else too, so the model never works from a stale trail.
-  const busy = thinking || note.isPending;
+  const reconciling = previewChange.isPending || applyChange.isPending;
+  // A note or answer change in flight holds everything else too, so the model never works from a stale trail.
+  const busy = thinking || note.isPending || reconciling;
   const failure = answer.error ?? start.error ?? restart.error ?? setDepth.error;
   const unavailable = failure !== null && classifyError(failure) === "unavailable";
   const fresh = new Set(
@@ -731,8 +1033,70 @@ export function InterviewStep({
       }
     );
   };
+  const onStartEdit = (question: Question) => {
+    if (!question.answer) return;
+    setEditState({ status: "editing", question, draft: question.answer, error: null });
+  };
+  const onCancelEdit = (questionId: number) => {
+    setEditState({ status: "reading" });
+    setFocusAnswerId(questionId);
+  };
+  const onSubmitChange = (question: Question, nextAnswer: Answer) => {
+    setEditState({ status: "previewing", question, draft: nextAnswer });
+    previewChange.mutate(
+      { id: project.id, questionId: question.id, answer: nextAnswer },
+      {
+        onSuccess: (result) => {
+          if (result.applied) {
+            store(result.interview);
+            setSaid(copy.interview.changeUnchanged);
+            setEditState({ status: "reading" });
+            setFocusAnswerId(question.id);
+          } else {
+            setEditState({
+              status: "preview",
+              question,
+              preview: result,
+              error: null,
+              stale: false,
+            });
+          }
+        },
+        onError: (error) => {
+          setEditState({ status: "editing", question, draft: nextAnswer, error });
+        },
+      }
+    );
+  };
+  const onApplyPreview = (question: Question, preview: PendingPreview) => {
+    setEditState({ status: "applying", question, preview });
+    applyChange.mutate(
+      { id: project.id, changeId: preview.changeId },
+      {
+        onSuccess: (next) => {
+          remember();
+          store(next);
+          setSaid(
+            copy.interview.changeApplied({
+              added: preview.diff.added.map((item) => item.text),
+              reworded: preview.diff.reworded.map((item) => item.after),
+              removed: preview.diff.removed.map((item) => item.text),
+            })
+          );
+          setEditState({ status: "reading" });
+          setFocusAnswerId(question.id);
+        },
+        onError: (error) => {
+          const stale = classifyError(error) === "conflict";
+          if (stale) void queryClient.invalidateQueries();
+          setEditState({ status: "preview", question, preview, error, stale });
+        },
+      }
+    );
+  };
   const onRestart = (need: string) => {
     remember();
+    setEditState({ status: "reading" });
     restart.mutate({ id: project.id, need });
   };
   const onCheck = () => {
@@ -867,17 +1231,18 @@ export function InterviewStep({
         />
       </div>
       {interview.questions.length > 0 && (
-        <details className={styles.answers}>
-          <summary>{copy.interview.answersTitle(interview.questions.length)}</summary>
-          <dl>
-            {interview.questions.map((question) => (
-              <div key={question.id}>
-                <dt>{question.note ? copy.interview.noteAdded : question.text}</dt>
-                <dd>{question.answer && answerText(question.answer)}</dd>
-              </div>
-            ))}
-          </dl>
-        </details>
+        <AnswerTrail
+          questions={interview.questions}
+          editable={open}
+          busy={busy}
+          editState={editState}
+          focusAnswerId={focusAnswerId}
+          onFocusConsumed={() => setFocusAnswerId(null)}
+          onStartEdit={onStartEdit}
+          onCancelEdit={onCancelEdit}
+          onSubmitChange={onSubmitChange}
+          onApplyPreview={onApplyPreview}
+        />
       )}
       {open && started && (
         <>

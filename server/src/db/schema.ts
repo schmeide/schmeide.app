@@ -21,6 +21,7 @@ import { createInsertSchema, createSelectSchema } from "drizzle-zod";
 import { z } from "zod";
 import { VERDICTS, type AcceptancePlan } from "../services/acceptance.ts";
 import { DESIGN_CHOOSERS, type DesignBrief } from "../services/designBrief.ts";
+import type { PendingAnswerChange } from "../services/interviewReconcile.ts";
 
 // Tables are the single source: validation and API types derive from them.
 
@@ -450,6 +451,8 @@ export const interviews = pgTable("interviews", {
   covered: jsonb("covered").$type<readonly string[]>().notNull().default([]),
   // The model has no more questions, or the question limit was reached.
   finished: boolean("finished").notNull().default(false),
+  // A previewed reconciliation for a changed earlier answer, waiting for confirmation (#328).
+  pendingChange: jsonb("pending_change").$type<PendingAnswerChange | null>(),
 });
 
 // One sentence of the read-back, with the single question asked when it is marked as wrong.
@@ -619,6 +622,13 @@ export const answerQuestionSchema = z.object({
   id: projectId,
   questionId: createSelectSchema(interviewQuestions).shape.id,
   answer: answerSchema,
+});
+
+export const previewAnswerChangeSchema = answerQuestionSchema;
+
+export const applyAnswerChangeSchema = z.object({
+  id: projectId,
+  changeId: z.string().trim().min(1).max(64),
 });
 
 export const addNoteSchema = z.object({

@@ -11,8 +11,10 @@ import {
   addNote,
   addPlanItem,
   answerQuestion,
+  applyAnswerChange,
   getInterview,
   planBrief,
+  previewAnswerChange,
   removePlanItem,
   restartInterview,
   setInterviewDepth,
@@ -939,5 +941,271 @@ describe("a project with a plan", () => {
       []
     );
     await expect(findProject(db, project.id)).rejects.toBeInstanceOf(NotFoundError);
+  });
+});
+
+describe("changing an earlier answer", () => {
+  // Two answered questions and a third waiting, with plan items from each.
+  const twoAnswersIn = async () => {
+    const project = await newProject();
+    const { deps, interviewer } = scripted(
+      turn({
+        add: [{ section: "does", text: "Create an invoice", phase: "day_one" }],
+        question: WHO,
+      }),
+      turn({
+        add: [{ section: "who", text: "Only the owner", phase: "day_one" }],
+        covered: ["people.roles", "people.access"],
+        question: WHEN,
+      }),
+      turn({
+        add: [{ section: "keeps", text: "Invoice due date", phase: "day_one" }],
+        covered: ["rules.money"],
+        question: {
+          text: "Do you take deposits?",
+          why: "Deposits change how payments are tracked.",
+          kind: "yes_no",
+          choices: [],
+        },
+      })
+    );
+    const first = await startInterview(deps, project.id);
+    const second = await answerQuestion(deps, {
+      id: project.id,
+      questionId: first.current?.id ?? 0,
+      answer: { type: "choices", values: ["Just me"] },
+    });
+    const third = await answerQuestion(deps, {
+      id: project.id,
+      questionId: second.current?.id ?? 0,
+      answer: { type: "yes_no", value: true },
+    });
+    return { project, deps, interviewer, interview: third };
+  };
+
+  it("previews plan changes without applying them, then applies in one transaction with uncovered points", async () => {
+    const { project, deps, interviewer, interview } = await twoAnswersIn();
+    const [q1, q2] = interview.questions;
+    const ownerItem = interview.items.find((item) => item.text === "Only the owner");
+    const dueItem = interview.items.find((item) => item.text === "Invoice due date");
+    if (!ownerItem || !dueItem) throw new Error("expected plan items");
+
+    interviewer.mockResolvedValueOnce({
+      turn: turn({
+        add: [{ section: "rules", text: "Staff have their own logins", phase: "day_one" }],
+        update: [{ id: ownerItem.id, text: "The owner and staff" }],
+        remove: [dueItem.id],
+        covered: ["people.roles"],
+        uncover: ["people.access"],
+        question: null,
+      }),
+      usage: {
+        run: { projectId: project.id, buildId: null, runKind: "interview", durationMs: 900 },
+        models: [
+          {
+            projectId: project.id,
+            buildId: null,
+            runKind: "interview",
+            model: "claude-reconcile",
+            inputTokens: 5,
+            outputTokens: 6,
+            cacheReadTokens: 0,
+            cacheCreationTokens: 0,
+            costUsd: 0.01,
+          },
+        ],
+      },
+    });
+
+    const preview = await previewAnswerChange(deps, {
+      id: project.id,
+      questionId: q1.id,
+      answer: { type: "choices", values: ["Me and my staff"] },
+    });
+
+    expect(preview.applied).toBe(false);
+    if (preview.applied) throw new Error("expected preview");
+    expect(preview.diff).toEqual({
+      added: [{ section: "rules", text: "Staff have their own logins", phase: "day_one" }],
+      reworded: [
+        {
+          id: ownerItem.id,
+          section: "who",
+          before: "Only the owner",
+          after: "The owner and staff",
+          source: "you",
+        },
+      ],
+      removed: [{ id: dueItem.id, section: "keeps", text: "Invoice due date", source: "you" }],
+    });
+    expect(preview.uncovered).toEqual(["people.access"]);
+    expect(preview.replacesWaiting).toBe(false);
+    // Trail passed to model replaced q1 and kept q2 intact.
+    expect(interviewer).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        trail: [
+          {
+            question: expect.objectContaining({ id: q1.id }),
+            answer: { type: "choices", values: ["Me and my staff"] },
+          },
+          {
+            question: expect.objectContaining({ id: q2.id }),
+            answer: { type: "yes_no", value: true },
+          },
+        ],
+        waiting: expect.objectContaining({ text: "Do you take deposits?" }),
+        reconcile: expect.objectContaining({ changedIndex: 1 }),
+      })
+    );
+    // Nothing changed in DB until applied, and usage was recorded.
+    expect(await getInterview(db, project.id)).toEqual(interview);
+    expect(await db.select().from(usage).where(eq(usage.projectId, project.id))).toEqual([
+      expect.objectContaining({ model: "claude-reconcile", costUsd: 0.01 }),
+    ]);
+
+    const applied = await applyAnswerChange(db, { id: project.id, changeId: preview.changeId });
+
+    expect(applied.questions.map((q) => q.id)).toEqual([q1.id, q2.id]);
+    expect(applied.questions[0].answer).toEqual({ type: "choices", values: ["Me and my staff"] });
+    expect(applied.current?.id).toBe(interview.current?.id);
+    expect(applied.covered).toEqual(["rules.money", "people.roles"]);
+    expect(applied.sections.who).toBe("sketched");
+    expect(applied.items.map((item) => [item.text, item.source])).toEqual([
+      ["Create an invoice", "schmeide"],
+      ["The owner and staff", "you"],
+      ["Staff have their own logins", "you"],
+    ]);
+    // Applying the same changeId a second time is rejected.
+    await expect(
+      applyAnswerChange(db, { id: project.id, changeId: preview.changeId })
+    ).rejects.toBeInstanceOf(ConflictError);
+  });
+
+  it("applies immediately without a preview step when nothing in the plan would change", async () => {
+    const { project, deps, interviewer, interview } = await twoAnswersIn();
+    const [q1] = interview.questions;
+    await transition(db, project.id, ["draft"], { status: "spec_ready", spec: "## Spec" });
+    interviewer.mockResolvedValueOnce({ turn: turn(), usage: null });
+
+    const result = await previewAnswerChange(deps, {
+      id: project.id,
+      questionId: q1.id,
+      answer: { type: "text", value: "Only myself" },
+    });
+
+    expect(result.applied).toBe(true);
+    if (!result.applied) throw new Error("expected immediate apply");
+    expect(result.unchanged).toBe(true);
+    expect(result.interview.questions[0].answer).toEqual({ type: "text", value: "Only myself" });
+    // Written spec stays intact when no plan items changed.
+    expect(await findProject(db, project.id)).toMatchObject({ status: "spec_ready" });
+  });
+
+  it("updates item source when switching to and from You decide, and discards a written spec", async () => {
+    const { project, deps, interviewer, interview } = await twoAnswersIn();
+    const [q1] = interview.questions;
+    const ownerItem = interview.items.find((item) => item.text === "Only the owner");
+    if (!ownerItem) throw new Error("expected owner item");
+    await transition(db, project.id, ["draft"], { status: "spec_ready", spec: "## Spec" });
+
+    interviewer.mockResolvedValueOnce({
+      turn: turn({
+        update: [{ id: ownerItem.id, text: "The owner (default)" }],
+      }),
+      usage: null,
+    });
+    const toSchmeide = await previewAnswerChange(deps, {
+      id: project.id,
+      questionId: q1.id,
+      answer: { type: "you_decide" },
+    });
+    if (toSchmeide.applied) throw new Error("expected preview");
+    const afterSchmeide = await applyAnswerChange(db, {
+      id: project.id,
+      changeId: toSchmeide.changeId,
+    });
+    expect(afterSchmeide.items.find((i) => i.id === ownerItem.id)?.source).toBe("schmeide");
+    expect(await findProject(db, project.id)).toMatchObject({ status: "draft", spec: null });
+
+    interviewer.mockResolvedValueOnce({
+      turn: turn({
+        update: [{ id: ownerItem.id, text: "Me and my staff" }],
+      }),
+      usage: null,
+    });
+    const toYou = await previewAnswerChange(deps, {
+      id: project.id,
+      questionId: q1.id,
+      answer: { type: "choices", values: ["Me and my staff"] },
+    });
+    if (toYou.applied) throw new Error("expected preview");
+    const afterYou = await applyAnswerChange(db, { id: project.id, changeId: toYou.changeId });
+    expect(afterYou.items.find((i) => i.id === ownerItem.id)?.source).toBe("you");
+  });
+
+  it("rejects a stale preview with ConflictError when the plan changes before applying", async () => {
+    const { project, deps, interviewer, interview } = await twoAnswersIn();
+    const [q1] = interview.questions;
+    interviewer.mockResolvedValueOnce({
+      turn: turn({ add: [{ section: "who", text: "Staff", phase: "day_one" }] }),
+      usage: null,
+    });
+    const preview = await previewAnswerChange(deps, {
+      id: project.id,
+      questionId: q1.id,
+      answer: { type: "choices", values: ["Me and my staff"] },
+    });
+    if (preview.applied) throw new Error("expected preview");
+
+    await addPlanItem(db, { id: project.id, section: "does", text: "Export CSV" });
+
+    await expect(
+      applyAnswerChange(db, { id: project.id, changeId: preview.changeId })
+    ).rejects.toBeInstanceOf(ConflictError);
+    // Original answer is still kept.
+    expect((await getInterview(db, project.id)).questions[0].answer).toEqual({
+      type: "choices",
+      values: ["Just me"],
+    });
+  });
+
+  it("refuses unanswered questions, notes, invalid answers, and projects already building", async () => {
+    const { project, deps, interviewer, interview } = await twoAnswersIn();
+    const [q1] = interview.questions;
+    interviewer.mockResolvedValueOnce({ turn: turn(), usage: null });
+    const withNote = await addNote(deps, { id: project.id, text: "A note" });
+    const noteRow = withNote.questions.find((q) => q.note);
+    if (!noteRow || !withNote.current) throw new Error("expected note and waiting question");
+
+    await expect(
+      previewAnswerChange(deps, {
+        id: project.id,
+        questionId: withNote.current.id,
+        answer: { type: "yes_no", value: true },
+      })
+    ).rejects.toBeInstanceOf(ConflictError);
+    await expect(
+      previewAnswerChange(deps, {
+        id: project.id,
+        questionId: noteRow.id,
+        answer: { type: "text", value: "Edited note" },
+      })
+    ).rejects.toBeInstanceOf(ConflictError);
+    await expect(
+      previewAnswerChange(deps, {
+        id: project.id,
+        questionId: q1.id,
+        answer: { type: "choices", values: ["Not a real choice"] },
+      })
+    ).rejects.toBeInstanceOf(ConflictError);
+
+    await transition(db, project.id, ["draft"], { status: "building" });
+    await expect(
+      previewAnswerChange(deps, {
+        id: project.id,
+        questionId: q1.id,
+        answer: { type: "choices", values: ["Me and my staff"] },
+      })
+    ).rejects.toBeInstanceOf(ConflictError);
   });
 });

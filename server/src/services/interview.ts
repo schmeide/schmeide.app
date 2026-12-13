@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { and, asc, count, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
@@ -24,6 +25,19 @@ import {
 } from "../db/schema.ts";
 import { recordUsage, type RunUsage } from "./builds.ts";
 import { ConflictError, NotFoundError } from "./errors.ts";
+import {
+  answersEqual,
+  computePlanDiff,
+  computeUncovered,
+  interviewFingerprint,
+  isNoOpReconcile,
+  nextCovered,
+  replaceTrailAnswer,
+  type PendingAnswerChange,
+  type PendingChangeTurn,
+  type PlanDiff,
+  type ReconcileContext,
+} from "./interviewReconcile.ts";
 import { findProject, statusWord, transition } from "./projects.ts";
 
 // After this many questions the interview ends whatever the model says, so it cannot run on. The
@@ -143,6 +157,8 @@ export const turnSchema = z.object({
   remove: z.array(z.number().int()).max(MAX_CHANGES),
   // Checklist points ("<stage>.<point>") the answers so far have settled.
   covered: z.array(z.string()).max(CHECKLIST.length),
+  // Checklist points a changed earlier answer has unsettled, so the interview revisits them.
+  uncover: z.array(z.string()).max(CHECKLIST.length).optional(),
   question: z
     .object({
       text: z.string().trim().min(1).max(ITEM_MAX),
@@ -171,8 +187,10 @@ export type Interviewer = (input: {
   readonly depth: InterviewDepth;
   // Checklist points already settled.
   readonly covered: readonly string[];
-  // Given only for a note: the question waiting for an answer, which the note may settle.
+  // Given for a note or a changed earlier answer: the question waiting for an answer.
   readonly waiting?: Pick<Question, "text" | "kind" | "choices"> | null;
+  // Given only when the person changed an earlier answer and the plan must be reconciled.
+  readonly reconcile?: ReconcileContext;
 }) => Promise<{ readonly turn: Turn; readonly usage: RunUsage | null }>;
 
 export type InterviewDeps = { readonly db: Db; readonly interviewer: Interviewer };
@@ -208,9 +226,11 @@ export const editableProject = async (db: Db, id: number): Promise<Project> => {
   return project;
 };
 
-// The read-back is written from the plan, so it goes with any change to it.
+// The read-back is written from the plan, so it goes with any change to it; any pending preview
+// of an earlier answer change is also stale once the plan moves on.
 export const planChanged = async (db: Db, id: number): Promise<Project> => {
   await db.delete(readBacks).where(eq(readBacks.projectId, id));
+  await db.update(interviews).set({ pendingChange: null }).where(eq(interviews.projectId, id));
   return transition(db, id, EDITABLE, { status: "draft", spec: null });
 };
 
@@ -265,12 +285,15 @@ const questionsAsked = async (db: Db, projectId: number): Promise<number> => {
   return asked;
 };
 
-// Applies a turn's changes to the plan inside `tx`, and says whether anything changed.
+// Applies a turn's changes to the plan inside `tx`, and says whether anything changed. When
+// `updateSource` is set (reconciling a changed earlier answer), reworded items also take the new
+// answer's source so switching to or from "You decide" updates who chose them.
 export const applyPlanChanges = async (
   tx: Db,
   projectId: number,
-  turn: Pick<Turn, "add" | "update" | "remove">,
-  source: PlanItem["source"]
+  turn: Pick<PendingChangeTurn, "add" | "update" | "remove">,
+  source: PlanItem["source"],
+  updateSource = false
 ): Promise<boolean> => {
   const mine = eq(planItems.projectId, projectId);
   const removed = turn.remove.length
@@ -284,7 +307,7 @@ export const applyPlanChanges = async (
       turn.update.map((change) =>
         tx
           .update(planItems)
-          .set({ text: change.text })
+          .set(updateSource ? { text: change.text, source } : { text: change.text })
           .where(and(mine, eq(planItems.id, change.id)))
           .returning({ id: planItems.id })
       )
@@ -423,7 +446,7 @@ export const restartInterview = async (
     // The depth they chose stays; what was settled goes with the answers.
     await tx
       .update(interviews)
-      .set({ covered: [], finished: false })
+      .set({ covered: [], finished: false, pendingChange: null })
       .where(eq(interviews.projectId, input.id));
     await tx.delete(readBacks).where(eq(readBacks.projectId, input.id));
     await tx.delete(planItems).where(eq(planItems.projectId, input.id));
@@ -533,6 +556,241 @@ export const addNote = async (
       answeredAt: new Date(),
     });
   });
+};
+
+export type PreviewAnswerChangeResult =
+  | {
+      readonly applied: true;
+      readonly unchanged: true;
+      readonly interview: Interview;
+    }
+  | {
+      readonly applied: false;
+      readonly unchanged: false;
+      readonly changeId: string;
+      readonly questionId: number;
+      readonly answer: Answer;
+      readonly diff: PlanDiff;
+      readonly uncovered: readonly string[];
+      readonly replacesWaiting: boolean;
+      readonly asksFollowUp: boolean;
+    };
+
+// Works out what changing an earlier answer would change in the plan (#328). When nothing in the
+// plan or waiting question would change, applies the new answer immediately without a preview step;
+// otherwise stores the proposed turn as a pending change and returns the named diff for approval.
+export const previewAnswerChange = async (
+  { db, interviewer }: InterviewDeps,
+  input: { readonly id: number; readonly questionId: number; readonly answer: Answer }
+): Promise<PreviewAnswerChangeResult> => {
+  const project = await editableProject(db, input.id);
+  const interview = await getInterview(db, input.id);
+  const [question] = await db
+    .select()
+    .from(interviewQuestions)
+    .where(
+      and(eq(interviewQuestions.id, input.questionId), eq(interviewQuestions.projectId, input.id))
+    );
+  if (!question) throw new NotFoundError(`Question ${input.questionId} not found`);
+  if (question.note) throw new ConflictError("A note cannot be changed as an answer");
+  if (!question.answer) throw new ConflictError("That question has not been answered yet");
+  if (!fits(question, input.answer)) {
+    throw new ConflictError("That answer does not fit the question");
+  }
+  if (answersEqual(question.answer, input.answer)) {
+    return { applied: true, unchanged: true, interview };
+  }
+
+  const fingerprint = interviewFingerprint(interview);
+  const replaced = replaceTrailAnswer(interview.questions, question.id, input.answer);
+  if (!replaced) throw new ConflictError("That question has not been answered yet");
+
+  const { turn, usage } = await interviewer({
+    project,
+    items: interview.items,
+    trail: replaced.trail,
+    depth: interview.depth,
+    covered: interview.covered,
+    waiting: interview.current,
+    reconcile: {
+      changedIndex: replaced.changedIndex,
+      question,
+      previousAnswer: replaced.previousAnswer,
+      newAnswer: input.answer,
+    },
+  });
+  await recordUsage(db, usage);
+
+  const validChecklistIds = CHECKLIST.map((point) => point.id);
+  const diff = computePlanDiff(interview.items, turn);
+  const uncover = turn.uncover ?? [];
+  const uncovered = computeUncovered(interview.covered, uncover, validChecklistIds);
+  const source: PlanItem["source"] = input.answer.type === "you_decide" ? "schmeide" : "you";
+
+  if (isNoOpReconcile(diff, turn.question)) {
+    await db.transaction(async (transaction) => {
+      const tx = transaction as unknown as Db;
+      await lockProject(tx, input.id);
+      await editableProject(tx, input.id);
+      const current = await getInterview(tx, input.id);
+      if (interviewFingerprint(current) !== fingerprint) {
+        throw new ConflictError(
+          "Your plan or answers changed while working out the change. Try again."
+        );
+      }
+      await tx
+        .update(interviewQuestions)
+        .set({ answer: input.answer, answeredAt: new Date() })
+        .where(
+          and(eq(interviewQuestions.id, question.id), eq(interviewQuestions.projectId, input.id))
+        );
+      // If switching to/from "You decide" kept the same wording, still update the item's source.
+      const sourceUpdates = turn.update.filter((change) => {
+        const existing = current.items.find((item) => item.id === change.id);
+        return existing && existing.source !== source;
+      });
+      const sourceChanged = sourceUpdates.length
+        ? await applyPlanChanges(
+            tx,
+            input.id,
+            { add: [], update: sourceUpdates, remove: [] },
+            source,
+            true
+          )
+        : false;
+      const covered = nextCovered(current.covered, turn.covered, uncover, validChecklistIds);
+      const asked = await questionsAsked(tx, input.id);
+      const unsettled = current.covered.some((point) => !covered.includes(point));
+      const finished =
+        unsettled && asked < QUESTION_LIMITS[current.depth] ? false : current.finished;
+      await tx
+        .insert(interviews)
+        .values({ projectId: input.id, covered, finished, pendingChange: null })
+        .onConflictDoUpdate({
+          target: interviews.projectId,
+          set: { covered, finished, pendingChange: null },
+        });
+      if (sourceChanged) await planChanged(tx, input.id);
+    });
+    return { applied: true, unchanged: true, interview: await getInterview(db, input.id) };
+  }
+
+  const changeId = randomUUID();
+  const pending: PendingAnswerChange = {
+    changeId,
+    questionId: question.id,
+    answer: input.answer,
+    fingerprint,
+    turn: {
+      add: turn.add,
+      update: turn.update,
+      remove: turn.remove,
+      covered: turn.covered,
+      uncover,
+      question: turn.question,
+    },
+  };
+  await db.transaction(async (transaction) => {
+    const tx = transaction as unknown as Db;
+    await lockProject(tx, input.id);
+    await editableProject(tx, input.id);
+    const current = await getInterview(tx, input.id);
+    if (interviewFingerprint(current) !== fingerprint) {
+      throw new ConflictError(
+        "Your plan or answers changed while working out the change. Try again."
+      );
+    }
+    await tx
+      .insert(interviews)
+      .values({ projectId: input.id, pendingChange: pending })
+      .onConflictDoUpdate({
+        target: interviews.projectId,
+        set: { pendingChange: pending },
+      });
+  });
+
+  return {
+    applied: false,
+    unchanged: false,
+    changeId,
+    questionId: question.id,
+    answer: input.answer,
+    diff,
+    uncovered,
+    replacesWaiting: turn.question !== null && interview.current !== null,
+    asksFollowUp: turn.question !== null && interview.current === null,
+  };
+};
+
+// Saves a previewed answer change and reconciles the plan in one transaction. Refuses with
+// CONFLICT if the preview went stale because the plan or trail changed after it was made.
+export const applyAnswerChange = async (
+  db: Db,
+  input: { readonly id: number; readonly changeId: string }
+): Promise<Interview> => {
+  await db.transaction(async (transaction) => {
+    const tx = transaction as unknown as Db;
+    await lockProject(tx, input.id);
+    await editableProject(tx, input.id);
+    const [state] = await tx.select().from(interviews).where(eq(interviews.projectId, input.id));
+    const pending = state?.pendingChange;
+    if (!pending || pending.changeId !== input.changeId) {
+      throw new ConflictError("That preview is no longer current. Preview your change again.");
+    }
+    const current = await getInterview(tx, input.id);
+    if (interviewFingerprint(current) !== pending.fingerprint) {
+      throw new ConflictError(
+        "Your plan or answers changed after this preview was made. Preview your change again."
+      );
+    }
+
+    await tx
+      .update(interviewQuestions)
+      .set({ answer: pending.answer, answeredAt: new Date() })
+      .where(
+        and(
+          eq(interviewQuestions.id, pending.questionId),
+          eq(interviewQuestions.projectId, input.id)
+        )
+      );
+
+    const source: PlanItem["source"] = pending.answer.type === "you_decide" ? "schmeide" : "you";
+    const changed = await applyPlanChanges(tx, input.id, pending.turn, source, true);
+
+    const asked = await questionsAsked(tx, input.id);
+    const [waiting] = await tx
+      .select({ id: interviewQuestions.id })
+      .from(interviewQuestions)
+      .where(and(eq(interviewQuestions.projectId, input.id), isNull(interviewQuestions.answer)));
+    const limit = QUESTION_LIMITS[state.depth];
+    const next = waiting || asked < limit ? pending.turn.question : null;
+    if (next && waiting) {
+      await tx.delete(interviewQuestions).where(eq(interviewQuestions.id, waiting.id));
+    }
+    if (next) {
+      await tx.insert(interviewQuestions).values({ ...next, projectId: input.id });
+    }
+
+    const validChecklistIds = CHECKLIST.map((point) => point.id);
+    const covered = nextCovered(
+      state.covered,
+      pending.turn.covered,
+      pending.turn.uncover,
+      validChecklistIds
+    );
+    const unsettled = state.covered.some((point) => !covered.includes(point));
+    const finished =
+      next !== null ? false : waiting ? false : unsettled && asked < limit ? false : state.finished;
+
+    await tx
+      .update(interviews)
+      .set({ covered, finished, pendingChange: null })
+      .where(eq(interviews.projectId, input.id));
+
+    if (changed) await planChanged(tx, input.id);
+  });
+
+  return getInterview(db, input.id);
 };
 
 // Direct edits to the plan. An item the person adds or changes is theirs from then on.

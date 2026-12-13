@@ -10,6 +10,7 @@ import {
   ADMIN_ROLE,
   answerQuestionSchema,
   appReportSchema,
+  applyAnswerChangeSchema,
   auditQuerySchema,
   buildIdSchema,
   pictureSchema,
@@ -28,6 +29,7 @@ import {
   newProjectSchema,
   periodSchema,
   planItemIdSchema,
+  previewAnswerChangeSchema,
   projectIdSchema,
   projectIdsSchema,
   readWebsiteSchema,
@@ -128,8 +130,10 @@ import {
   addNote,
   addPlanItem,
   answerQuestion,
+  applyAnswerChange,
   depthSchema,
   getInterview,
+  previewAnswerChange,
   removePlanItem,
   restartInterview,
   restartInterviewSchema,
@@ -795,6 +799,13 @@ export const appRouter = t.router({
     ),
     answer: onProject(answerQuestionSchema).mutation(({ ctx, input }) =>
       answerQuestion(ctx, input)
+    ),
+    // Preview and apply a change to an earlier answer without restarting the interview (#328).
+    previewChange: onProject(previewAnswerChangeSchema).mutation(({ ctx, input }) =>
+      previewAnswerChange(ctx, input)
+    ),
+    applyChange: onProject(applyAnswerChangeSchema).mutation(({ ctx, input }) =>
+      applyAnswerChange(ctx.db, input)
     ),
     // Something the person adds outside the current question; it changes the plan, not the answers.
     addNote: onProject(addNoteSchema).mutation(({ ctx, input }) => addNote(ctx, input)),

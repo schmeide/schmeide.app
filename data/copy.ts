@@ -1342,7 +1342,49 @@ export const copy = {
     movedDayOne: (item: string) => `Back to day one: ${item}`,
     addedByYou: (item: string) => `Added: ${item}`,
     answersTitle: (count: number) => `Your answers (${count})`,
+    answersHint: "Review or change an earlier answer",
     answerYouDecide: "Left to Schmeide",
+    // Changing an earlier answer without starting the interview over (#328).
+    changeAnswer: "Change",
+    changeAnswerName: (question: string) => `Change your answer to “${question}”`,
+    previewChange: "Check plan changes",
+    youDecideCurrent: "Currently left to Schmeide.",
+    workingOutChange: "Working out how your new answer changes your plan…",
+    previewTitle: "What will change in your plan",
+    previewNewAnswer: (answer: string) => `New answer: ${answer}`,
+    previewAddedTitle: "Will be added",
+    previewRewordedTitle: "Will be reworded",
+    previewRewordedItem: (before: string, after: string) => `“${before}” to “${after}”`,
+    previewRemovedTitle: "Will be removed",
+    previewReplacesWaiting: "The waiting question will be updated to match your new answer.",
+    previewAsksFollowUp: "A follow-up question will be asked to settle what this opens.",
+    useNewAnswer: "Use my new answer",
+    keepOldAnswer: "Keep my old answer",
+    applyingChange: "Updating your answer and plan…",
+    changeUnchanged: "Your answer was updated. Nothing in your plan needed to change.",
+    changeApplied: ({
+      added,
+      reworded,
+      removed,
+    }: {
+      readonly added: readonly string[];
+      readonly reworded: readonly string[];
+      readonly removed: readonly string[];
+    }) => {
+      const parts = [
+        ...(added.length ? [`added ${added.join("; ")}`] : []),
+        ...(reworded.length ? [`reworded ${reworded.join("; ")}`] : []),
+        ...(removed.length ? [`removed ${removed.join("; ")}`] : []),
+      ];
+      return parts.length
+        ? `Answer updated. Plan changes: ${parts.join(". ")}.`
+        : "Answer updated.";
+    },
+    changeFailed:
+      "Could not work out what would change just now. Your old answer is still saved; try again in a moment.",
+    previewStale:
+      "Your plan or answers changed after this preview was made. Get a fresh preview before applying.",
+    refreshPreview: "Get a fresh preview",
     // A note of the person's own, outside the question waiting.
     noteLabel: "Anything else?",
     noteHint:
