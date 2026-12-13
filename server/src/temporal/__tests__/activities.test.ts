@@ -37,7 +37,7 @@ import {
   versionPictures,
   type FileRow,
 } from "../../db/schema.ts";
-import { getBuild, listEvents } from "../../services/builds.ts";
+import { appendEvent, getBuild, listEvents } from "../../services/builds.ts";
 import { createSummaries, listSummaries } from "../../services/summaries.ts";
 import type { Summarizer } from "../../services/summarizer.ts";
 import {
@@ -69,12 +69,16 @@ import { SPENDING_LIMIT_ERROR_TYPE, setTenantSpendingLimits } from "../../servic
 import {
   AGENT_ALLOWED_TOOLS,
   BUILDER_PLUGIN,
+  DESIGN_SKILLS,
   GIT_CONFIG,
+  INTERFACE_PASS_RETRY_STEP,
+  INTERFACE_PASS_STEP,
   NO_DESIGN_SKILLS,
   buildPrompt,
   copiesToDrop,
   createActivities,
   gitConfigFile,
+  interfacePassPrompt,
   isCommit,
   specFailure,
   specPrompt,
@@ -181,7 +185,7 @@ const setup = (shapes?: {
   return { config, dataDir, ran, failUp, failDump, restored };
 };
 
-const newBuild = async (kind: "initial" | "change" = "initial") => {
+const newBuild = async (kind: "initial" | "change" | "template" = "initial") => {
   const project = await createProject(db, { name: `a ${randomUUID()}`, tenantId: DEMO_TENANT_ID });
   await transition(db, project.id, ["draft"], { status: "building", spec: "## Features\n- notes" });
   const [build] = await db
@@ -293,19 +297,40 @@ describe("buildPrompt", () => {
     }
   );
 
-  it("names every design skill and ends with the interface review before committing", () => {
-    const prompt = buildPrompt("change", "## Features", "Add a due date");
+  it("focuses on working screens first and leaves visual polish to the interface pass", () => {
+    const prompt = buildPrompt("initial", "## Features", "Add a due date");
 
-    expect(prompt).toContain("schmeide:better-ui");
+    expect(prompt).toMatch(/plain is fine at this stage/i);
+    expect(prompt).toMatch(/interface pass/i);
+    expect(prompt).not.toContain("schmeide:better-layout");
+    expect(prompt).not.toContain("schmeide:interface-review");
+  });
+
+  it("names every design skill in interfacePassPrompt and ends with interface-review before committing", () => {
+    const prompt = interfacePassPrompt({
+      kind: "change",
+      spec: "## Features",
+      request: "Add a due date",
+    });
+
+    expect(prompt).toContain("schmeide:build-design");
+    expect(prompt).toContain("schmeide:better-layout");
+    expect(prompt).toContain("schmeide:better-typography");
     expect(prompt).toContain("schmeide:better-colors");
+    expect(prompt).toContain("schmeide:better-ui");
+    expect(prompt).toContain("schmeide:better-writing");
     expect(prompt).toMatch(/schmeide:better-accessibility[^]*schmeide:interface-review[^]*commit/);
   });
 
-  it("sends motion to better-motion, and names only skills the builder plugin has", () => {
-    const prompt = buildPrompt("initial", "## Features", "Add a due date");
+  it("sends motion to better-motion in interfacePassPrompt, and names only skills the builder plugin has", () => {
+    const prompt = interfacePassPrompt({
+      kind: "initial",
+      spec: "## Features",
+    });
     const skills = [...prompt.matchAll(/schmeide:([a-z-]+)/g)].map(([, name]) => name);
 
     expect(skills).toContain("better-motion");
+    expect(DESIGN_SKILLS).toContain("schmeide:build-design");
     expect(
       skills.filter((name) => !existsSync(join(BUILDER_PLUGIN, "skills", name, "SKILL.md")))
     ).toEqual([]);
@@ -3336,6 +3361,123 @@ describe("the design review", () => {
     expect(calls[0].prompt).toBe("Schmeide's design review found these problems");
     expect(calls[0].options.resume).toBe("session-1");
     expect(await messages(build.id)).toContain("Agent is fixing design problems");
+  });
+
+  it("runs the interface pass on the interface model and records interface usage and skill evidence", async () => {
+    const { config } = setup();
+    const calls: { prompt: string; options: Options }[] = [];
+    const activities = createActivities(
+      deps,
+      {
+        ...config,
+        designTeam: true,
+        agentModels: { fallback: "opus", byKind: {} },
+      },
+      fakeQuery(calls)
+    );
+    const env = new MockActivityEnvironment();
+    const { project, build } = await newBuild();
+    await env.run(activities.prepareWorkspace, build.id);
+    await db.insert(projectDesigns).values({
+      projectId: project.id,
+      style: GENERATED_STYLE,
+      chosenBy: "lead",
+      brief: designBrief(LEAD, []),
+    });
+
+    await env.run(activities.runAgent, {
+      buildId: build.id,
+      round: 1,
+      runKind: "interface",
+    });
+
+    expect(calls[0].options.model).toBe("sonnet");
+    expect(calls[0].prompt).toContain("schmeide:build-design");
+    expect(calls[0].prompt).toContain("schmeide:interface-review");
+    expect(await messages(build.id)).toContain(INTERFACE_PASS_STEP);
+    expect(await db.select().from(agentRuns).where(eq(agentRuns.buildId, build.id))).toEqual([
+      expect.objectContaining({ runKind: "interface" }),
+    ]);
+    expect(await db.select().from(usage).where(eq(usage.buildId, build.id))).toEqual([
+      expect.objectContaining({ runKind: "interface" }),
+    ]);
+    expect(await env.run(activities.checkInterfacePassSkills, build.id)).toBe(true);
+  });
+
+  it("reports false from checkInterfacePassSkills when the interface pass ran zero design skills", async () => {
+    const { config } = setup();
+    const activities = createActivities(deps, { ...config, designTeam: true }, fakeQuery([]));
+    const env = new MockActivityEnvironment();
+    const { build } = await newBuild();
+    await env.run(activities.prepareWorkspace, build.id);
+    // Even if an earlier function run invoked a design skill, an interface pass with zero skills
+    // still returns false.
+    await appendEvent(db, build.id, "skill", "schmeide:mobile-first");
+    await appendEvent(db, build.id, "step", INTERFACE_PASS_STEP);
+
+    expect(await env.run(activities.checkInterfacePassSkills, build.id)).toBe(false);
+
+    await appendEvent(db, build.id, "step", INTERFACE_PASS_RETRY_STEP);
+    await appendEvent(db, build.id, "skill", "schmeide:build-design");
+    expect(await env.run(activities.checkInterfacePassSkills, build.id)).toBe(true);
+  });
+
+  it("runs shouldRunInterfacePass for initial and UI-touching changes, skipping backend-only and template builds", async () => {
+    const { config, dataDir } = setup();
+    const activities = createActivities(deps, { ...config, designTeam: true });
+    const env = new MockActivityEnvironment();
+
+    const initial = await newBuild("initial");
+    await env.run(activities.prepareWorkspace, initial.build.id);
+    const initialBase = git(
+      join(dataDir, "projects", initial.project.slug),
+      "rev-parse",
+      "HEAD"
+    ).trim();
+    expect(
+      await env.run(activities.shouldRunInterfacePass, {
+        buildId: initial.build.id,
+        base: initialBase,
+      })
+    ).toBe(true);
+
+    const change = await newBuild("change");
+    await env.run(activities.prepareWorkspace, change.build.id);
+    const workspace = join(dataDir, "projects", change.project.slug);
+    const changeBase = git(workspace, "rev-parse", "HEAD").trim();
+    mkdirSync(join(workspace, "backend"), { recursive: true });
+    writeFileSync(join(workspace, "backend", "orders.ts"), "export const orders = [];\n");
+    expect(
+      await env.run(activities.shouldRunInterfacePass, {
+        buildId: change.build.id,
+        base: changeBase,
+      })
+    ).toBe(false);
+    expect(await messages(change.build.id)).toContain(
+      "This change does not touch the interface, so the interface pass is skipped"
+    );
+
+    writeFileSync(join(workspace, "frontend", "Orders.tsx"), "export const Orders = 1;\n");
+    expect(
+      await env.run(activities.shouldRunInterfacePass, {
+        buildId: change.build.id,
+        base: changeBase,
+      })
+    ).toBe(true);
+
+    const templateBuild = await newBuild("template");
+    await env.run(activities.prepareWorkspace, templateBuild.build.id);
+    const templateBase = git(
+      join(dataDir, "projects", templateBuild.project.slug),
+      "rev-parse",
+      "HEAD"
+    ).trim();
+    expect(
+      await env.run(activities.shouldRunInterfacePass, {
+        buildId: templateBuild.build.id,
+        base: templateBase,
+      })
+    ).toBe(false);
   });
 });
 

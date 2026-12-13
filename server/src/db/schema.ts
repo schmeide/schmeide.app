@@ -285,6 +285,7 @@ export const agentRunKind = pgEnum("agent_run_kind", [
   "review",
   "acceptance",
   "ask",
+  "interface",
 ]);
 
 // A plain-language account of a build, written as it runs from its events (services/summaries.ts).

@@ -6,6 +6,7 @@ import {
   briefPrompt,
   designBrief,
   designPointSchema,
+  interfaceBriefPrompt,
   leadPrompt,
   parseLead,
   stylesheetTokens,
@@ -261,6 +262,20 @@ describe("briefPrompt", () => {
 
     expect(prompt).toContain("Ledger");
     expect(prompt).toContain(stylesheetTokens(legacyRow.tokens));
+  });
+});
+
+describe("interfaceBriefPrompt", () => {
+  it("provides the look, tokens, shared pieces, and screen layouts for the interface pass", () => {
+    const brief = designBrief(LEAD, []);
+    const prompt = interfaceBriefPrompt(brief);
+    const look = briefIdentity(brief);
+
+    expect(prompt).toContain(look.name);
+    expect(prompt).toContain(LEAD.reason);
+    expect(prompt).toContain(stylesheetTokens(brief.tokens));
+    expect(prompt).toContain(look.pieces.table);
+    expect(prompt).toContain("Orders: A table of open orders");
   });
 });
 

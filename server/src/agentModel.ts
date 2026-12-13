@@ -9,6 +9,7 @@ export const ROUTED_KINDS = [
   "spec",
   "initial",
   "change",
+  "interface",
   "design",
   "review",
   "acceptance",
@@ -19,9 +20,10 @@ export type RoutedKind = (typeof ROUTED_KINDS)[number];
 export const FALLBACK_MODEL_ENV = "SCHMEIDE_AGENT_MODEL";
 export const DEFAULT_MODEL = "opus";
 
-// Kinds that start on their own model rather than the fallback: the design team's runs, the
-// acceptance checks, and "ask about your app" answer or judge rather than build (#159, #354, #339).
+// Kinds that start on their own model rather than the fallback: the interface polish pass, the
+// design team's runs, the acceptance checks, and "ask about your app" (#159, #339, #344, #354).
 const KIND_DEFAULTS: Readonly<Partial<Record<RoutedKind, string>>> = {
+  interface: "sonnet",
   design: "sonnet",
   review: "sonnet",
   acceptance: "sonnet",

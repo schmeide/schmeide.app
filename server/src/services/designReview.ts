@@ -33,12 +33,14 @@ export type ScreenCapture = (input: {
 
 export const noBrowser: ScreenCapture = async () => [];
 
-// A change touches the interface when it changes anything under frontend/ other than its tests.
-// Mechanical, so a change to data or the server is never reviewed for its looks.
+// A change touches the interface when it changes anything under frontend/ other than its tests or
+// built output. Mechanical, so a change to data or the server is never reviewed for its looks.
 export const touchesInterface = (paths: readonly string[]): boolean =>
   paths.some(
     (path) =>
-      path.startsWith("frontend/") && !/(?:^|\/)__tests__\/|\.test\.[cm]?[jt]sx?$/.test(path)
+      path.startsWith("frontend/") &&
+      !path.startsWith("frontend/dist/") &&
+      !/(?:^|\/)__tests__\/|\.test\.[cm]?[jt]sx?$/.test(path)
   );
 
 export const SEVERITIES = ["serious", "minor"] as const;
