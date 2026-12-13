@@ -33,6 +33,10 @@ function AppCard({ project }: { readonly project: ListedProject }) {
     project.lastChangeRequest ??
     (lastChangeAt ? copy.project.history.firstBuild : copy.list.noChangesYet);
   const monthCost = project.monthCostUsd ?? 0;
+  const activeMovingOver =
+    project.movingOver && !project.movingOver.dismissed && project.movingOver.status !== "all_done"
+      ? project.movingOver
+      : null;
 
   return (
     <article className={styles.card}>
@@ -52,6 +56,17 @@ function AppCard({ project }: { readonly project: ListedProject }) {
           <div className={styles.detailRow}>
             <dt>{copy.list.addressLabel}</dt>
             <dd className={styles.address}>{displayAddress(project.previewUrl)}</dd>
+          </div>
+        )}
+        {activeMovingOver && (
+          <div className={styles.detailRow}>
+            <dt>{copy.list.movingOverLabel}</dt>
+            <dd className={styles.movingOver}>
+              {copy.list.movingOverProgress(
+                activeMovingOver.completedCount,
+                activeMovingOver.totalCount
+              )}
+            </dd>
           </div>
         )}
         <div className={styles.detailRow}>

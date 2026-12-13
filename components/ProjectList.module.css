@@ -242,6 +242,12 @@
   font-size: var(--text-small);
 }
 
+.movingOver {
+  font-size: var(--text-small);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 .lastChange {
   display: grid;
   gap: var(--space-xs);

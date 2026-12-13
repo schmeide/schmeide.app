@@ -68,24 +68,6 @@
   composes: primaryLink from "./SignInPage.module.css";
 }
 
-.nextSteps {
-  margin: var(--space-m) 0;
-  padding: var(--space-m);
-  background: var(--color-inset);
-  border-radius: var(--radius-input);
-}
-
-.nextSteps h3 {
-  margin: 0 0 var(--space-s);
-}
-
-.nextStepsList {
-  display: grid;
-  gap: var(--space-s);
-  margin: 0;
-  padding-left: var(--space-m);
-}
-
 .failure {
   padding: var(--space-m);
   background: var(--color-danger-bg);

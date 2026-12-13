@@ -21,6 +21,9 @@ import type {
   LeftOutVersion,
   ListedProject,
   Member,
+  MovingOverState,
+  MovingOverStepId,
+  MovingOverStepStatus,
   OrphanListData,
   PlanItem,
   PlannedFeature,
@@ -141,6 +144,13 @@ const defaultSupportHandlers: Handlers = {
     skipped: 0,
     projectIds: [],
   }),
+  "projects.movingOver": () => aMovingOverState(),
+  "projects.setMovingOverStep": () => aMovingOverState(),
+  "projects.setMovingOverDismissed": (input) =>
+    aMovingOverState({
+      dismissed: Boolean(input.dismissed),
+      status: input.dismissed ? "dismissed" : "just_built",
+    }),
 };
 
 export const defaultEmailPreferences = (
@@ -229,8 +239,56 @@ export const aListedProject = (overrides: Partial<ListedProject> = {}): ListedPr
   lastChangeRequest: null,
   lastChangeAt: null,
   monthCostUsd: 0,
+  movingOver: null,
   ...overrides,
 });
+
+const ALL_MOVING_OVER_STEPS: readonly MovingOverStepId[] = [
+  "try_app",
+  "import_data",
+  "choose_users",
+  "run_alongside",
+  "switch_over",
+  "connect_domain",
+];
+
+const IDEA_MOVING_OVER_STEPS: readonly MovingOverStepId[] = [
+  "try_app",
+  "choose_users",
+  "connect_domain",
+];
+
+export const aMovingOverState = (overrides: Partial<MovingOverState> = {}): MovingOverState => {
+  const replaces = overrides.replaces ?? [];
+  const applicableSteps =
+    overrides.applicableSteps ??
+    (replaces.length > 0 ? ALL_MOVING_OVER_STEPS : IDEA_MOVING_OVER_STEPS);
+  const steps =
+    overrides.steps ?? applicableSteps.map((id) => ({ id, status: "pending" as const }));
+  const completedCount =
+    overrides.completedCount ??
+    steps.filter((step) => step.status === "done" || step.status === "skipped").length;
+  const totalCount = overrides.totalCount ?? steps.length;
+  const dismissed = overrides.dismissed ?? false;
+  const status =
+    overrides.status ??
+    (dismissed
+      ? "dismissed"
+      : totalCount > 0 && completedCount === totalCount
+        ? "all_done"
+        : completedCount > 0
+          ? "part_done"
+          : "just_built");
+  return {
+    applicableSteps,
+    replaces,
+    steps,
+    completedCount,
+    totalCount,
+    status,
+    dismissed,
+  };
+};
 
 export const aSummary = (id: number, text: string, final = false): BuildSummary => ({
   id,
@@ -466,84 +524,112 @@ export const projectServer = (state: {
   templateUpdateAvailable?: boolean;
   supportNotice?: SupportNotice;
   ask?: Partial<AskList>;
-}): Handlers => ({
-  "support.notice": () => state.supportNotice ?? null,
-  "support.sendHelp": () => ({ id: 1, createdAt: at }),
-  "support.recordUnbuildable": () => ({ id: 1, createdAt: at }),
-  "readBack.get": () => state.readBack ?? aReadBack(),
-  "design.get": () => state.design ?? { enabled: false, current: null, styles: [] },
-  "interview.get": () => state.interview ?? anInterview(),
-  "projects.list": () => [aListedProject(state.project)],
-  "business.get": () => aBusiness(),
-  "projects.get": () => ({
-    project: state.project,
-    latestBuild: state.latestBuild ?? null,
-    queued: state.queued ?? [],
-    changes: state.changes ?? [],
-    hasIcon: state.hasIcon ?? false,
-    hasBeenLive: state.hasBeenLive ?? false,
-    unreleased: state.unreleased ?? 0,
-    latestBuildBy: state.latestBuildBy ?? null,
-    latestBuildCostUsd: state.latestBuildCostUsd ?? 0,
-    usage: state.usage ?? noUsage,
-    time: state.time ?? noTime,
-    liveVersion: state.liveVersion ?? null,
-    workingVersion: state.workingVersion ?? null,
-    leftOut: state.leftOut ?? [],
-    specSections: state.specSections ?? state.project.specSections ?? null,
-    specError: state.project.specError,
-    estimate: state.estimate ?? null,
-    latestTemplateSha: state.latestTemplateSha ?? null,
-    templateUpdateAvailable: state.templateUpdateAvailable ?? false,
-  }),
-  "projects.updateTemplate": () => ({
-    project: state.project,
-    build: aBuild({
-      id: 99,
-      projectId: state.project.id,
-      kind: "template",
-      request: "Update to the latest app template",
-      status: "running",
-      templateSha: state.latestTemplateSha ?? null,
+  movingOver?: MovingOverState;
+}): Handlers => {
+  let movingOverState: MovingOverState = state.movingOver ?? aMovingOverState();
+  return {
+    "support.notice": () => state.supportNotice ?? null,
+    "support.sendHelp": () => ({ id: 1, createdAt: at }),
+    "support.recordUnbuildable": () => ({ id: 1, createdAt: at }),
+    "readBack.get": () => state.readBack ?? aReadBack(),
+    "design.get": () => state.design ?? { enabled: false, current: null, styles: [] },
+    "interview.get": () => state.interview ?? anInterview(),
+    "projects.list": () => [aListedProject(state.project)],
+    "business.get": () => aBusiness(),
+    "projects.get": () => ({
+      project: state.project,
+      latestBuild: state.latestBuild ?? null,
+      queued: state.queued ?? [],
+      changes: state.changes ?? [],
+      hasIcon: state.hasIcon ?? false,
+      hasBeenLive: state.hasBeenLive ?? false,
+      unreleased: state.unreleased ?? 0,
+      latestBuildBy: state.latestBuildBy ?? null,
+      latestBuildCostUsd: state.latestBuildCostUsd ?? 0,
+      usage: state.usage ?? noUsage,
+      time: state.time ?? noTime,
+      liveVersion: state.liveVersion ?? null,
+      workingVersion: state.workingVersion ?? null,
+      leftOut: state.leftOut ?? [],
+      specSections: state.specSections ?? state.project.specSections ?? null,
+      specError: state.project.specError,
+      estimate: state.estimate ?? null,
+      latestTemplateSha: state.latestTemplateSha ?? null,
+      templateUpdateAvailable: state.templateUpdateAvailable ?? false,
     }),
-  }),
-  "projects.estimateChange": () =>
-    state.estimate ?? {
-      minutesLow: 1,
-      minutesHigh: 3,
-      costLowUsd: 0.15,
-      costHighUsd: 0.55,
-      sampleSize: 0,
-      basis: "baseline" as const,
+    "projects.updateTemplate": () => ({
+      project: state.project,
+      build: aBuild({
+        id: 99,
+        projectId: state.project.id,
+        kind: "template",
+        request: "Update to the latest app template",
+        status: "running",
+        templateSha: state.latestTemplateSha ?? null,
+      }),
+    }),
+    "projects.estimateChange": () =>
+      state.estimate ?? {
+        minutesLow: 1,
+        minutesHigh: 3,
+        costLowUsd: 0.15,
+        costHighUsd: 0.55,
+        sampleSize: 0,
+        basis: "baseline" as const,
+      },
+    "builds.events": (input) =>
+      (state.events ?? []).filter((event) => event.id > Number(input.afterId)),
+    "builds.summaries": () => state.summaries ?? [],
+    "projects.checks": () => state.checks ?? [],
+    "projects.acceptance": () => state.staging ?? { buildId: null, features: [] },
+    "builds.acceptance": (input) => state.results?.[Number(input.buildId)] ?? [],
+    "builds.list": () => ({
+      builds: (state.history ?? []).map((build) => ({
+        parentVersion: null,
+        movedTo: null,
+        by: null,
+        ...build,
+        costUsd: 0,
+        charged: build.charged ?? null,
+        chargedUsd: build.chargedUsd ?? null,
+        runningCostUsd: 0,
+      })),
+      nextCursor: null,
+    }),
+    "builds.picture": (input) => state.pictures?.[Number(input.buildId)] ?? null,
+    "ask.list": () => ({
+      questions: [],
+      examples: [],
+      dailyLimit: 50,
+      usedToday: 0,
+      ...state.ask,
+    }),
+    "projects.movingOver": () => movingOverState,
+    "projects.setMovingOverStep": (input) => {
+      const stepId = input.step as MovingOverStepId;
+      const nextStatus = input.status as MovingOverStepStatus;
+      const steps = movingOverState.steps.map((step) =>
+        step.id === stepId ? { ...step, status: nextStatus } : step
+      );
+      movingOverState = aMovingOverState({
+        replaces: movingOverState.replaces,
+        applicableSteps: movingOverState.applicableSteps,
+        steps,
+        dismissed: movingOverState.dismissed,
+      });
+      return movingOverState;
     },
-  "builds.events": (input) =>
-    (state.events ?? []).filter((event) => event.id > Number(input.afterId)),
-  "builds.summaries": () => state.summaries ?? [],
-  "projects.checks": () => state.checks ?? [],
-  "projects.acceptance": () => state.staging ?? { buildId: null, features: [] },
-  "builds.acceptance": (input) => state.results?.[Number(input.buildId)] ?? [],
-  "builds.list": () => ({
-    builds: (state.history ?? []).map((build) => ({
-      parentVersion: null,
-      movedTo: null,
-      by: null,
-      ...build,
-      costUsd: 0,
-      charged: build.charged ?? null,
-      chargedUsd: build.chargedUsd ?? null,
-      runningCostUsd: 0,
-    })),
-    nextCursor: null,
-  }),
-  "builds.picture": (input) => state.pictures?.[Number(input.buildId)] ?? null,
-  "ask.list": () => ({
-    questions: [],
-    examples: [],
-    dailyLimit: 50,
-    usedToday: 0,
-    ...state.ask,
-  }),
-});
+    "projects.setMovingOverDismissed": (input) => {
+      movingOverState = aMovingOverState({
+        replaces: movingOverState.replaces,
+        applicableSteps: movingOverState.applicableSteps,
+        steps: movingOverState.steps,
+        dismissed: Boolean(input.dismissed),
+      });
+      return movingOverState;
+    },
+  };
+};
 
 // The server's side of sign-in: `session.get` answers whoever `state.session` says, and the
 // /api/auth routes (called with fetch) change it. Returns the handlers and the fetch calls made.

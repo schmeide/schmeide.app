@@ -809,6 +809,8 @@ export const copy = {
     lastChangeLabel: "Last change",
     noChangesYet: "No changes yet.",
     monthCostLabel: "This month",
+    movingOverLabel: "Moving over",
+    movingOverProgress: (done: number, total: number) => `${done} of ${total} done`,
     monthTotal: {
       label: "This month's total",
       breakdown: (building: string, hosting: string) => `${building} building, ${hosting} hosting`,
@@ -1311,22 +1313,68 @@ export const copy = {
       `Usually about 10 minutes. Started ${ago ?? "less than a minute ago"}.`,
     canLeave: "You can close this page. We'll email you when your app is ready.",
     openApp: "Open your app",
-    nextSteps: {
-      title: "Next steps",
-      items: [
-        {
-          route: "projectSettings",
-          label: "Customize your app's name, look, and address",
+    movingOver: {
+      title: "Moving over",
+      intro: "Follow these steps in order to start using your new app without losing anything.",
+      progress: (done: number, total: number) => `${done} of ${total} done`,
+      allDoneNote: "You have worked through every step. Dismiss this list whenever you are ready.",
+      reviewSteps: "Review steps",
+      dismiss: "Dismiss checklist",
+      dismissing: "Hiding…",
+      restoreTitle: "Moving over checklist",
+      restoreIntro:
+        "You dismissed the moving-over checklist from your app's home. Bring it back anytime if you want to check off or revisit a step.",
+      restoreButton: "Bring back the moving-over checklist",
+      restoring: "Restoring…",
+      status: {
+        pending: "To do",
+        done: "Done",
+        skipped: "Skipped",
+      },
+      actions: {
+        markDone: "Mark done",
+        skip: "Skip",
+        undo: "Undo",
+        justMe: "Just me",
+        openSettingsAddress: "Open address settings",
+        openSettingsCopies: "Open copies and backups",
+        openBusinessTeam: "Invite people in Business",
+        askForImportHelp: "Ask for help moving your information",
+      },
+      importHelpSubject: (name?: string) =>
+        name ? `Help moving information into ${name}` : "Help moving my information",
+      steps: {
+        try_app: {
+          title: "Try your app",
+          note: "Open your app and click through the main screens to check that everything feels right.",
         },
-        {
-          route: "projectVersions",
-          label: "See your app's versions",
+        import_data: {
+          title: "Bring your information in",
+          note: "Export your existing records into a file so you can move them into your new app.",
+          exportTitle: "How to get a file out of your current tool",
+          exportSteps: [
+            "Sign in to the product you use today and open its Settings, Account, or Data menu.",
+            "Look for Export or Download data and choose CSV or a spreadsheet file.",
+            "Save the file to your computer, then bring it into your app or ask us to help move it over.",
+          ],
         },
-        {
-          route: "project",
-          label: "Request changes on your app's home",
+        choose_users: {
+          title: "Choose who can use it",
+          note: "Confirm if this app is just for you, or invite people from your business to help run it.",
         },
-      ],
+        run_alongside: {
+          title: "Use it alongside the old way",
+          note: "Run both your new app and the old way for a week or two and compare the results before letting the old one go.",
+        },
+        switch_over: {
+          title: "Switch over",
+          note: "Pick a day to switch, tell the people who use it, and bring in the latest information.",
+        },
+        connect_domain: {
+          title: "Put it on your own address",
+          note: "Check your app's live address and see how to put it on your own web address in Settings.",
+        },
+      },
     },
     buildCost: {
       running: (cost: string) => `Cost so far: ${cost}`,

@@ -35,6 +35,7 @@ import {
   projectAcceptance,
   projectDesigns,
   projectIcons,
+  projectMovingOver,
   projectQuestions,
   projects,
   usage,
@@ -70,6 +71,7 @@ import {
   projectMonthCosts,
   runningBuildCost,
 } from "./metering.ts";
+import { listMovingOverSummaries, type MovingOverSummary } from "./movingOver.ts";
 import { copyOf } from "./resources.ts";
 import { parseSpecSections, type SpecSections } from "./spec.ts";
 import { isTemplateBehind, isValidSha } from "./templateUpdate.ts";
@@ -241,6 +243,8 @@ export type ListedProject = Project & {
   readonly lastChangeAt: Date | null;
   // This UTC month's customer cost for this app: building spend plus hosting when live.
   readonly monthCostUsd: number;
+  // Moving-over checklist summary for built apps (#73); null until the first build finishes.
+  readonly movingOver: MovingOverSummary | null;
 };
 
 export const listProjects = async (db: Db, tenantId: number): Promise<readonly ListedProject[]> => {
@@ -281,11 +285,23 @@ export const listProjects = async (db: Db, tenantId: number): Promise<readonly L
     .where(eq(projects.tenantId, tenantId))
     .orderBy(desc(projects.id));
   if (rows.length === 0) return [];
-  const monthCosts = await projectMonthCosts(
-    db,
-    tenantId,
-    rows.map(({ project }) => project)
-  );
+  const listed = rows.map(({ project }) => project);
+  const projectIds = listed.map(({ id }) => id);
+  const [monthCosts, passedRows] = await Promise.all([
+    projectMonthCosts(db, tenantId, listed),
+    db
+      .selectDistinct({ projectId: builds.projectId })
+      .from(builds)
+      .where(and(inArray(builds.projectId, projectIds), eq(builds.status, "passed"))),
+  ]);
+  const passedIds = new Set(passedRows.map((row) => row.projectId));
+  const builtIds = listed
+    .filter(
+      (project) =>
+        passedIds.has(project.id) || project.status === "live" || project.status === "stopped"
+    )
+    .map(({ id }) => id);
+  const movingOverByProject = await listMovingOverSummaries(db, builtIds);
   return rows.map(
     ({
       project,
@@ -301,6 +317,7 @@ export const listProjects = async (db: Db, tenantId: number): Promise<readonly L
         lastChangeKind === null || lastChangeKind === "initial" ? null : lastChangeRequest,
       lastChangeAt: lastChangeFinishedAt ?? lastChangeStartedAt ?? null,
       monthCostUsd: monthCosts.get(project.id) ?? 0,
+      movingOver: movingOverByProject.get(project.id) ?? null,
     })
   );
 };
@@ -1421,6 +1438,7 @@ export const deleteProjectRows = (db: Db, id: number): Promise<void> =>
     await tx.delete(projectIcons).where(eq(projectIcons.projectId, id));
     await tx.delete(projectDesigns).where(eq(projectDesigns.projectId, id));
     await tx.delete(projectAcceptance).where(eq(projectAcceptance.projectId, id));
+    await tx.delete(projectMovingOver).where(eq(projectMovingOver.projectId, id));
     await tx.delete(projectQuestions).where(eq(projectQuestions.projectId, id));
     await tx.delete(planItems).where(eq(planItems.projectId, id));
     await tx.delete(interviewQuestions).where(eq(interviewQuestions.projectId, id));

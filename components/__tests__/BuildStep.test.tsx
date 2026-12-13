@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 
 import { copy } from "../../data/copy";
 import { BuildStep } from "../BuildStep";
-import { aBuild, anEvent, renderWithApi } from "./fakeApi";
+import { aBuild, aMovingOverState, anEvent, renderWithApi } from "./fakeApi";
 
 const CLIENT = 100;
 const SCROLLED_PAST_POLL = { timeout: 5000 };
@@ -186,7 +186,7 @@ describe("BuildStep for a first build", () => {
     expect(screen.getByText(copy.project.firstBuildTime(null))).toBeInTheDocument();
   });
 
-  it("offers one way on once it finished: opening the app, followed by next steps and final cost", () => {
+  it("offers opening the app and the moving-over checklist once the first build finishes", async () => {
     renderWithApi(
       <BuildStep
         build={aBuild({
@@ -210,22 +210,18 @@ describe("BuildStep for a first build", () => {
       {
         "builds.events": () => [anEvent(1, "deploy", "Published")],
         "builds.summaries": () => [],
+        "projects.movingOver": () => aMovingOverState({ replaces: ["A spreadsheet"] }),
       }
     );
 
     expect(screen.getByText(copy.project.buildStatus.passed)).toBeInTheDocument();
     expect(screen.getByText("Cost: $0.85 (estimate: about $0.40 to $1.20)")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: OPEN_APP })).toHaveAttribute(
+    expect(screen.getAllByRole("link", { name: OPEN_APP })[0]).toHaveAttribute(
       "href",
       "https://app.example"
     );
-    const nextSteps = screen.getByRole("list", { name: "Next steps" });
-    const links = within(nextSteps).getAllByRole("link");
-    expect(links.map((link) => link.getAttribute("href"))).toEqual([
-      "/projects/7/settings",
-      "/projects/7/versions",
-      "/projects/7",
-    ]);
+    const checklist = await screen.findByRole("region", { name: copy.project.movingOver.title });
+    expect(within(checklist).getByText(copy.project.movingOver.progress(0, 6))).toBeVisible();
     expect(screen.queryByRole("list", { name: copy.project.phasesLabel })).toBeNull();
     expect(screen.queryByText(copy.project.canLeave)).toBeNull();
   });

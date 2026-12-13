@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { copy } from "../data/copy";
@@ -12,10 +12,11 @@ import {
 } from "../trpc";
 import { formatCostRange } from "../utils/estimate";
 import { ageOf } from "../utils/reviewAge";
-import { helpPath, pathTo } from "../utils/routes";
+import { helpPath } from "../utils/routes";
 import { formatCost, formatDuration } from "../utils/usage";
 import { ErrorNote } from "./ErrorNote";
 import { Link } from "./Link";
+import { MovingOverChecklist } from "./MovingOverChecklist";
 import { useNow } from "./useNow";
 
 import stepStyles from "./Step.module.css";
@@ -162,6 +163,9 @@ type Props = {
   readonly onRetry?: () => void;
   readonly retrying?: boolean;
   readonly retryError?: { readonly message: string } | null;
+  // Whether to show the embedded moving-over checklist after a passed first build (#73).
+  // False inside ProjectWorkspace, which renders the checklist at the top of the workspace.
+  readonly showMovingOver?: boolean;
 };
 
 // `title` differs by place: a numbered setup step, or the latest change of a running app.
@@ -175,7 +179,10 @@ export function BuildStep({
   onRetry,
   retrying = false,
   retryError = null,
+  showMovingOver = true,
 }: Props) {
+  const trpc = useTRPC();
+  const queryClient = useQueryClient();
   const events = useBuildEvents(build);
   const summaries = useBuildSummaries(build);
   const running = build.status === "running";
@@ -183,9 +190,20 @@ export function BuildStep({
   const log = useRef<HTMLDivElement>(null);
   const last = events.at(-1);
   const logId = useId();
-  const nextStepsId = useId();
   // Kept here, so it stays as the person left it while polling re-renders the step.
   const [showLog, setShowLog] = useState(false);
+
+  const markTried = useMutation(
+    trpc.projects.setMovingOverStep.mutationOptions({
+      onSuccess: (next) => {
+        queryClient.setQueryData(
+          trpc.projects.movingOver.queryOptions({ id: build.projectId }).queryKey,
+          next
+        );
+        void queryClient.invalidateQueries({ queryKey: trpc.projects.list.queryKey() });
+      },
+    })
+  );
 
   // How many lines the log held when the reader scrolled up from the bottom; null while following.
   const [pinnedAt, setPinnedAt] = useState<number | null>(null);
@@ -263,21 +281,27 @@ export function BuildStep({
         <>
           {appUrl && (
             <p>
-              <a href={appUrl} target="_blank" rel="noreferrer" className={styles.openApp}>
+              <a
+                href={appUrl}
+                target="_blank"
+                rel="noreferrer"
+                className={styles.openApp}
+                onClick={() =>
+                  markTried.mutate({ id: build.projectId, step: "try_app", status: "done" })
+                }
+              >
                 {copy.project.openApp} {copy.project.opensInNewTab}
               </a>
             </p>
           )}
-          <div className={styles.nextSteps}>
-            <h3 id={nextStepsId}>{copy.project.nextSteps.title}</h3>
-            <ul aria-labelledby={nextStepsId} className={styles.nextStepsList}>
-              {copy.project.nextSteps.items.map((item) => (
-                <li key={item.route}>
-                  <Link to={pathTo(item.route, { id: build.projectId })}>{item.label}</Link>
-                </li>
-              ))}
-            </ul>
-          </div>
+          {showMovingOver && (
+            <MovingOverChecklist
+              projectId={build.projectId}
+              appUrl={appUrl}
+              appName={appName}
+              embedded
+            />
+          )}
         </>
       )}
 
