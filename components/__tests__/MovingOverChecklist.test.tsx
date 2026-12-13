@@ -90,6 +90,13 @@ describe("MovingOverChecklist", () => {
     ).toBeVisible();
     expect(within(section).getByText(copy.project.movingOver.steps.switch_over.note)).toBeVisible();
 
+    // Link to Settings #access for choosing who can use the app.
+    expect(
+      within(section).getByRole("link", {
+        name: copy.project.movingOver.actions.openSettingsAccess,
+      })
+    ).toHaveAttribute("href", "/projects/7/settings#access");
+
     // Link to Settings #address for connecting a domain.
     expect(
       within(section).getByRole("link", {
