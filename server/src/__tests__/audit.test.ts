@@ -45,6 +45,7 @@ const deps: AppContext = {
   resources: {} as never,
   auth: testAuth(db),
   providers: [],
+  latestTemplateSha: async () => "a".repeat(40),
 };
 const app = buildApp(deps);
 afterAll(() => app.close());
@@ -93,6 +94,7 @@ const walkInputs = async (): Promise<Readonly<Record<string, unknown>>> => {
     "admin.support.setNotice": { message: "Builds are slower than usual right now." },
     "admin.orphans.setDeleteEnabled": { kind: "kube_app", enabled: true },
     "admin.orphans.scan": undefined,
+    "admin.templates.upgradeAll": undefined,
   };
 };
 

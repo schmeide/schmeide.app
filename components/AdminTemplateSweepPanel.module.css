@@ -1,0 +1,64 @@
+/* Template updates sweep panel on the admin hosted apps page (#206). */
+.panel {
+  margin-top: var(--space-l);
+  padding: var(--space-m);
+  background: var(--color-surface);
+  border-radius: var(--radius-card);
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-m);
+}
+
+.header h2 {
+  margin: 0;
+}
+
+.summary {
+  margin: var(--space-xs) 0 0;
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-s) var(--space-m);
+}
+
+.feedback {
+  margin: var(--space-s) 0 0;
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+
+.sha {
+  font-family: var(--font-mono);
+  font-size: var(--text-label);
+}
+
+.badge {
+  display: inline-block;
+  padding: var(--space-xs) var(--space-s);
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+  border-radius: var(--radius-badge);
+  font-size: var(--text-label);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.muted {
+  color: var(--color-muted);
+}
+
+.failed {
+  display: block;
+  margin-top: var(--space-xs);
+  color: var(--color-danger);
+}

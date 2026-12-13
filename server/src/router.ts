@@ -182,6 +182,7 @@ import {
 } from "./services/members.ts";
 import { siteSchema } from "./services/site.ts";
 import { getDesign, pickLook, pickLookSchema } from "./services/designs.ts";
+import { listProjectsBehindTemplate, upgradeAllBehindTemplate } from "./services/templateSweep.ts";
 import { readWebsite, type WebsiteDeps } from "./services/website.ts";
 import {
   approveSpec,
@@ -622,6 +623,29 @@ export const appRouter = t.router({
       resources: admin
         .input(projectIdsSchema)
         .query(({ ctx, input }) => hostedResources(ctx, input.ids)),
+    }),
+    // Apps behind schmeide/template, and sweeping upgrades across them (#206).
+    templates: t.router({
+      behind: admin.query(async ({ ctx }) => {
+        const latestTemplateSha = ctx.latestTemplateSha
+          ? await ctx.latestTemplateSha().catch(() => null)
+          : null;
+        return listProjectsBehindTemplate(ctx.db, latestTemplateSha);
+      }),
+      upgradeAll: adminMutation("templates.upgradeAll").mutation(async ({ ctx }) => {
+        if (ctx.buildsOff) throw new ConflictError(BUILDS_OFF);
+        const latestTemplateSha = ctx.latestTemplateSha
+          ? await ctx.latestTemplateSha().catch(() => null)
+          : null;
+        const result = await upgradeAllBehindTemplate(ctx, {
+          latestSha: latestTemplateSha,
+          actorUserId: ctx.person.id,
+        });
+        ctx.audit({
+          detail: `sha=${result.latestTemplateSha.slice(0, 7)} queued=${result.queued} skipped=${result.skipped}`,
+        });
+        return result;
+      }),
     }),
     // Tokens and cost per business, project, model, and kind of run; see services/usageSummary.ts.
     usage: t.router({
