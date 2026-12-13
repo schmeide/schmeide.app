@@ -19,6 +19,15 @@ import {
   projectIdSchema,
 } from "../db/schema.ts";
 import { NotFoundError } from "./errors.ts";
+import {
+  SCHMEIDE_OWN_KINDS,
+  customerPriceFor,
+  customerUsage,
+  liveCustomerCost,
+  roundUsd,
+} from "./metering.ts";
+
+export { customerUsage };
 
 const EVENTS_PAGE = 500;
 
@@ -76,6 +85,9 @@ export type ListedBuild = Pick<
   "id" | "kind" | "request" | "status" | "error" | "startedAt" | "finishedAt"
 > & {
   readonly costUsd: number;
+  readonly charged: boolean | null;
+  readonly chargedUsd: number | null;
+  readonly runningCostUsd: number;
   readonly version: number | null;
   // The version whose commit this build was built on (#231); null for the first version or releases.
   readonly parentVersion: number | null;
@@ -102,7 +114,9 @@ export const listBuilds = async (
       error: builds.error,
       startedAt: builds.startedAt,
       finishedAt: builds.finishedAt,
-      costUsd: sql<number>`coalesce(sum(${usage.costUsd}), 0)`.mapWith(Number),
+      costUsd: sql<number>`coalesce(sum(${usage.costUsd}::numeric), 0)`.mapWith(Number),
+      charged: builds.charged,
+      chargedUsd: builds.chargedUsd,
       version: builds.version,
       parentVersion: sql<
         number | null
@@ -125,11 +139,31 @@ export const listBuilds = async (
     .groupBy(builds.id, users.name)
     .orderBy(desc(builds.id))
     .limit(limit + 1);
-  const page = rows.slice(0, limit);
+  const page: readonly ListedBuild[] = rows.slice(0, limit).map((row) => {
+    if (row.status === "running") {
+      return {
+        ...row,
+        charged: null,
+        chargedUsd: null,
+        runningCostUsd: liveCustomerCost(row.costUsd),
+      };
+    }
+    const resolved =
+      row.charged !== null && row.chargedUsd !== null
+        ? { charged: row.charged, chargedUsd: roundUsd(row.chargedUsd) }
+        : customerPriceFor(row.costUsd, row.status);
+    return {
+      ...row,
+      charged: resolved.charged,
+      chargedUsd: resolved.chargedUsd,
+      runningCostUsd: 0,
+    };
+  });
   return { builds: page, nextCursor: rows.length > limit ? (page.at(-1)?.id ?? null) : null };
 };
 
 // `canceled` records that the person stopped the build. It stores no error: nothing went wrong.
+// Freezes `charged` and `chargedUsd` once so later pricing changes never rewrite history (#83).
 export const finishBuild = async (
   db: Db,
   buildId: number,
@@ -137,12 +171,22 @@ export const finishBuild = async (
   outcome: "failed" | "canceled" = "failed"
 ): Promise<Build> => {
   const canceled = outcome === "canceled";
+  const status: Build["status"] = canceled ? "canceled" : error ? "failed" : "passed";
+  const [usageRow] = await db
+    .select({
+      rawCostUsd: sql<number>`coalesce(sum(${usage.costUsd}::numeric), 0)`.mapWith(Number),
+    })
+    .from(usage)
+    .where(and(eq(usage.buildId, buildId), customerUsage));
+  const price = customerPriceFor(usageRow?.rawCostUsd ?? 0, status);
   const [build] = await db
     .update(builds)
     .set({
-      status: canceled ? "canceled" : error ? "failed" : "passed",
+      status,
       error: canceled ? null : (error ?? null),
       finishedAt: new Date(),
+      charged: sql`coalesce(${builds.charged}, ${price.charged})`,
+      chargedUsd: sql`coalesce(${builds.chargedUsd}, ${price.chargedUsd})`,
     })
     .where(eq(builds.id, buildId))
     .returning();
@@ -163,12 +207,6 @@ export const buildingTime = {
 };
 export const finishedBuild = isNotNull(builds.finishedAt);
 
-// `summary` (build updates) and `ask` ("Ask about your app", #339) are Schmeide's own costs:
-// they are left out of every sum the customer sees or is counted against (a project's usage and
-// time, a business's time), and kept in the admin area's tokens and cost, where each shows as its
-// own kind.
-const SCHMEIDE_OWN_KINDS: readonly RunKind[] = ["summary", "ask"];
-export const customerUsage = notInArray(usage.runKind, [...SCHMEIDE_OWN_KINDS]);
 export const builderRun = notInArray(agentRuns.runKind, [...SCHMEIDE_OWN_KINDS]);
 
 // Builder time is how long the model itself ran, over every recorded run but summaries.

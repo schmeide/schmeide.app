@@ -180,6 +180,14 @@ export const builds = pgTable(
     fromVersion: integer("from_version"),
     // Cost and time estimate computed when the build was created (#81), for comparing with actuals.
     estimate: jsonb("estimate").$type<BuildEstimate | null>(),
+    // Whether the customer is billed for this build, and the frozen customer price in US dollars
+    // (#83). Null while queued or running; set once when the build finishes so a later pricing
+    // change never rewrites history. Passed and canceled builds are charged; failed builds are not.
+    charged: boolean("charged"),
+    chargedUsd: doublePrecision("charged_usd"),
+    // Plain-language reason a queued change is waiting on the business's monthly spending limit
+    // (#83); cleared when the build starts.
+    limitReason: text("limit_reason"),
     byUserId: text("by_user_id").references(() => users.id, { onDelete: "set null" }),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
@@ -1186,3 +1194,36 @@ export const askQuestionSchema = z.object({
 });
 
 export type ProjectQuestion = typeof projectQuestions.$inferSelect;
+
+// Monthly building allowance, optional hard spending limit, confirmation threshold (#54), and
+// hosting rate per live app for a business (#83). Absent rows fall back to the defaults in
+// services/metering.ts.
+export const tenantSpending = pgTable("tenant_spending", {
+  tenantId: integer("tenant_id")
+    .primaryKey()
+    .references(() => tenants.id, { onDelete: "cascade" }),
+  allowanceUsd: doublePrecision("allowance_usd").notNull().default(25),
+  monthlyLimitUsd: doublePrecision("monthly_limit_usd"),
+  confirmAboveUsd: doublePrecision("confirm_above_usd"),
+  hostingUsdPerApp: doublePrecision("hosting_usd_per_app").notNull().default(5),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+});
+
+export const usageMonthSchema = z
+  .object({
+    month: z
+      .string()
+      .regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Month must be in YYYY-MM format")
+      .optional(),
+  })
+  .default({});
+
+export const setSpendingLimitsSchema = z.object({
+  monthlyLimitUsd: z.number().finite().min(0).max(1_000_000).nullable().optional(),
+  confirmAboveUsd: z.number().finite().min(0).max(1_000_000).nullable().optional(),
+});
+
+export type TenantSpending = typeof tenantSpending.$inferSelect;

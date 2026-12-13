@@ -40,11 +40,13 @@ import {
   renameFileSchema,
   renameProjectSchema,
   setFeaturesSchema,
+  setSpendingLimitsSchema,
   setSupportNoticeSchema,
   signInMethodIdSchema,
   sessions,
   tenantIdSchema,
   unbuildableRequestSchema,
+  usageMonthSchema,
   usageQuerySchema,
   users,
 } from "./db/schema.ts";
@@ -131,6 +133,7 @@ import {
   writeClosure,
 } from "./services/review.ts";
 import { businessTime, usageSummary } from "./services/usageSummary.ts";
+import { getTenantUsageSummary, setTenantSpendingLimits } from "./services/metering.ts";
 import { deleteFile, listFiles, readFileIntoProposals, renameFile } from "./services/files.ts";
 import {
   addNote,
@@ -862,12 +865,19 @@ export const appRouter = t.router({
     delete: onProject(fileIdSchema).mutation(({ ctx, input }) => deleteFile(ctx, input)),
     read: onProject(fileIdSchema).mutation(({ ctx, input }) => readFileIntoProposals(ctx, input)),
   }),
-  // The caller's business's building and builder time for a period (all time when none is given),
-  // for the usage page.
+  // The caller's business's building and builder time for a period, plus monthly dollar usage,
+  // allowances, and owner-controlled spending limits (#83).
   usage: t.router({
     time: signedIn
       .input(periodSchema.default({}))
       .query(({ ctx, input }) => businessTime(ctx.db, ctx.tenantId, input)),
+    summary: signedIn
+      .input(usageMonthSchema)
+      .query(({ ctx, input }) => getTenantUsageSummary(ctx.db, ctx.tenantId, input.month)),
+    setLimits: ownerOnly
+      .use(refuseImpersonation)
+      .input(setSpendingLimitsSchema)
+      .mutation(({ ctx, input }) => setTenantSpendingLimits(ctx.db, ctx.tenantId, input)),
   }),
   builds: t.router({
     // A project's builds that have started, newest first, a page at a time, each with its cost.

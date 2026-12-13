@@ -64,6 +64,7 @@ import {
 import { assertActive, businessSuspended } from "./businesses.ts";
 import { BUILDS_OFF, ConflictError, NotFoundError } from "./errors.ts";
 import { estimateChangeRequest, estimateInitialBuild, type BuildEstimate } from "./estimate.ts";
+import { checkSpendingLimitForBuild, customerPriceFor, runningBuildCost } from "./metering.ts";
 import { copyOf } from "./resources.ts";
 import { parseSpecSections, type SpecSections } from "./spec.ts";
 import {
@@ -399,6 +400,8 @@ export const getProject = async (
   latestBuild: Build | null;
   // Who asked for the latest build, when a person did: a promote or a discard.
   latestBuildBy: string | null;
+  // Dollar cost of the latest build: live running cost while building, frozen chargedUsd once finished (#83).
+  latestBuildCostUsd: number;
   queued: readonly Build[];
   changes: readonly BuiltChange[];
   hasIcon: boolean;
@@ -487,10 +490,19 @@ export const getProject = async (
     project.status === "spec_ready"
       ? await estimateInitialBuild(db, project.spec, specSections)
       : null;
+  const latestBuildCostUsd = !latestBuild
+    ? 0
+    : latestBuild.status === "running"
+      ? await runningBuildCost(db, latestBuild.id)
+      : latestBuild.chargedUsd !== null
+        ? latestBuild.chargedUsd
+        : customerPriceFor(await runningBuildCost(db, latestBuild.id), latestBuild.status)
+            .chargedUsd;
   return {
     project,
     latestBuild: latestBuild ?? null,
     latestBuildBy: by?.name ?? null,
+    latestBuildCostUsd,
     queued,
     changes: await builtChanges(db, id, { baseCommit: project.stagingCommit }),
     hasIcon: Boolean(icon),
@@ -637,19 +649,26 @@ const startBuild = async (
 };
 
 export const approveSpec = (deps: Deps, id: number, byUserId?: string) =>
-  deps.db.transaction((tx) =>
-    startBuild(
+  deps.db.transaction(async (raw) => {
+    const tx = raw as unknown as Db;
+    const project = await lockProject(tx, id);
+    const limit = await checkSpendingLimitForBuild(tx, project.tenantId);
+    if (limit.blocked && limit.limitReason) {
+      throw new ConflictError(limit.limitReason);
+    }
+    return startBuild(
       deps,
-      tx as unknown as Db,
+      tx,
       id,
       ["spec_ready"],
       "initial",
-      (project) => project.spec ?? "",
+      (current) => current.spec ?? "",
       byUserId ? { byUserId } : {}
-    )
-  );
+    );
+  });
 
-// Starts the build now, or queues it behind the project's running build. Neither with builds off:
+// Starts the build now, or queues it behind the project's running build (or when the business's
+// monthly spending limit would be exceeded, leaving live apps untouched). Neither with builds off:
 // with builds for admins only, another's build can be running (router.ts).
 const startOrQueue = async (
   deps: Deps,
@@ -662,7 +681,18 @@ const startOrQueue = async (
   estimate: BuildEstimate | null = null
 ): Promise<{ project: Project; build: Build }> => {
   assertBuildsOn(deps);
-  if (project.status === "building" || (await hasRunningBuild(tx, project.id))) {
+  const limitCheck =
+    kind === "change"
+      ? await checkSpendingLimitForBuild(tx, project.tenantId, {
+          estimateHighUsd: estimate?.costHighUsd,
+          checkEstimate: true,
+        })
+      : { blocked: false, limitReason: null };
+  if (
+    project.status === "building" ||
+    (await hasRunningBuild(tx, project.id)) ||
+    limitCheck.blocked
+  ) {
     const [build] = await tx
       .insert(builds)
       .values({
@@ -670,6 +700,7 @@ const startOrQueue = async (
         kind,
         request,
         status: "queued",
+        limitReason: limitCheck.limitReason,
         byUserId,
         fromVersion,
         estimate,
@@ -1036,23 +1067,38 @@ export const bringBackVersion = (
   });
 
 // Starts the project's oldest queued change, moving the project out of one of `from`.
+// Holds model-running changes in the queue when the business's monthly spending limit is reached.
 const startOldestQueued = async (
   deps: Deps,
   tx: Db,
   project: Project,
-  from: readonly Status[]
+  from: readonly Status[],
+  onLimitBlocked: "hold" | "throw" = "hold"
 ): Promise<Build | undefined> => {
   const [next] = await tx
-    .select({ id: builds.id })
+    .select()
     .from(builds)
     .where(and(eq(builds.projectId, project.id), eq(builds.status, "queued")))
     .orderBy(asc(builds.id))
     .limit(1);
   if (!next) return undefined;
+  if (next.kind === "change" || next.kind === "initial") {
+    const limit = await checkSpendingLimitForBuild(tx, project.tenantId, {
+      estimateHighUsd: next.estimate?.costHighUsd,
+      checkEstimate: true,
+    });
+    if (limit.blocked && limit.limitReason) {
+      await tx.update(builds).set({ limitReason: limit.limitReason }).where(eq(builds.id, next.id));
+      if (onLimitBlocked === "throw") {
+        throw new ConflictError(limit.limitReason);
+      }
+      return undefined;
+    }
+  }
   await transition(tx, project.id, from, { status: "building" });
   const [build] = await tx
     .update(builds)
-    .set({ status: "running", startedAt: new Date() })
+    .set({ status: "running", startedAt: new Date(), limitReason: null })
     .where(eq(builds.id, next.id))
     .returning();
   await startWorkflow(deps, tx, project, build);
@@ -1062,18 +1108,19 @@ const startOldestQueued = async (
 // When a build passes: starts the project's oldest queued change. Safe to repeat (an activity retry,
 // or a restart replaying it): it does nothing while a build runs or the project is not live, so a
 // failed or canceled build leaves the queue waiting until a later build passes or the person asks
-// for it (buildWaitingChanges). Nor while its business is suspended: the queue waits, as after a
-// cancel.
+// for it (buildWaitingChanges). Nor while its business is suspended or at its spending limit: the
+// queue waits, and live apps are untouched.
 export const startNextChange = (deps: Deps, projectId: number): Promise<Build | undefined> =>
   deps.db.transaction(async (raw) => {
     const tx = raw as unknown as Db;
     const project = await lockProject(tx, projectId);
     if (project.status !== "live" || (await hasRunningBuild(tx, projectId))) return undefined;
     if (await businessSuspended(tx, project.tenantId)) return undefined;
-    return startOldestQueued(deps, tx, project, ["live"]);
+    return startOldestQueued(deps, tx, project, ["live"], "hold");
   });
 
-// After a failed or canceled build: starts the oldest waiting change, which the queue then follows.
+// After a failed, canceled, or spending-limit-held build: starts the oldest waiting change, which
+// the queue then follows.
 export const buildWaitingChanges = (deps: Deps, projectId: number): Promise<Build> =>
   deps.db.transaction(async (raw) => {
     assertBuildsOn(deps);
@@ -1083,7 +1130,13 @@ export const buildWaitingChanges = (deps: Deps, projectId: number): Promise<Buil
       throw new ConflictError(
         "A change is being built, and the waiting changes follow it by themselves. This page updates as they start."
       );
-    const build = await startOldestQueued(deps, tx, project, ["failed", "stopped"]);
+    const build = await startOldestQueued(
+      deps,
+      tx,
+      project,
+      ["live", "failed", "stopped"],
+      "throw"
+    );
     if (!build)
       throw new ConflictError(
         "There are no waiting changes left to build. Request a change to build the app again."

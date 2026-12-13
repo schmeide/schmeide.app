@@ -135,6 +135,8 @@ const everyCall = (id: number, buildId: number): Readonly<Record<string, unknown
   "files.read": { id, fileId: 1 },
   // Always the caller's own business, so nothing to aim at another's.
   "usage.time": undefined,
+  "usage.summary": undefined,
+  "usage.setLimits": { monthlyLimitUsd: 50, confirmAboveUsd: 5 },
   "builds.list": { id },
   "builds.events": { buildId },
   "builds.summaries": { buildId },
@@ -157,8 +159,9 @@ const everyCall = (id: number, buildId: number): Readonly<Record<string, unknown
 const takesAnId = (input: unknown) => typeof input === "object" && input !== null;
 // The caller's own account: about the person, never a project or build.
 const isOwnAccount = (path: string) => path.startsWith("account.");
-// These act on the caller's own business and take no project or build; members.test.ts walks them.
-const ownBusiness = (path: string) => path.startsWith("business.");
+// These act on the caller's own business and take no project or build; members.test.ts and
+// metering.test.ts walk them.
+const ownBusiness = (path: string) => path.startsWith("business.") || path.startsWith("usage.");
 
 // A project with a spec and a running build, in the given business.
 const aBuiltProject = async (tenantId: number) => {

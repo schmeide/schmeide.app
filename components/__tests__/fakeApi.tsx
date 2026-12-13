@@ -225,6 +225,9 @@ export const aBuild = (overrides: Partial<Build> = {}): Build => ({
   fromCopyId: null,
   fromVersion: null,
   estimate: null,
+  charged: null,
+  chargedUsd: null,
+  limitReason: null,
   byUserId: null,
   startedAt: new Date(),
   finishedAt: null,
@@ -366,6 +369,7 @@ export const projectServer = (state: {
   hasBeenLive?: boolean;
   unreleased?: number;
   latestBuildBy?: string | null;
+  latestBuildCostUsd?: number;
   events?: BuildEvent[];
   summaries?: BuildSummary[];
   // What builds.list answers: every build that started, newest first, in one page, with the
@@ -412,6 +416,7 @@ export const projectServer = (state: {
     hasBeenLive: state.hasBeenLive ?? false,
     unreleased: state.unreleased ?? 0,
     latestBuildBy: state.latestBuildBy ?? null,
+    latestBuildCostUsd: state.latestBuildCostUsd ?? 0,
     usage: state.usage ?? noUsage,
     time: state.time ?? noTime,
     liveVersion: state.liveVersion ?? null,
@@ -443,6 +448,9 @@ export const projectServer = (state: {
       by: null,
       ...build,
       costUsd: 0,
+      charged: build.charged ?? null,
+      chargedUsd: build.chargedUsd ?? null,
+      runningCostUsd: 0,
     })),
     nextCursor: null,
   }),
