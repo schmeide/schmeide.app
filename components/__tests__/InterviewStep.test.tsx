@@ -10,11 +10,13 @@ import { clearPendingInputs, setPendingInputs } from "../../utils/uploads";
 import { ProjectPage } from "../ProjectPage";
 import { ITEM_MAX } from "../ReadBack";
 import {
+  aHeadsUpItem,
   anInterview,
   anItem,
   aNote,
   ApiFailure,
   aProject,
+  aProjectHeadsUps,
   aQuestion,
   projectServer,
   renderWithApi,
@@ -1335,5 +1337,53 @@ describe("changing an earlier answer", () => {
     });
     clearPendingInputs(7);
     vi.unstubAllGlobals();
+  });
+
+  it("shows legal and compliance heads-ups inline beside the plan item that caused them (#50)", async () => {
+    const emailItem = anItem({
+      id: 41,
+      section: "keeps",
+      text: "Customer email addresses and phone numbers",
+    });
+    const invoiceItem = anItem({
+      id: 42,
+      section: "does",
+      text: "Create an invoice",
+    });
+    const itemHeadsUp = aHeadsUpItem({
+      ruleId: "note.personal_details_privacy",
+      level: "note",
+      message:
+        "A privacy notice page is added to your app saying what it keeps and where information is stored.",
+      planItemId: 41,
+    });
+    const projectHeadsUp = aHeadsUpItem({
+      ruleId: "note.marketing_messages",
+      level: "note",
+      message: "An unsubscribe link is included so people can opt out.",
+      planItemId: null,
+    });
+
+    renderWithApi(
+      <ProjectPage id={7} />,
+      projectServer({
+        project: aProject(),
+        interview: anInterview({ current: WHO, items: [emailItem, invoiceItem] }),
+        headsUps: aProjectHeadsUps({ headsUps: [itemHeadsUp, projectHeadsUp] }),
+      })
+    );
+
+    const planRegion = await screen.findByRole("region", { name: copy.interview.planTitle(2) });
+    const emailRow = document.getElementById("plan-item-41");
+    expect(emailRow).not.toBeNull();
+    expect(await within(emailRow!).findByText(itemHeadsUp.message)).toBeVisible();
+    expect(within(emailRow!).getByText(copy.project.headsUps.levels.note)).toBeVisible();
+
+    const invoiceRow = document.getElementById("plan-item-42");
+    expect(invoiceRow).not.toBeNull();
+    expect(within(invoiceRow!).queryByText(itemHeadsUp.message)).toBeNull();
+
+    expect(within(planRegion).getByText(projectHeadsUp.message)).toBeVisible();
+    expect(within(planRegion).getByText(copy.project.headsUps.disclaimer)).toBeVisible();
   });
 });

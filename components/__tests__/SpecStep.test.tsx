@@ -4,7 +4,14 @@ import userEvent from "@testing-library/user-event";
 import { copy } from "../../data/copy";
 import type { BuildEstimate, PlannedFeature, SpecSections } from "../../trpc";
 import { SpecStep } from "../SpecStep";
-import { aProject, aProjectTier, projectServer, renderWithApi } from "./fakeApi";
+import {
+  aHeadsUpItem,
+  aProject,
+  aProjectHeadsUps,
+  aProjectTier,
+  projectServer,
+  renderWithApi,
+} from "./fakeApi";
 
 const SECTIONS: SpecSections = {
   whatItDoes: [
@@ -398,5 +405,52 @@ describe("SpecStep", () => {
     const approve = screen.getByRole("button", { name: copy.project.approve });
     expect(approve).toBeEnabled();
     expect(approve).toHaveAttribute("data-variant", "primary");
+  });
+
+  it("collects heads-ups under Before you approve, disables Approve until Checks are ticked, then re-enables Approve (#50)", async () => {
+    const project = aProject({ status: "spec_ready", spec: MARKDOWN_SPEC });
+    const noteItem = aHeadsUpItem({
+      ruleId: "note.personal_details_privacy",
+      level: "note",
+      message:
+        "A privacy notice page is added to your app saying what it keeps and where information is stored.",
+    });
+    const checkItem = aHeadsUpItem({
+      ruleId: "check.own_site_or_system",
+      level: "check",
+      message:
+        "Schmeide then uses its name, logo, colors, and wording once you confirm it is yours or you have the right to rebuild it.",
+      checkWording: "This is mine, or I have the right to rebuild it.",
+      confirmed: false,
+    });
+    const headsUps = aProjectHeadsUps({ headsUps: [noteItem, checkItem] });
+    const tier = aProjectTier({ projectId: project.id, tier: "build" });
+
+    const calls = renderWithApi(
+      <SpecStep project={project} tier={tier} onChangeFeatures={vi.fn()} />,
+      projectServer({ project, tier, headsUps })
+    );
+
+    const beforeApprove = screen.getByRole("region", { name: copy.project.tier.title });
+    expect(await within(beforeApprove).findByText(noteItem.message)).toBeVisible();
+    const checkbox = within(beforeApprove).getByRole("checkbox", {
+      name: checkItem.checkWording,
+    });
+    expect(checkbox).not.toBeChecked();
+
+    const approve = screen.getByRole("button", { name: copy.project.approve });
+    expect(approve).toBeDisabled();
+    expect(screen.getByText(copy.project.headsUps.unconfirmedApproveHint)).toBeVisible();
+
+    await userEvent.click(checkbox);
+
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        path: "projects.confirmCheck",
+        input: { id: project.id, ruleId: checkItem.ruleId },
+      })
+    );
+    await waitFor(() => expect(approve).toBeEnabled());
+    expect(screen.queryByText(copy.project.headsUps.unconfirmedApproveHint)).toBeNull();
   });
 });

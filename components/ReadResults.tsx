@@ -1,7 +1,10 @@
+import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 
 import { copy } from "../data/copy";
+import { useTRPC } from "../trpc";
 import type { ProposalGroup, SelectableProposal } from "../utils/uploads";
+import { HeadsUpList, type HeadsUpDisplayItem } from "./HeadsUpList";
 import { Working } from "./Working";
 
 import styles from "./ReadResults.module.css";
@@ -27,6 +30,8 @@ type Props = {
   readonly ownershipNote: string;
   readonly extraNote?: string | null;
   readonly proposals: readonly SelectableProposal[];
+  readonly headsUps?: readonly HeadsUpDisplayItem[];
+  readonly projectId?: number;
   readonly onAddToPlan: (selected: readonly SelectableProposal[]) => Promise<void>;
   readonly onDismiss: () => void;
 };
@@ -38,10 +43,34 @@ export function ReadResults({
   ownershipNote,
   extraNote = null,
   proposals,
+  headsUps = [],
+  projectId,
   onAddToPlan,
   onDismiss,
 }: Props) {
+  const trpc = useTRPC();
   const titleId = useId();
+  const needsConfirmationLookup =
+    projectId !== undefined && headsUps.some((item) => item.level === "check" && !item.confirmed);
+  const projectHeadsUps = useQuery(
+    trpc.projects.headsUps.queryOptions(
+      { id: projectId ?? 0 },
+      { enabled: needsConfirmationLookup }
+    )
+  );
+  const confirmationsByRule = new Map(
+    (projectHeadsUps.data?.confirmations ?? []).map((entry) => [entry.ruleId, entry])
+  );
+  const resolvedHeadsUps: readonly HeadsUpDisplayItem[] = headsUps.map((item) => {
+    const confirmation = confirmationsByRule.get(item.ruleId);
+    if (!confirmation || item.confirmed) return item;
+    return {
+      ...item,
+      confirmed: true,
+      confirmedAt: confirmation.confirmedAt,
+      confirmedBy: confirmation.confirmedBy,
+    };
+  });
   const [checkedIds, setCheckedIds] = useState<ReadonlySet<string>>(
     () => new Set(proposals.filter((item) => item.checked).map((item) => item.id))
   );
@@ -133,6 +162,15 @@ export function ReadResults({
           </ul>
         </div>
       ))}
+      {resolvedHeadsUps.length > 0 && (
+        <HeadsUpList
+          items={resolvedHeadsUps}
+          projectId={projectId}
+          title={copy.project.headsUps.readResultsTitle}
+          compact
+          disabled={adding}
+        />
+      )}
       {error && (
         <p role="alert" className={styles.error}>
           {error}

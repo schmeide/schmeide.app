@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { copy } from "../data/copy";
 import type { ProjectTierInfo, TierCause } from "../trpc";
 
@@ -7,6 +9,7 @@ type Props = {
   readonly tier: ProjectTierInfo;
   readonly onFixItem?: (planItemId: number) => void;
   readonly fixDisabled?: boolean;
+  readonly children?: ReactNode;
 };
 
 const relevantCauses = (info: ProjectTierInfo): readonly TierCause[] => {
@@ -18,7 +21,7 @@ const relevantCauses = (info: ProjectTierInfo): readonly TierCause[] => {
 // Shows the project's classification tier under "Before you approve" in plain words, naming the
 // exact plan items or spreadsheet columns that triggered it and constructive alternatives when
 // Schmeide cannot build it as planned (#263).
-export function TierSummary({ tier, onFixItem, fixDisabled = false }: Props) {
+export function TierSummary({ tier, onFixItem, fixDisabled = false, children }: Props) {
   const text = copy.project.tier;
   const causes = relevantCauses(tier);
   const alternatives =
@@ -90,6 +93,7 @@ export function TierSummary({ tier, onFixItem, fixDisabled = false }: Props) {
           </ul>
         </>
       )}
+      {children}
     </section>
   );
 }

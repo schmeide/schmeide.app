@@ -11,6 +11,7 @@ import {
 } from "../trpc";
 import { formatEstimate } from "../utils/estimate";
 import { ErrorNote } from "./ErrorNote";
+import { HeadsUpList } from "./HeadsUpList";
 import { LookStep } from "./LookStep";
 import { MockupsStep } from "./MockupsStep";
 import { useSession } from "./SessionProvider";
@@ -53,7 +54,12 @@ export function SpecStep({
   const checks = useQuery(
     trpc.projects.checks.queryOptions({ id: project.id }, { enabled: ready })
   );
+  const headsUpsQuery = useQuery(
+    trpc.projects.headsUps.queryOptions({ id: project.id }, { enabled: ready })
+  );
   const features = checks.data ?? [];
+  const headsUpsData = headsUpsQuery.data;
+  const headsUpsList = headsUpsData?.headsUps ?? [];
   const approve = useMutation(
     trpc.projects.approveSpec.mutationOptions({ onSettled: () => refresh() })
   );
@@ -62,6 +68,11 @@ export function SpecStep({
   );
   const busy = approve.isPending || retry.isPending;
   const blockedByTier = tier?.tier === "cant_build" || tier?.tier === "needs_review";
+  const hasUnconfirmedChecks = (headsUpsData?.unconfirmedChecks.length ?? 0) > 0;
+  const hasCantBuildHeadsUp = headsUpsList.some((item) => item.level === "cant_build");
+  const blockedByHeadsUps = headsUpsData !== undefined && !headsUpsData.canApprove;
+  const blocked = blockedByTier || blockedByHeadsUps;
+  const mustEditPlan = blockedByTier || hasCantBuildHeadsUp;
 
   return (
     <section aria-labelledby="spec" className={styles.step}>
@@ -124,7 +135,27 @@ export function SpecStep({
               <p className={specStyles.estimateNote}>{copy.project.estimate.overrunNote}</p>
             </section>
           )}
-          {tier && <TierSummary tier={tier} onFixItem={onFixItem} fixDisabled={busy} />}
+          {tier ? (
+            <TierSummary tier={tier} onFixItem={onFixItem} fixDisabled={busy}>
+              {headsUpsList.length > 0 && (
+                <HeadsUpList
+                  items={headsUpsList}
+                  projectId={project.id}
+                  title={copy.project.headsUps.beforeApproveTitle}
+                  disabled={busy}
+                />
+              )}
+            </TierSummary>
+          ) : (
+            headsUpsList.length > 0 && (
+              <HeadsUpList
+                items={headsUpsList}
+                projectId={project.id}
+                title={copy.project.tier.title}
+                disabled={busy}
+              />
+            )
+          )}
           {blockedByTier && (
             <p className={styles.muted}>
               {tier.tier === "cant_build"
@@ -132,14 +163,20 @@ export function SpecStep({
                 : copy.project.tier.reviewNote}
             </p>
           )}
+          {hasUnconfirmedChecks && (
+            <p className={styles.muted}>{copy.project.headsUps.unconfirmedApproveHint}</p>
+          )}
+          {!blockedByTier && !hasUnconfirmedChecks && hasCantBuildHeadsUp && (
+            <p className={styles.muted}>{copy.project.headsUps.cantBuildApproveHint}</p>
+          )}
           {!session.canBuild && <p>{copy.project.buildsOff}</p>}
           <div className={styles.actions}>
             {session.canBuild && (
               <button
                 type="button"
-                data-variant={blockedByTier ? undefined : "primary"}
+                data-variant={mustEditPlan ? undefined : "primary"}
                 onClick={() => approve.mutate({ id: project.id })}
-                disabled={busy || blockedByTier}
+                disabled={busy || blocked}
               >
                 {approve.isPending ? (
                   <Working>{copy.project.approving}</Working>
@@ -153,7 +190,7 @@ export function SpecStep({
             </button>
             <button
               type="button"
-              data-variant={blockedByTier ? "primary" : undefined}
+              data-variant={mustEditPlan ? "primary" : undefined}
               onClick={onChangeFeatures}
               disabled={busy}
             >

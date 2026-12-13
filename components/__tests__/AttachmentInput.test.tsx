@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { copy } from "../../data/copy";
 import { MAX_PICTURE_BYTES, type SelectableProposal } from "../../utils/uploads";
 import { AttachmentInput } from "../AttachmentInput";
-import { aFile, renderWithApi, type Handlers } from "./fakeApi";
+import { aFile, aHeadsUpItem, renderWithApi, type Handlers } from "./fakeApi";
 
 const pngFile = (name = "invoice.png", bytes = 128) =>
   new File([new Uint8Array(bytes)], name, { type: "image/png" });
@@ -398,5 +398,53 @@ describe("AttachmentInput", () => {
     expect((fetchMock.mock.calls[1] as [string])[0]).toContain("owner=mine&purpose=in_app");
     expect(await screen.findByText(copy.attachments.purposeInApp)).toBeVisible();
     expect(attachedHistory.at(-1)).toEqual([301, 302]);
+  });
+
+  it("shows heads-ups on Here's what we read before Add to my plan (#50)", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        uploadResponse({ id: 405, owner: "someone_else", displayName: "ref.png" })
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const refNote = aHeadsUpItem({
+      ruleId: "note.someone_elses_reference",
+      level: "note",
+      message:
+        "Used to understand what you like about it. Its text, pictures, and layout are not copied.",
+      source: "upload",
+    });
+
+    const calls = renderWithApi(
+      <AttachmentInput projectId={7} mode="interview" allowWebsite={false} />,
+      {
+        "files.read": () => ({
+          status: "read" as const,
+          fileId: 405,
+          proposals: [{ section: "screens" as const, text: "Order tracking board" }],
+          table: null,
+        }),
+        "projects.checkHeadsUp": () => ({
+          status: "ok" as const,
+          ruleVersion: "2026-04-v1",
+          headsUps: [refNote],
+        }),
+      }
+    );
+
+    fireEvent.change(screen.getByLabelText(copy.attachments.chooseFiles), {
+      target: { files: [pngFile("ref.png")] },
+    });
+    await userEvent.click(screen.getByRole("button", { name: copy.attachments.whose.someoneElse }));
+
+    const results = await screen.findByRole("region", { name: copy.attachments.results.title });
+    expect(await within(results).findByText(refNote.message)).toBeVisible();
+    expect(within(results).getByText(copy.project.headsUps.levels.note)).toBeVisible();
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        path: "projects.checkHeadsUp",
+        input: expect.objectContaining({ id: 7, source: "upload", owner: "someone_else" }),
+      })
+    );
   });
 });

@@ -12,6 +12,7 @@ import {
   type UploadOwner,
 } from "../utils/uploads";
 import { ErrorNote } from "./ErrorNote";
+import type { HeadsUpDisplayItem } from "./HeadsUpList";
 import { ReadResults } from "./ReadResults";
 import { WhosePrompt } from "./WhosePrompt";
 import { Working } from "./Working";
@@ -29,6 +30,7 @@ type WebsiteState =
       readonly ownershipNote: string;
       readonly extraNote: string | null;
       readonly proposals: readonly SelectableProposal[];
+      readonly headsUps: readonly HeadsUpDisplayItem[];
     }
   | { readonly status: "nothing_found"; readonly message: string }
   | { readonly status: "failed"; readonly message: string };
@@ -64,6 +66,7 @@ const stateFromResult = (trimmed: string, result: WebsiteReadResult): WebsiteSta
     ownershipNote,
     extraNote,
     proposals,
+    headsUps: [],
   };
 };
 
@@ -97,9 +100,11 @@ export function WebsiteInput({
       : { status: "idle" }
   );
   const readWebsite = useMutation(trpc.website.read.mutationOptions());
+  const checkHeadsUp = useMutation(trpc.projects.checkHeadsUp.mutationOptions());
   const addPlanItem = useMutation(trpc.interview.addItem.mutationOptions());
   const startedInitial = useRef(false);
   const mutateWebsite = readWebsite.mutate;
+  const checkHeadsUpAsync = checkHeadsUp.mutateAsync;
 
   const address = value ?? localAddress;
   const setAddress = (next: string) => {
@@ -114,11 +119,25 @@ export function WebsiteInput({
     mutateWebsite(
       { id: projectId, address: trimmedInitial },
       {
-        onSuccess: (result) => setState(stateFromResult(trimmedInitial, result)),
+        onSuccess: (result) => {
+          const next = stateFromResult(trimmedInitial, result);
+          if (next.status !== "read" || result.status !== "read") {
+            setState(next);
+            return;
+          }
+          void checkHeadsUpAsync({
+            id: projectId,
+            text: next.proposals.map((item) => item.text).join("\n"),
+            source: "website",
+            owner: result.proposals.whose,
+          })
+            .then((checked) => setState({ ...next, headsUps: checked.headsUps }))
+            .catch(() => setState(next));
+        },
         onError: () => setState({ status: "idle" }),
       }
     );
-  }, [projectId, trimmedInitial, mutateWebsite]);
+  }, [checkHeadsUpAsync, projectId, trimmedInitial, mutateWebsite]);
 
   const runRead = (targetAddress: string, whose?: UploadOwner) => {
     if (projectId === undefined) return;
@@ -133,7 +152,21 @@ export function WebsiteInput({
     mutateWebsite(
       { id: projectId, address: trimmed, ...(whose ? { whose } : {}) },
       {
-        onSuccess: (result) => setState(stateFromResult(trimmed, result)),
+        onSuccess: (result) => {
+          const next = stateFromResult(trimmed, result);
+          if (next.status !== "read" || result.status !== "read") {
+            setState(next);
+            return;
+          }
+          void checkHeadsUpAsync({
+            id: projectId,
+            text: next.proposals.map((item) => item.text).join("\n"),
+            source: "website",
+            owner: result.proposals.whose,
+          })
+            .then((checked) => setState({ ...next, headsUps: checked.headsUps }))
+            .catch(() => setState(next));
+        },
         onError: () => setState({ status: "idle" }),
       }
     );
@@ -227,6 +260,8 @@ export function WebsiteInput({
           ownershipNote={state.ownershipNote}
           extraNote={state.extraNote}
           proposals={state.proposals}
+          headsUps={state.headsUps}
+          projectId={projectId}
           onAddToPlan={handleAdd}
           onDismiss={() => setState({ status: "idle" })}
         />

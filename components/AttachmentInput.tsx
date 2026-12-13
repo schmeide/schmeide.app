@@ -29,6 +29,7 @@ import {
   uploadProjectFile,
   validateUploadFile,
 } from "../utils/uploads";
+import type { HeadsUpDisplayItem } from "./HeadsUpList";
 import { ReadResults } from "./ReadResults";
 import { WhosePrompt } from "./WhosePrompt";
 import { WebsiteInput } from "./WebsiteInput";
@@ -58,6 +59,7 @@ type LocalItem = {
   readonly purpose: UploadPurpose;
   readonly phase: AttachmentPhase;
   readonly proposals: readonly SelectableProposal[];
+  readonly headsUps: readonly HeadsUpDisplayItem[];
   readonly message: string | null;
   readonly retryableRead: boolean;
 };
@@ -128,6 +130,7 @@ const makeInitialItems = (pending: readonly QueuedPicture[] | undefined): readon
       purpose: "reference",
       phase: entry.owner ? "uploading" : "ask_whose",
       proposals: [],
+      headsUps: [],
       message: null,
       retryableRead: false,
     };
@@ -160,6 +163,7 @@ export function AttachmentInput({
   const [dragging, setDragging] = useState(false);
 
   const readFileMutation = useMutation(trpc.files.read.mutationOptions());
+  const checkHeadsUpMutation = useMutation(trpc.projects.checkHeadsUp.mutationOptions());
   const renameFileMutation = useMutation(trpc.files.rename.mutationOptions());
   const deleteFileMutation = useMutation(trpc.files.delete.mutationOptions());
   const addPlanItemMutation = useMutation(trpc.interview.addItem.mutationOptions());
@@ -218,13 +222,21 @@ export function AttachmentInput({
   }, []);
 
   const readFileAsync = readFileMutation.mutateAsync;
+  const checkHeadsUpAsync = checkHeadsUpMutation.mutateAsync;
 
   const runRead = useCallback(
-    async (key: string, fileId: number, displayName: string) => {
+    async (
+      key: string,
+      fileId: number,
+      displayName: string,
+      owner: UploadOwner | null,
+      purpose: UploadPurpose
+    ) => {
       if (projectId === undefined) return;
       updateItem(key, (entry) => ({
         ...entry,
         phase: "reading",
+        headsUps: [],
         message: null,
         retryableRead: false,
       }));
@@ -246,15 +258,30 @@ export function AttachmentInput({
             ...entry,
             phase: "nothing_found",
             proposals: [],
+            headsUps: [],
             message: copy.attachments.errors.nothingFoundFile,
             retryableRead: false,
           }));
           return;
         }
+        let headsUps: readonly HeadsUpDisplayItem[] = [];
+        try {
+          const checked = await checkHeadsUpAsync({
+            id: projectId,
+            text: proposals.map((proposal) => proposal.text).join("\n"),
+            source: "upload",
+            ...(owner ? { owner } : {}),
+            purpose,
+          });
+          headsUps = checked.headsUps;
+        } catch {
+          headsUps = [];
+        }
         updateItem(key, (entry) => ({
           ...entry,
           phase: "read",
           proposals,
+          headsUps,
           message: null,
           retryableRead: false,
         }));
@@ -267,7 +294,7 @@ export function AttachmentInput({
         }));
       }
     },
-    [projectId, readFileAsync, updateItem]
+    [checkHeadsUpAsync, projectId, readFileAsync, updateItem]
   );
 
   const uploadAndMaybeRead = useCallback(
@@ -296,7 +323,7 @@ export function AttachmentInput({
           phase: mode === "interview" ? "reading" : "attached",
         }));
         if (mode === "interview") {
-          await runRead(key, uploaded.id, uploaded.displayName);
+          await runRead(key, uploaded.id, uploaded.displayName, owner, purpose);
         }
       } catch (caught: unknown) {
         const message =
@@ -356,6 +383,7 @@ export function AttachmentInput({
         purpose: "reference",
         phase: "ask_whose",
         proposals: [],
+        headsUps: [],
         message: null,
         retryableRead: false,
       });
@@ -670,7 +698,13 @@ export function AttachmentInput({
                         disabled={disabled}
                         onClick={() => {
                           if (item.fileId !== null) {
-                            void runRead(item.key, item.fileId, item.displayName);
+                            void runRead(
+                              item.key,
+                              item.fileId,
+                              item.displayName,
+                              item.owner,
+                              item.purpose
+                            );
                           }
                         }}
                       >
@@ -690,12 +724,15 @@ export function AttachmentInput({
                       : copy.attachments.whose.mineCheckNote
                   }
                   proposals={item.proposals}
+                  headsUps={item.headsUps}
+                  projectId={projectId}
                   onAddToPlan={handleAddToPlan}
                   onDismiss={() =>
                     updateItem(item.key, (entry) => ({
                       ...entry,
                       phase: "attached",
                       proposals: [],
+                      headsUps: [],
                     }))
                   }
                 />

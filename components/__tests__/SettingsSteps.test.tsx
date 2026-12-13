@@ -8,7 +8,15 @@ import { pointForStyle } from "../../utils/designSpace";
 import { AddressStep } from "../AddressStep";
 import { CopiesStep } from "../CopiesStep";
 import { ProjectPage } from "../ProjectPage";
-import { aBuild, aMovingOverState, aProject, projectServer, renderWithApi } from "./fakeApi";
+import {
+  aBuild,
+  aMovingOverState,
+  aProject,
+  aProjectConfirmation,
+  aProjectHeadsUps,
+  projectServer,
+  renderWithApi,
+} from "./fakeApi";
 
 const SPEC = "## Features\n- Keep a list of clients\n\n## Screens\n- Client list";
 const LIVE_URL = "https://invoices.apps.schmeide.com";
@@ -67,6 +75,7 @@ describe("Settings view layout and ordering (#56)", () => {
       copy.project.address.title,
       copy.project.access.title,
       copy.project.copies.title,
+      copy.project.headsUps.confirmations.title,
       copy.project.offline.title,
       copy.project.deleteTitle,
     ]);
@@ -505,5 +514,58 @@ describe("MovingOverRestore in Settings (#73)", () => {
         screen.queryByRole("region", { name: copy.project.movingOver.restoreTitle })
       ).toBeNull()
     );
+  });
+});
+
+describe("ConfirmationsStep in Settings (#50)", () => {
+  it("lists recorded check confirmations with wording, rule version, and date, with zero primary buttons", async () => {
+    const confirmation = aProjectConfirmation({
+      id: 11,
+      ruleId: "check.own_site_or_system",
+      ruleVersion: "2026-04-v1",
+      wording: "This is mine, or I have the right to rebuild it.",
+      confirmedAt: new Date("2026-11-16T10:00:00Z"),
+    });
+    renderWithApi(
+      <ProjectPage id={7} view="settings" />,
+      projectServer({
+        project: liveProject,
+        latestBuild: passedBuild,
+        hasBeenLive: true,
+        headsUps: aProjectHeadsUps({ confirmations: [confirmation] }),
+      })
+    );
+
+    const section = await screen.findByRole("region", {
+      name: copy.project.headsUps.confirmations.title,
+    });
+    expect(await within(section).findByText(confirmation.wording)).toBeVisible();
+    expect(
+      within(section).getByText(copy.project.headsUps.confirmations.confirmedOn("Nov 16, 2026"))
+    ).toBeVisible();
+    expect(
+      within(section).getByText(copy.project.headsUps.confirmations.ruleVersion("2026-04-v1"))
+    ).toBeVisible();
+    expect(document.querySelectorAll('[data-variant="primary"]')).toHaveLength(0);
+  });
+
+  it("shows a quiet empty message when no confirmations are recorded", async () => {
+    renderWithApi(
+      <ProjectPage id={7} view="settings" />,
+      projectServer({
+        project: liveProject,
+        latestBuild: passedBuild,
+        hasBeenLive: true,
+        headsUps: aProjectHeadsUps({ confirmations: [] }),
+      })
+    );
+
+    const section = await screen.findByRole("region", {
+      name: copy.project.headsUps.confirmations.title,
+    });
+    expect(
+      await within(section).findByText(copy.project.headsUps.confirmations.empty)
+    ).toBeVisible();
+    expect(document.querySelectorAll('[data-variant="primary"]')).toHaveLength(0);
   });
 });

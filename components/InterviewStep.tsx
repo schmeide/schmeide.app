@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import { copy } from "../data/copy";
@@ -7,6 +7,7 @@ import {
   useTRPC,
   type Answer,
   type AnswerChangePreview,
+  type HeadsUpItem,
   type Interview,
   type PlanItem,
   type Project,
@@ -22,6 +23,7 @@ import {
 } from "../utils/uploads";
 import { AttachmentInput } from "./AttachmentInput";
 import { ErrorNote } from "./ErrorNote";
+import { HeadsUpDisclaimer, HeadsUpList } from "./HeadsUpList";
 import { NoteForm } from "./NoteForm";
 import { AnswerForm, ITEM_MAX, ReadBackStep } from "./ReadBack";
 import { RebuildSystemWalkthrough } from "./RebuildSystemWalkthrough";
@@ -320,6 +322,7 @@ function Plan({
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const refresh = useRefreshProjects();
+  const headsUpsQuery = useQuery(trpc.projects.headsUps.queryOptions({ id: projectId }));
   const prefix = useId();
   const [rewording, setRewording] = useState<number | null>(null);
   const [adding, setAdding] = useState<PlanItem["section"] | null>(null);
@@ -513,6 +516,19 @@ function Plan({
     </>
   );
 
+  const itemIds = new Set(interview.items.map((item) => item.id));
+  const headsUpsByPlanItem = new Map<number, HeadsUpItem[]>();
+  const generalHeadsUps: HeadsUpItem[] = [];
+  for (const headsUp of headsUpsQuery.data?.headsUps ?? []) {
+    if (typeof headsUp.planItemId === "number" && itemIds.has(headsUp.planItemId)) {
+      const existing = headsUpsByPlanItem.get(headsUp.planItemId);
+      if (existing) existing.push(headsUp);
+      else headsUpsByPlanItem.set(headsUp.planItemId, [headsUp]);
+    } else {
+      generalHeadsUps.push(headsUp);
+    }
+  }
+
   return (
     <section aria-labelledby="plan" className={styles.plan}>
       <h3 id="plan">{copy.interview.planTitle(interview.items.length)}</h3>
@@ -534,33 +550,49 @@ function Plan({
             </h4>
             {items.length ? (
               <ul>
-                {items.map((item, index) => (
-                  <li key={item.id} id={`plan-item-${item.id}`}>
-                    {rewording === item.id ? (
-                      <>
-                        <AnswerForm
-                          label={copy.interview.rewordName(item.text)}
-                          initial={item.text}
-                          submit={update.isPending ? copy.interview.saving : copy.interview.save}
-                          busy={saving}
-                          maxLength={ITEM_MAX}
-                          line
-                          onSend={onReword(item)}
-                          onCancel={() => {
-                            setRewording(null);
-                            focusNext.current = itemControl(item.id);
-                          }}
-                        />
-                        <ErrorNote error={update.error} />
-                      </>
-                    ) : (
-                      reading(
-                        item,
-                        items[index + 1] ? itemControl(items[index + 1].id) : addControl(section)
-                      )
-                    )}
-                  </li>
-                ))}
+                {items.map((item, index) => {
+                  const itemHeadsUps = headsUpsByPlanItem.get(item.id) ?? [];
+                  return (
+                    <li key={item.id} id={`plan-item-${item.id}`}>
+                      {rewording === item.id ? (
+                        <>
+                          <AnswerForm
+                            label={copy.interview.rewordName(item.text)}
+                            initial={item.text}
+                            submit={update.isPending ? copy.interview.saving : copy.interview.save}
+                            busy={saving}
+                            maxLength={ITEM_MAX}
+                            line
+                            onSend={onReword(item)}
+                            onCancel={() => {
+                              setRewording(null);
+                              focusNext.current = itemControl(item.id);
+                            }}
+                          />
+                          <ErrorNote error={update.error} />
+                        </>
+                      ) : (
+                        <>
+                          {reading(
+                            item,
+                            items[index + 1]
+                              ? itemControl(items[index + 1].id)
+                              : addControl(section)
+                          )}
+                          {itemHeadsUps.length > 0 && (
+                            <HeadsUpList
+                              items={itemHeadsUps}
+                              projectId={projectId}
+                              compact
+                              showDisclaimer={false}
+                              disabled={saving}
+                            />
+                          )}
+                        </>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             ) : (
               <p className={stepStyles.muted}>{copy.interview.sectionEmpty}</p>
@@ -616,6 +648,21 @@ function Plan({
           </div>
         );
       })}
+      {generalHeadsUps.length > 0 ? (
+        <HeadsUpList
+          items={generalHeadsUps}
+          projectId={projectId}
+          title={copy.project.headsUps.planGeneralTitle}
+          compact
+          disabled={saving}
+        />
+      ) : (
+        headsUpsByPlanItem.size > 0 && (
+          <div className={styles.section}>
+            <HeadsUpDisclaimer />
+          </div>
+        )
+      )}
     </section>
   );
 }

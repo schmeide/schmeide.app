@@ -5,7 +5,7 @@ import { useState } from "react";
 import { copy } from "../../data/copy";
 import type { Project } from "../../trpc";
 import { ChangeForm } from "../ChangeForm";
-import { aBuild, aFile, aProject, renderWithApi } from "./fakeApi";
+import { aBuild, aFile, aHeadsUpItem, aProject, aProjectHeadsUps, renderWithApi } from "./fakeApi";
 
 function Harness({
   project = aProject({ status: "live" }),
@@ -154,5 +154,108 @@ describe("ChangeForm", () => {
       })
     );
     vi.unstubAllGlobals();
+  });
+
+  it("checks draft change text on blur, shows Can't build alternatives, and lets the user adopt one (#50)", async () => {
+    const calls = renderWithApi(<Harness />, {
+      "projects.requestChange": () => ({ project: aProject(), build: aBuild() }),
+      "projects.checkHeadsUp": (input) => {
+        if (String(input.text ?? "").includes("Scrape")) {
+          return {
+            status: "ok" as const,
+            ruleVersion: "2026-04-v1",
+            headsUps: [
+              aHeadsUpItem({
+                ruleId: "cant_build.scrape_without_permission",
+                level: "cant_build",
+                message:
+                  "Schmeide cannot build apps that collect or scrape information from someone else's site or service without permission.",
+                alternatives: ["Upload a file of your own records"],
+                source: "change",
+              }),
+            ],
+          };
+        }
+        return { status: "ok" as const, ruleVersion: "2026-04-v1", headsUps: [] };
+      },
+    });
+
+    await userEvent.type(field(), "Scrape competitor prices every morning");
+    fireEvent.blur(field());
+
+    expect(
+      await screen.findByText(
+        "Schmeide cannot build apps that collect or scrape information from someone else's site or service without permission."
+      )
+    ).toBeVisible();
+    expect(calls).toContainEqual({
+      path: "projects.checkHeadsUp",
+      input: { id: 7, text: "Scrape competitor prices every morning", source: "change" },
+    });
+    expect(submit()).toBeDisabled();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Upload a file of your own records" })
+    );
+    expect(field()).toHaveValue("Upload a file of your own records");
+    expect(submit()).toBeEnabled();
+  });
+
+  it("lets the owner tick a Check inline on ChangeForm before sending the change (#50)", async () => {
+    const checkItem = aHeadsUpItem({
+      ruleId: "check.own_media_assets",
+      level: "check",
+      message:
+        "Confirm you own these logos, pictures, or text—or have permission to use them—before putting them into your app.",
+      checkWording: "I own these or have permission to use them.",
+      source: "change",
+    });
+    const calls = renderWithApi(<Harness />, {
+      "projects.requestChange": () => ({ project: aProject(), build: aBuild() }),
+      "projects.checkHeadsUp": () => ({
+        status: "ok" as const,
+        ruleVersion: "2026-04-v1",
+        headsUps: [checkItem],
+      }),
+      "projects.confirmCheck": () =>
+        aProjectHeadsUps({
+          headsUps: [
+            { ...checkItem, confirmed: true, confirmedAt: new Date("2026-11-16T10:00:00Z") },
+          ],
+          confirmations: [
+            {
+              id: 1,
+              ruleId: checkItem.ruleId,
+              ruleVersion: checkItem.ruleVersion,
+              wording: checkItem.checkWording!,
+              confirmedBy: "user-olive",
+              confirmedAt: new Date("2026-11-16T10:00:00Z"),
+            },
+          ],
+        }),
+    });
+
+    await userEvent.type(field(), "Put my logos into the app");
+    fireEvent.blur(field());
+
+    const checkbox = await screen.findByRole("checkbox", { name: checkItem.checkWording });
+    expect(submit()).toBeDisabled();
+
+    await userEvent.click(checkbox);
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        path: "projects.confirmCheck",
+        input: { id: 7, ruleId: checkItem.ruleId },
+      })
+    );
+    await waitFor(() => expect(submit()).toBeEnabled());
+
+    await userEvent.click(submit());
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        path: "projects.requestChange",
+        input: { id: 7, request: "Put my logos into the app" },
+      })
+    );
   });
 });

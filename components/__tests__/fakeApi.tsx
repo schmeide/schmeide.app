@@ -28,6 +28,7 @@ import type {
   BusinessDetails,
   Design,
   EmailPreference,
+  HeadsUpItem,
   Interview,
   Invitation,
   LeftOutVersion,
@@ -46,6 +47,7 @@ import type {
   PlannedFeature,
   Project,
   ProjectAccess,
+  ProjectConfirmation,
   ProjectFile,
   ProjectHeadsUps,
   ProjectLifecycle,
@@ -494,14 +496,49 @@ export const aProjectTier = (overrides: Partial<ProjectTierInfo> = {}): ProjectT
   ...overrides,
 });
 
-export const aProjectHeadsUps = (overrides: Partial<ProjectHeadsUps> = {}): ProjectHeadsUps => ({
+export const aHeadsUpItem = (overrides: Partial<HeadsUpItem> = {}): HeadsUpItem => ({
+  ruleId: "note.personal_details_privacy",
   ruleVersion: "2026-04-v1",
-  headsUps: [],
-  unconfirmedChecks: [],
-  confirmations: [],
-  canApprove: true,
+  level: "note",
+  message:
+    "A privacy notice page is added to your app saying what it keeps and where information is stored.",
+  matchedText: "Client email addresses",
+  source: "plan",
+  planItemId: null,
+  confirmed: false,
+  confirmedAt: null,
+  confirmedBy: null,
   ...overrides,
 });
+
+export const aProjectConfirmation = (
+  overrides: Partial<ProjectConfirmation> = {}
+): ProjectConfirmation => ({
+  id: 1,
+  ruleId: "check.own_site_or_system",
+  ruleVersion: "2026-04-v1",
+  wording: "This is mine, or I have the right to rebuild it.",
+  confirmedBy: "user-olive",
+  confirmedAt: at,
+  ...overrides,
+});
+
+export const aProjectHeadsUps = (overrides: Partial<ProjectHeadsUps> = {}): ProjectHeadsUps => {
+  const headsUps = overrides.headsUps ?? [];
+  const unconfirmedChecks =
+    overrides.unconfirmedChecks ??
+    headsUps.filter((item) => item.level === "check" && !item.confirmed);
+  const hasCantBuild = headsUps.some((item) => item.level === "cant_build");
+  const canApprove = overrides.canApprove ?? (unconfirmedChecks.length === 0 && !hasCantBuild);
+  return {
+    ruleVersion: "2026-04-v1",
+    headsUps,
+    unconfirmedChecks,
+    confirmations: [],
+    canApprove,
+    ...overrides,
+  };
+};
 
 export const aProjectStats = (overrides: Partial<ProjectStatsResult> = {}): ProjectStatsResult => ({
   status: "no_data",
@@ -946,6 +983,7 @@ export const projectServer = (state: {
   specSections?: SpecSections | null;
   estimate?: BuildEstimate | null;
   tier?: ProjectTierInfo;
+  headsUps?: ProjectHeadsUps;
   latestTemplateSha?: string | null;
   templateUpdateAvailable?: boolean;
   lastVisitAt?: Date | null;
@@ -965,6 +1003,9 @@ export const projectServer = (state: {
   let movingOverState: MovingOverState = state.movingOver ?? aMovingOverState();
   let accessState: ProjectAccess = state.access ?? aProjectAccess();
   let moderationState: ProjectModeration = state.moderation ?? null;
+  let headsUpsState: ProjectHeadsUps = state.headsUps ?? aProjectHeadsUps();
+  let nextConfirmationId =
+    headsUpsState.confirmations.reduce((max, item) => Math.max(max, item.id), 0) + 1;
   let nextInviteId = accessState.invites.reduce((max, invite) => Math.max(max, invite.id), 0) + 1;
   let lookState: ProjectLook =
     state.look ?? aProjectLook({ brandColor: state.project.brandColors[0] ?? null });
@@ -981,6 +1022,41 @@ export const projectServer = (state: {
     "projects.securityNotices": () => [] as readonly TenantSecurityNotice[],
     "projects.look": () => lookState,
     "projects.tier": () => state.tier ?? aProjectTier({ projectId: state.project.id }),
+    "projects.headsUps": () => headsUpsState,
+    "projects.confirmCheck": (input) => {
+      const ruleId = String(input.ruleId ?? "");
+      const updatedItems = headsUpsState.headsUps.map((item) =>
+        item.ruleId === ruleId
+          ? {
+              ...item,
+              confirmed: true,
+              confirmedAt: item.confirmedAt ?? at,
+              confirmedBy: item.confirmedBy ?? "user-olive",
+            }
+          : item
+      );
+      const alreadyRecorded = headsUpsState.confirmations.some(
+        (entry) => entry.ruleId === ruleId && entry.ruleVersion === headsUpsState.ruleVersion
+      );
+      const matched = updatedItems.find((item) => item.ruleId === ruleId);
+      const confirmations = alreadyRecorded
+        ? headsUpsState.confirmations
+        : [
+            ...headsUpsState.confirmations,
+            aProjectConfirmation({
+              id: nextConfirmationId++,
+              ruleId,
+              ruleVersion: matched?.ruleVersion ?? headsUpsState.ruleVersion,
+              wording: matched?.checkWording ?? ruleId,
+            }),
+          ];
+      headsUpsState = aProjectHeadsUps({
+        ruleVersion: headsUpsState.ruleVersion,
+        headsUps: updatedItems,
+        confirmations,
+      });
+      return headsUpsState;
+    },
     "projects.setLook": (input) => {
       const nextColor =
         input.brandColor === undefined ? lookState.brandColor : (input.brandColor as string | null);
