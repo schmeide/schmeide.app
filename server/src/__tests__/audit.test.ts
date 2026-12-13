@@ -91,6 +91,8 @@ const walkInputs = async (): Promise<Readonly<Record<string, unknown>>> => {
     "admin.admins.revoke": { email: leavingAdmin.email, reason },
     "admin.review.close": { id: review.id, disposition: "no_action", reason },
     "admin.support.setNotice": { message: "Builds are slower than usual right now." },
+    "admin.orphans.setDeleteEnabled": { kind: "kube_app", enabled: true },
+    "admin.orphans.scan": undefined,
   };
 };
 

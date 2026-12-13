@@ -305,6 +305,38 @@ export const createAcr = (config: AcrConfig) => {
           throw new AcrError(`Deleting ${repo} answered ${deleted.status}`);
       }
     },
+
+    listRepos: async (): Promise<readonly string[]> => {
+      const refresh = await registryRefresh();
+      const access = await registryAccess(refresh, "registry:catalog:*");
+      const repos: string[] = [];
+      let nextUrl: string | undefined = `https://${config.loginServer}/acr/v1/_catalog?n=100`;
+      while (nextUrl) {
+        const response: Response = await call(nextUrl, {
+          headers: { authorization: `Bearer ${access}` },
+        });
+        if (!response.ok) throw new AcrError(`Listing ACR catalog answered ${response.status}`);
+        const body = (await response.json()) as { readonly repositories?: readonly string[] };
+        repos.push(...(body.repositories ?? []));
+        const link = response.headers.get("link");
+        const nextMatch = link ? /<([^>]+)>;\s*rel="next"/.exec(link) : null;
+        nextUrl = nextMatch
+          ? new URL(nextMatch[1], `https://${config.loginServer}`).href
+          : undefined;
+      }
+      return repos;
+    },
+
+    deleteRepo: async (repo: string): Promise<void> => {
+      const refresh = await registryRefresh();
+      const access = await registryAccess(refresh, `repository:${repo}:delete`);
+      const deleted = await call(`https://${config.loginServer}/acr/v1/${repo}`, {
+        method: "DELETE",
+        headers: { authorization: `Bearer ${access}` },
+      });
+      if (!deleted.ok && deleted.status !== 404)
+        throw new AcrError(`Deleting ${repo} answered ${deleted.status}`);
+    },
   };
 };
 

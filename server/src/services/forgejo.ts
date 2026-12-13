@@ -164,6 +164,30 @@ export const createForgejo = (config: ForgejoConfig) => {
       await call("DELETE", repoPath(org, repo));
     },
 
+    listRepos: async (): Promise<readonly { readonly org: string; readonly repo: string }[]> => {
+      const repos: { readonly org: string; readonly repo: string }[] = [];
+      for (let orgPage = 1; ; orgPage++) {
+        const orgsRes = await call("GET", `/orgs?limit=50&page=${orgPage}`);
+        if (orgsRes.status === 404) break;
+        const orgs = (await orgsRes.json()) as readonly { readonly username: string }[];
+        for (const { username } of orgs) {
+          if (!/^t[1-9]\d*$/.test(username)) continue;
+          for (let repoPage = 1; ; repoPage++) {
+            const reposRes = await call(
+              "GET",
+              `/orgs/${name(username)}/repos?limit=50&page=${repoPage}`
+            );
+            if (reposRes.status === 404) break;
+            const pageRepos = (await reposRes.json()) as readonly { readonly name: string }[];
+            for (const item of pageRepos) repos.push({ org: username, repo: item.name });
+            if (pageRepos.length < 50) break;
+          }
+        }
+        if (orgs.length < 50) break;
+      }
+      return repos;
+    },
+
     // Where the worker's git reaches the repository, and the environment that lets it in. The
     // header is scoped to Forgejo's address, so git never sends the token to any other host, the
     // template's included.

@@ -248,6 +248,12 @@ export const createCluster = (config: Omit<KubeConfig, "namespace">) => {
         }
       ),
     get: <T>(path: string): Promise<T | undefined> => json<T>("GET", path).catch(missing),
+    list: async (path: string): Promise<readonly ObjectMeta[]> => {
+      const response = await json<{
+        readonly items?: readonly { readonly metadata: ObjectMeta }[];
+      }>("GET", path).catch(missing);
+      return (response?.items ?? []).map((item) => item.metadata);
+    },
     scale: async (deploymentPath: string, replicas: number) => {
       await request("PATCH", deploymentPath, {
         body: { spec: { replicas } },

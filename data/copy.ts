@@ -76,6 +76,7 @@ export const copy = {
     adminUsage: "Tokens and cost",
     adminAudit: "Audit log",
     adminReview: "Review",
+    adminOrphans: "Cloud orphans",
     help: "Help",
     go: "Continue",
     signIn: "Sign in",
@@ -341,6 +342,40 @@ export const copy = {
     viewAs: "View as the customer",
     fileNamed: (name: string, type: string) => `${name} (${type})`,
     tierChange: (from: string, to: string) => `${from} to ${to}`,
+  },
+  // Cloud resources that no longer belong to any live business or project (#337).
+  orphans: {
+    intro:
+      "Cloud resources matching Schmeide naming that no longer have a live business or app in the database. Shared infrastructure is never listed or deleted.",
+    policy: (graceDays: number, minRuns: number) =>
+      `Every kind starts report-only. Automatic deletion runs only for kinds turned on below, after a resource has been seen on at least ${minRuns} runs and for at least ${graceDays} days. Every deletion is audited.`,
+    scan: "Run scan now",
+    scanning: "Scanning…",
+    scanDone: (activeCount: number, deletedCount: number) =>
+      `Scan finished: ${activeCount} active, ${deletedCount} deleted.`,
+    summary: (count: number, cost: string) =>
+      count === 1
+        ? `1 orphaned resource detected, estimated ${cost}/month.`
+        : `${count} orphaned resources detected, estimated ${cost}/month.`,
+    empty: "No orphaned cloud resources detected.",
+    caption: "Orphaned cloud resources",
+    columns: ["Kind", "Resource", "Age", "Runs seen", "Est. monthly cost", "Cleanup status"],
+    age: (days: number) => (days === 0 ? "< 1 day" : days === 1 ? "1 day" : `${days} days`),
+    statusEligible: "Eligible on next run",
+    statusGrace: "Waiting for grace period",
+    statusReportOnly: "Report only",
+    controlsTitle: "Automatic deletion by resource kind",
+    controlsHint: "Turn on a kind to let the daily reconcile job delete eligible orphans.",
+    toggleOn: "Auto-delete on",
+    toggleOff: "Report only",
+    kinds: {
+      kube_namespace: "Tenant namespace",
+      kube_app: "App deployment",
+      app_database: "App database",
+      forgejo_repo: "Forgejo repository",
+      acr_repo: "ACR image repository",
+      file_prefix: "Uploaded files prefix",
+    },
   },
   // Stated on the report form (#68). The form itself is still a placeholder.
   report: {

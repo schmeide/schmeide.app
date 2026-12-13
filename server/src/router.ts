@@ -40,6 +40,7 @@ import {
   renameFileSchema,
   renameProjectSchema,
   setFeaturesSchema,
+  setOrphanDeleteEnabledSchema,
   setSpendingLimitsSchema,
   setSupportNoticeSchema,
   signInMethodIdSchema,
@@ -123,6 +124,12 @@ import {
 import type { FileReader } from "./services/fileReader.ts";
 import type { FileStore } from "./services/fileStore.ts";
 import type { Forgejo } from "./services/forgejo.ts";
+import {
+  listOrphans,
+  reconcileOrphans,
+  setOrphanDeleteEnabled,
+  type CloudInventory,
+} from "./services/orphans.ts";
 import type { ResourceReader } from "./services/resources.ts";
 import {
   closeReviewSchema,
@@ -230,6 +237,8 @@ export type AppContext = Deps &
     readonly dataDir?: string;
     // Forgejo archive reader in Kubernetes mode, for downloading a project's code zip.
     readonly forgejo?: Pick<Forgejo, "archiveZip">;
+    // Cloud inventory adapters for on-demand admin orphan scans (#337); absent in tests/host-only mode.
+    readonly orphanInventory?: CloudInventory;
     readonly auth: Auth;
     // The sign-in providers that have credentials, for the sign-in page.
     readonly providers: readonly Provider[];
@@ -617,6 +626,24 @@ export const appRouter = t.router({
     // Tokens and cost per business, project, model, and kind of run; see services/usageSummary.ts.
     usage: t.router({
       summary: admin.input(usageQuerySchema).query(({ ctx, input }) => usageSummary(ctx.db, input)),
+    }),
+    // Cloud resources that no longer belong to any live business or project (#337).
+    orphans: t.router({
+      list: admin.query(({ ctx }) => listOrphans(ctx.db)),
+      setDeleteEnabled: adminMutation("orphans.toggle")
+        .input(setOrphanDeleteEnabledSchema)
+        .mutation(({ ctx, input }) =>
+          setOrphanDeleteEnabled(ctx.db, ctx.audit, ctx.person.id, input)
+        ),
+      scan: adminMutation("orphans.scan").mutation(async ({ ctx }) => {
+        const result = await reconcileOrphans(ctx.db, ctx.orphanInventory ?? {}, {
+          actor: { id: ctx.person.id, label: ctx.person.email },
+        });
+        ctx.audit({
+          detail: `scanned ${result.scannedKinds.length} kinds (active=${result.activeCount}, deleted=${result.deletedCount})`,
+        });
+        return result;
+      }),
     }),
     // Known-problem notice shown at the top of the help page (#90).
     support: t.router({

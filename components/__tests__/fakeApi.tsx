@@ -21,6 +21,7 @@ import type {
   LeftOutVersion,
   ListedProject,
   Member,
+  OrphanListData,
   PlanItem,
   PlannedFeature,
   Project,
@@ -132,6 +133,7 @@ const defaultSupportHandlers: Handlers = {
       input.confirmAboveUsd === undefined ? null : (input.confirmAboveUsd as number | null),
     hostingUsdPerApp: 5,
   }),
+  "admin.orphans.list": () => anOrphanList(),
 };
 
 export const defaultEmailPreferences = (
@@ -397,6 +399,22 @@ export const aBusiness = (overrides: Partial<BusinessDetails> = {}): BusinessDet
   role: "owner",
   members: [aMember()],
   invitations: [],
+  ...overrides,
+});
+
+export const anOrphanList = (overrides: Partial<OrphanListData> = {}): OrphanListData => ({
+  orphans: [],
+  totalEstimatedMonthlyUsd: 0,
+  graceDays: 7,
+  minRuns: 2,
+  config: [
+    { kind: "kube_namespace", deleteEnabled: false, updatedAt: null },
+    { kind: "kube_app", deleteEnabled: false, updatedAt: null },
+    { kind: "app_database", deleteEnabled: false, updatedAt: null },
+    { kind: "forgejo_repo", deleteEnabled: false, updatedAt: null },
+    { kind: "acr_repo", deleteEnabled: false, updatedAt: null },
+    { kind: "file_prefix", deleteEnabled: false, updatedAt: null },
+  ],
   ...overrides,
 });
 
