@@ -1089,3 +1089,38 @@ export type HelpMessageRow = typeof helpMessages.$inferSelect;
 export type UnbuildableRequestSource = (typeof UNBUILDABLE_REQUEST_SOURCES)[number];
 export type AppReportReason = (typeof APP_REPORT_REASONS)[number];
 export type AppReportRow = typeof appReports.$inferSelect;
+
+// Per-person overrides for optional platform emails (#88). Keys are optional EmailIds from
+// data/emails.ts; absent keys fall back to each template's delivery.defaultEnabled. Always-sent
+// emails ignore this table.
+export const emailPreferences = pgTable("email_preferences", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  preferences: jsonb("preferences")
+    .$type<Readonly<Record<string, boolean>>>()
+    .notNull()
+    .default({}),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+});
+
+// Records every platform email delivery keyed by eventKey (#88), so retried Temporal activities
+// and server restarts mid-build never send the same email twice.
+export const sentEmails = pgTable(
+  "sent_emails",
+  {
+    id: serial("id").primaryKey(),
+    eventKey: varchar("event_key", { length: 255 }).notNull().unique(),
+    emailId: varchar("email_id", { length: 64 }).notNull(),
+    recipient: text("recipient").notNull(),
+    userId: text("user_id").references(() => users.id, { onDelete: "set null" }),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("sent_emails_user_id_idx").on(table.userId)]
+);
+
+export type EmailPreferencesRow = typeof emailPreferences.$inferSelect;
+export type SentEmailRow = typeof sentEmails.$inferSelect;

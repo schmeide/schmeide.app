@@ -64,6 +64,12 @@ import {
   renameAccount,
   signOutOthers,
 } from "./services/account.ts";
+import {
+  createDbEmailStore,
+  getEmailPreferences,
+  setEmailPreferences,
+  setEmailPreferencesSchema,
+} from "./services/email.ts";
 import { auditFilters, listAdminActions, withAudit, type Actor } from "./services/audit.ts";
 import {
   currentPerson,
@@ -649,6 +655,14 @@ export const appRouter = t.router({
       .use(refuseImpersonation)
       .mutation(({ ctx }) => signOutOthers(ctx, ctx.headers)),
     export: personal.query(({ ctx }) => exportAccount(ctx, ctx.person, ctx.headers)),
+    getEmailPreferences: personal.query(({ ctx }) =>
+      getEmailPreferences(createDbEmailStore(ctx.db), ctx.person.id)
+    ),
+    setEmailPreferences: personal
+      .input(setEmailPreferencesSchema)
+      .mutation(({ ctx, input }) =>
+        setEmailPreferences(createDbEmailStore(ctx.db), ctx.person.id, input)
+      ),
     delete: personal
       .use(refuseImpersonation)
       .input(deleteAccountSchema)
@@ -715,7 +729,9 @@ export const appRouter = t.router({
     generateSpec: onProject(projectIdSchema).mutation(({ ctx, input }) =>
       generateSpec(ctx, input.id)
     ),
-    approveSpec: building(projectIdSchema).mutation(({ ctx, input }) => approveSpec(ctx, input.id)),
+    approveSpec: building(projectIdSchema).mutation(({ ctx, input }) =>
+      approveSpec(ctx, input.id, ctx.person.id)
+    ),
     // How we will know each feature of the spec works (#357): its acceptance checks, written with
     // the spec; services/featureChecks.ts.
     checks: onProject(projectIdSchema).query(({ ctx, input }) => plannedChecks(ctx.db, input.id)),

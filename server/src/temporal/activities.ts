@@ -83,6 +83,7 @@ import {
 } from "../services/builds.ts";
 import { businessSuspended } from "../services/businesses.ts";
 import { claudeEnv } from "../services/claudeEnv.ts";
+import type { BuildEmailNotifier } from "../services/email.ts";
 import { BUSINESS_SUSPENDED } from "../services/errors.ts";
 import type { Acr } from "../services/acr.ts";
 import { contextTarFlags, taskYaml } from "../services/acr.ts";
@@ -233,6 +234,8 @@ export type Config = {
   // SCHMEIDE_RUNNER=kubernetes: the code lives on Forgejo and the agent and the checks run as Jobs.
   // Unset is host mode: a local workspace, and the agent and make run on this machine.
   readonly runner?: KubeRunner;
+  // Sends platform emails when a build passes or fails (#88). Unset skips build emails.
+  readonly notifyBuild?: BuildEmailNotifier;
 };
 
 export type KubeRunner = {
@@ -3423,6 +3426,14 @@ export const createActivities = (
       }
       // Not awaited: the last summary is written after the build has ended.
       summaries?.finished(buildId);
+      if (config.notifyBuild) {
+        const buildOutcome = outcome === "canceled" ? "canceled" : error ? "failed" : "passed";
+        await config
+          .notifyBuild({ build, project, outcome: buildOutcome, error })
+          .catch((cause: unknown) =>
+            console.error(`Build notification failed for build ${build.id}:`, cause)
+          );
+      }
     },
 
     // Both copies; their volumes are kept.

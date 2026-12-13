@@ -77,6 +77,8 @@ const everyCall = (id: number, buildId: number): Readonly<Record<string, unknown
   "account.disconnect": { id: "no-such-method" },
   "account.signOutOthers": undefined,
   "account.export": undefined,
+  "account.getEmailPreferences": undefined,
+  "account.setEmailPreferences": { preferences: { changeFinished: true } },
   "account.delete": { email: "nobody@example.com" },
   "invites.join": { token: "no-such-token" },
   "setup.createBusiness": { yourName: "Taken over", country: "DE" },

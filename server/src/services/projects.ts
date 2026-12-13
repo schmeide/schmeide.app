@@ -570,7 +570,7 @@ const startBuild = async (
   return { project, build };
 };
 
-export const approveSpec = (deps: Deps, id: number) =>
+export const approveSpec = (deps: Deps, id: number, byUserId?: string) =>
   deps.db.transaction((tx) =>
     startBuild(
       deps,
@@ -578,7 +578,8 @@ export const approveSpec = (deps: Deps, id: number) =>
       id,
       ["spec_ready"],
       "initial",
-      (project) => project.spec ?? ""
+      (project) => project.spec ?? "",
+      byUserId ? { byUserId } : {}
     )
   );
 
