@@ -11,6 +11,7 @@ import {
   answerQuestionSchema,
   appReportSchema,
   applyAnswerChangeSchema,
+  askQuestionSchema,
   auditQuerySchema,
   buildIdSchema,
   pictureSchema,
@@ -73,6 +74,7 @@ import {
   setEmailPreferences,
   setEmailPreferencesSchema,
 } from "./services/email.ts";
+import { askProjectQuestion, listProjectQuestions, type Asker } from "./services/ask.ts";
 import { auditFilters, listAdminActions, withAudit, type Actor } from "./services/audit.ts";
 import {
   currentPerson,
@@ -104,6 +106,7 @@ import {
   listPeople,
 } from "./services/directory.ts";
 import {
+  AskUnavailableError,
   BUILDS_OFF,
   BUSINESS_SUSPENDED,
   BadInputError,
@@ -211,6 +214,9 @@ export type AppContext = Deps &
     readonly interviewer: Interviewer;
     // Absent (as in most tests), the read-back cannot be written; see services/readBack.ts.
     readonly readBackWriter?: ReadBackWriter;
+    // "Ask about your app" assistant (#339); absent in tests that never call ask.question.
+    readonly asker?: Asker;
+    readonly askDailyLimit?: number;
     readonly files: FileStore;
     readonly reader: FileReader;
     // What hosted projects take up, read from the container runtime and the disk when asked.
@@ -276,7 +282,11 @@ const procedure = t.procedure.use(async ({ next }) => {
       throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: cause.message, cause });
     if (cause instanceof BusinessSuspendedError) throw suspended();
     // The UI falls back to typed requests, or offers to try again.
-    if (cause instanceof InterviewUnavailableError || cause instanceof ReaderUnavailableError)
+    if (
+      cause instanceof InterviewUnavailableError ||
+      cause instanceof ReaderUnavailableError ||
+      cause instanceof AskUnavailableError
+    )
       throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: cause.message, cause });
   }
   return result;
@@ -884,6 +894,22 @@ export const appRouter = t.router({
     ),
     // The version's home page as a WebP data URL, or null; services/pictures.ts.
     picture: onBuild(pictureSchema).query(({ ctx, input }) => getPicture(ctx.db, input)),
+  }),
+  // Questions an owner or business member asks about their built app (#339); see services/ask.ts.
+  ask: t.router({
+    list: onProject(projectIdSchema).query(({ ctx, input }) =>
+      listProjectQuestions(ctx.db, input.id, ctx.tenantId, {
+        dailyLimit: ctx.askDailyLimit,
+      })
+    ),
+    question: onProject(askQuestionSchema).mutation(({ ctx, input }) =>
+      askProjectQuestion(ctx, {
+        id: input.id,
+        text: input.text,
+        tenantId: ctx.tenantId,
+        userId: ctx.person.id,
+      })
+    ),
   }),
   // Help messages (#67), unbuildable requests (#48, #80), public app reports (#68), and
   // the known-problem notice (#90); see services/support.ts.

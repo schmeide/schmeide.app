@@ -255,9 +255,9 @@ export const buildEvents = pgTable("build_events", {
 });
 
 // What a model run is for. It labels the run's usage, and for every kind but `interview`,
-// `website`, `read` and `summary` it decides the run's model (agentModel.ts). `summary` is
-// Schmeide's own running account of a build (services/summaries.ts): it is not counted against the
-// customer.
+// `website`, `read` and `summary` it decides the run's model (agentModel.ts). `summary` and `ask`
+// are Schmeide's own costs (services/summaries.ts, services/ask.ts): they are not counted against
+// the customer.
 export const agentRunKind = pgEnum("agent_run_kind", [
   "spec",
   "initial",
@@ -269,6 +269,7 @@ export const agentRunKind = pgEnum("agent_run_kind", [
   "design",
   "review",
   "acceptance",
+  "ask",
 ]);
 
 // A plain-language account of a build, written as it runs from its events (services/summaries.ts).
@@ -1151,3 +1152,37 @@ export const sentEmails = pgTable(
 
 export type EmailPreferencesRow = typeof emailPreferences.$inferSelect;
 export type SentEmailRow = typeof sentEmails.$inferSelect;
+
+// Questions an owner or business member asks about their built app (#339), kept with the project
+// and removed when the project is deleted or when past retention.
+export const ASK_QUESTION_MAX = 2000;
+
+export const projectQuestions = pgTable(
+  "project_questions",
+  {
+    id: serial("id").primaryKey(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    tenantId: integer("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => users.id, { onDelete: "set null" }),
+    question: text("question").notNull(),
+    answer: text("answer").notNull(),
+    couldAnswer: boolean("could_answer").notNull().default(true),
+    suggestedChange: text("suggested_change"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("project_questions_project_created_at_idx").on(table.projectId, table.createdAt),
+    index("project_questions_tenant_created_at_idx").on(table.tenantId, table.createdAt),
+  ]
+);
+
+export const askQuestionSchema = z.object({
+  id: projectId,
+  text: z.string().trim().min(1).max(ASK_QUESTION_MAX),
+});
+
+export type ProjectQuestion = typeof projectQuestions.$inferSelect;

@@ -29,6 +29,8 @@ const describe = (error: ApiError): string => {
       return `${sentence(error.message)} ${copy.errors.refreshed}`;
     case "badRequest":
       return `${copy.errors.badRequest} ${sentence(error.message)} ${copy.errors.badRequestNext}`;
+    case "tooMany":
+      return error.message.trim() ? sentence(error.message.trim()) : copy.errors.tooMany;
     case "unavailable":
       return copy.errors.unavailable;
     case "suspended":

@@ -21,6 +21,7 @@ describe("classifyError", () => {
     expect(classifyError(trpcError("NOT_FOUND", "Project 9 not found"))).toBe("notFound");
     expect(classifyError(trpcError("FORBIDDEN", "not a member"))).toBe("forbidden");
     expect(classifyError(trpcError("BAD_REQUEST", "too long"))).toBe("badRequest");
+    expect(classifyError(trpcError("TOO_MANY_REQUESTS", "daily limit reached"))).toBe("tooMany");
     expect(classifyError(trpcError("SERVICE_UNAVAILABLE", "no model"))).toBe("unavailable");
     expect(classifyError(trpcError("PRECONDITION_FAILED", "This business is suspended"))).toBe(
       "suspended"

@@ -1,5 +1,5 @@
 import type { query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { and, asc, desc, eq, gt, isNotNull, lt, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNotNull, lt, ne, notInArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
@@ -163,11 +163,13 @@ export const buildingTime = {
 };
 export const finishedBuild = isNotNull(builds.finishedAt);
 
-// A `summary` run is Schmeide's own account of a build (summaries.ts), not work for the customer:
-// it is left out of every sum the customer sees or is counted against (a project's usage and time,
-// a business's time), and kept in the admin area's tokens and cost, where it shows as its own kind.
-export const customerUsage = ne(usage.runKind, "summary");
-export const builderRun = ne(agentRuns.runKind, "summary");
+// `summary` (build updates) and `ask` ("Ask about your app", #339) are Schmeide's own costs:
+// they are left out of every sum the customer sees or is counted against (a project's usage and
+// time, a business's time), and kept in the admin area's tokens and cost, where each shows as its
+// own kind.
+const SCHMEIDE_OWN_KINDS: readonly RunKind[] = ["summary", "ask"];
+export const customerUsage = notInArray(usage.runKind, [...SCHMEIDE_OWN_KINDS]);
+export const builderRun = notInArray(agentRuns.runKind, [...SCHMEIDE_OWN_KINDS]);
 
 // Builder time is how long the model itself ran, over every recorded run but summaries.
 export const builderTime = {

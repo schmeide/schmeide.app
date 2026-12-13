@@ -1216,6 +1216,38 @@ export const copy = {
     changeMissing: "Describe the change first.",
     requestChange: "Request the change",
     requesting: "Sending…",
+    // "Ask about your app" assistant on the designer (#339).
+    ask: {
+      title: "Ask about your app",
+      intro:
+        "Ask how your app works, what a screen does, or what happens when you take an action. Answers come from your app’s spec, build history, and built code, never from your customers’ live data.",
+      label: "Your question",
+      placeholder: "How do I add a new customer?",
+      missing: "Write your question first.",
+      submit: "Ask",
+      asking: "Thinking…",
+      thinking: "Checking your app to answer your question…",
+      examplesTitle: "Questions you can start with",
+      listLabel: "Questions and answers",
+      questionHeading: "Question",
+      answerHeading: "Answer",
+      couldNotAnswer:
+        "The assistant could not confirm this from what Schmeide knows about your app.",
+      askTeam: "Ask Schmeide’s team",
+      askTeamSubject: (name: string) => `Question about ${name}`,
+      askTeamMessage: (question: string, answer: string) =>
+        `Question I asked about my app:\n${question}\n\nWhat the assistant replied:\n${answer}`,
+      suggestHeading: "Want to add or change this?",
+      requestChange: "Request this as a change",
+      limitReached: (limit: number) =>
+        `Your business has reached today’s limit of ${limit} questions. Try again tomorrow, or ask Schmeide’s team if you need help sooner.`,
+      remaining: (left: number, limit: number) =>
+        left === 1
+          ? `1 of ${limit} questions left today.`
+          : `${left} of ${limit} questions left today.`,
+      failed:
+        "Could not answer your question right now. Your question is still in the box so you can try again.",
+    },
     queueTitle: "Waiting changes",
     queueIntro:
       "These run one after another, top first, each once the build before it finishes. If a build fails or is canceled, they wait for you to build them, so you can edit or remove them first.",
@@ -1553,6 +1585,7 @@ export const copy = {
       "The page now shows where things stand; check it, then try again if it still applies.",
     badRequest: "That was not accepted:",
     badRequestNext: "Change it, then send it again.",
+    tooMany: "Too many requests right now. Wait a moment, then try again.",
     unavailable: "That is not available right now. Wait a moment, then try again.",
     suspended: "This business is suspended. Get in touch through Help.",
     other:

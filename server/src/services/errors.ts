@@ -7,6 +7,7 @@ export class BadInputError extends Error {}
 export class TooManyRequestsError extends Error {}
 // The model could not produce the next interview turn; the caller can fall back or try again.
 export class InterviewUnavailableError extends Error {}
+export class AskUnavailableError extends Error {}
 export class ReaderUnavailableError extends Error {}
 export class DamagedFileError extends Error {}
 export class ReadUnavailableError extends Error {}
